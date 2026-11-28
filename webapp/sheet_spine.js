@@ -31,6 +31,39 @@
   let _activeLens = 'play';
   let _booted = false;
   let _rmObserver = null;
+  let _spineRafId = 0;
+  const _slotHtmlCache = {};
+
+  function _resolveHpState(cur, max) {
+    const c = Number(cur) || 0;
+    const m = Math.max(1, Number(max) || 1);
+    const pct = c / m;
+    if (c <= -10) return { label: 'Dead', tone: 'crit' };
+    if (c < 0) return { label: 'Dying', tone: 'crit' };
+    if (c === 0) return { label: 'Disabled', tone: 'crit' };
+    if (pct <= 0.25) return { label: 'Critical', tone: 'crit' };
+    if (pct <= 0.5) return { label: 'Bloodied', tone: 'warn' };
+    return { label: 'Healthy', tone: 'ok' };
+  }
+
+  function _patchCachedEl(el, cacheKey, html) {
+    if (!el) return false;
+    if (_slotHtmlCache[cacheKey] === html && el.childElementCount > 0) return false;
+    _slotHtmlCache[cacheKey] = html;
+    el.innerHTML = html;
+    return true;
+  }
+
+  function _scheduleSpineRender() {
+    if (_spineRafId) return;
+    const raf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : (fn => setTimeout(fn, 0));
+    _spineRafId = raf(() => {
+      _spineRafId = 0;
+      if (!_isCalmDesktop()) return;
+      renderTopbar();
+      renderSpine();
+    });
+  }
 
   function _escHtml(val) {
     if (typeof root !== 'undefined' && root.UI && typeof root.UI.escapeHtml === 'function') {
@@ -141,7 +174,7 @@
       { id: 'build', icon: '🛠️', label: 'Build' }
     ];
 
-    bar.innerHTML = `
+    const topbarHtml = `
       <div class="calm-tb-left">
         <a href="/hub" class="calm-tb-btn" title="Return to Campaign Hub">≡ Hub</a>
       </div>
@@ -161,6 +194,7 @@
         <button type="button" class="calm-tb-btn" data-action="hud:open-settings-modal" title="Settings &amp; Master DB">⚙️</button>
       </div>
     `;
+    _patchCachedEl(bar, 'topbar', topbarHtml);
   }
 
   // ---------------------------------------------------------------------------
@@ -356,9 +390,7 @@
     const { buffs, conditions } = _getActiveEffectsData();
     const effectsSummary = `✨ ${buffs.length} Buff${buffs.length === 1 ? '' : 's'} · ⚠ ${conditions.length} Condition${conditions.length === 1 ? '' : 's'}`;
 
-    const hpCondText = (hp.condition && typeof hp.condition === 'object')
-      ? (hp.condition.label || hp.condition.status || 'Healthy')
-      : (hp.condition || 'Healthy');
+    const hpState = _resolveHpState(hp.current, hp.max);
 
     const rawComp = view.isCompanion ? (view.rawCompanion || {}) : null;
     const pName = view.isCompanion
@@ -381,7 +413,17 @@
       ? `<img class="calm-spine-portrait-img" src="${_escAttr(pAvatar)}" alt="${_escAttr(pName)}" />`
       : `<span class="calm-portrait-empty"><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="8" r="4"/><path d="M5 20a7 7 0 0 1 14 0"/></svg><span>Add Portrait</span></span>`;
 
-    spine.innerHTML = `
+    if (!document.getElementById('calm-spine-portrait-slot')) {
+      spine.innerHTML = `
+        <div id="calm-spine-portrait-slot"></div>
+        <div id="calm-spine-hp-slot"></div>
+        <div id="calm-spine-abilities-slot"></div>
+        <div id="calm-spine-defense-slot"></div>
+        <div id="calm-spine-effects-slot"></div>
+      `;
+    }
+
+    const portraitSlotHtml = `
       <section class="calm-spine-card calm-spine-portrait-card">
         <button type="button" class="calm-spine-portrait-frame" data-action="hud:open-profile-edit" data-profile-tab="identity" title="Click to edit Portrait &amp; Identity">
           ${portraitMediaHtml}
@@ -396,14 +438,17 @@
           ${pClasses ? `<div class="calm-spine-ident-classes" title="${_escAttr(pClasses)}">${_escHtml(pClasses)}</div>` : ''}
         </div>
       </section>
+    `;
 
+    const hpSlotHtml = `
       <section class="calm-spine-card">
         ${entityHtml}
         <div class="calm-hp-head">
-          <div class="calm-hp-val calm-num">${_escHtml(hp.current)} / ${_escHtml(hp.max)}</div>
+          <div class="calm-hp-val calm-num calm-hp-tone-${hpState.tone}">${_escHtml(hp.current)} / ${_escHtml(hp.max)}</div>
           <div class="calm-hp-chips calm-num">
             ${hp.temp > 0 ? `<span class="calm-chip-temp">+${_escHtml(hp.temp)} Temp</span>` : ''}
-            ${hp.nonlethal > 0 ? `<span class="calm-chip-nl">${_escHtml(hp.nonlethal)} Nonlethal</span>` : ''}
+            ${hp.nonlethal > 0 ? `<span class="calm-chip-nl">${_escHtml(hp.nonlethal)} NL</span>` : ''}
+            <span class="calm-hp-status calm-hp-tone-${hpState.tone}">${_escHtml(hpState.label)}</span>
           </div>
         </div>
         <div class="calm-hp-track" aria-label="Hit Points Bar">
@@ -414,10 +459,7 @@
         <div class="calm-hp-btns">
           <button type="button" class="calm-btn-l calm-btn-dmg" data-action="calm:hp-open" data-mode="damage">− Damage</button>
           <button type="button" class="calm-btn-l calm-btn-heal" data-action="calm:hp-open" data-mode="heal">+ Heal</button>
-        </div>
-        <div class="calm-hp-meta">
-          <button type="button" class="calm-hp-periodic" data-action="hud:open-periodic-hp" title="Manage Periodic HP (Bleed, Fast Healing, Regen)">⏱ Periodic${periodicCount > 0 ? ` (${periodicCount})` : ''}</button>
-          <span class="calm-sec-label calm-num">${_escHtml(hpCondText)}</span>
+          <button type="button" class="calm-btn-l calm-hp-periodic-icon${periodicCount > 0 ? ' has-active' : ''}" data-action="hud:open-periodic-hp" aria-label="Periodic HP Effects" title="Manage Periodic HP (Bleed, Fast Healing, Regen)${periodicCount > 0 ? ` (${periodicCount} active)` : ''}">⏱${periodicCount > 0 ? `<span class="calm-periodic-dot" aria-hidden="true"></span>` : ''}</button>
         </div>
         <div class="calm-hp-popover" id="calm-hp-popover" ${_hpPopoverOpen ? '' : 'hidden'}>
           <div class="calm-hp-pop-row">
@@ -427,14 +469,18 @@
           </div>
         </div>
       </section>
+    `;
 
+    const abilitiesSlotHtml = `
       <section class="calm-spine-card">
         <div class="calm-grid-head">
           <span class="calm-sec-label">Abilities</span>
         </div>
         <div class="calm-3x2-grid">${abilitiesHtml}</div>
       </section>
+    `;
 
+    const defenseSlotHtml = `
       <section class="calm-spine-card">
         <div class="calm-grid-head">
           <span class="calm-sec-label">Defense &amp; Saves</span>
@@ -442,12 +488,20 @@
         </div>
         <div class="calm-3x2-grid">${defenseHtml}</div>
       </section>
+    `;
 
+    const effectsSlotHtml = `
       <button type="button" class="calm-effects-bar" id="calm-effects-btn" data-action="calm:effects-flyout" title="View all active Buffs &amp; Conditions or Pin to Right">
         <span>${_escHtml(effectsSummary)}</span>
         <span class="calm-sec-label">${_rightPinned ? 'Pinned' : '▾'}</span>
       </button>
     `;
+
+    _patchCachedEl(document.getElementById('calm-spine-portrait-slot'), 'portrait', portraitSlotHtml);
+    _patchCachedEl(document.getElementById('calm-spine-hp-slot'), 'hp', hpSlotHtml);
+    _patchCachedEl(document.getElementById('calm-spine-abilities-slot'), 'abilities', abilitiesSlotHtml);
+    _patchCachedEl(document.getElementById('calm-spine-defense-slot'), 'defense', defenseSlotHtml);
+    _patchCachedEl(document.getElementById('calm-spine-effects-slot'), 'effects', effectsSlotHtml);
 
     renderRightRail();
   }
@@ -456,7 +510,10 @@
     const rail = typeof document !== 'undefined' ? document.getElementById('calm-right-rail') : null;
     if (!rail) return;
     if (!_rightPinned) {
-      rail.innerHTML = '';
+      if (_slotHtmlCache.rightRail !== '') {
+        _slotHtmlCache.rightRail = '';
+        rail.innerHTML = '';
+      }
       return;
     }
     const { buffs, conditions } = _getActiveEffectsData();
@@ -480,7 +537,7 @@
         }).join('')}</div>`
       : '<div class="calm-buff-meta">No active buffs.</div>';
 
-    rail.innerHTML = `
+    const railHtml = `
       <div class="calm-right-card">
         <div class="calm-right-head">
           <span class="calm-sec-label">Active Buffs &amp; Conditions</span>
@@ -493,6 +550,7 @@
         ${buffsHtml}
       </div>
     `;
+    _patchCachedEl(rail, 'rightRail', railHtml);
   }
 
   // ---------------------------------------------------------------------------
@@ -884,9 +942,7 @@
       root.Sheet.regions.register('calm.spine', {
         slices: ['hp', 'abilities', 'defense', 'saves', 'effects', '*'],
         render: () => {
-          if (!_isCalmDesktop()) return;
-          renderTopbar();
-          renderSpine();
+          _scheduleSpineRender();
         }
       });
     }

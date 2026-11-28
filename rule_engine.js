@@ -7277,12 +7277,20 @@ const RuleEngine = {
   isBuffTargetingWeapon(buffObj, weapon) {
     if (!buffObj || (!buffObj.targetWeapon && !buffObj.targetWeaponId)) return true;
     if (!weapon) return false;
-    if (weapon.id && buffObj.targetWeaponId) {
-      return String(buffObj.targetWeaponId) === String(weapon.id);
-    }
+    const stripBash = (s) => String(s || '').toLowerCase().trim().replace(/\s*\(shield bash\)\s*$/i, '').trim();
     const tw = String(buffObj.targetWeapon || '').toLowerCase().trim();
     const wn = String(weapon.name || '').toLowerCase().trim();
-    return Boolean(tw && wn && tw === wn);
+    if (weapon.id && buffObj.targetWeaponId) {
+      if (String(buffObj.targetWeaponId) === String(weapon.id)) return true;
+      if (weapon.isShieldBash) {
+        const bId = String(buffObj.targetWeaponId);
+        if (bId === String(weapon.inventoryId || '') || bId === String(weapon.id).replace(/::shield-bash$/, '')) return true;
+        if (tw && wn && stripBash(tw) === stripBash(wn)) return true;
+      }
+      return false;
+    }
+    if (tw && wn && tw === wn) return true;
+    return Boolean(weapon.isShieldBash && tw && wn && stripBash(tw) === stripBash(wn));
   },
 
   // Check if item is a Shield according to D&D 3.5e RAW rules

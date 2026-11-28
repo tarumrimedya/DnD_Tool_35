@@ -3579,12 +3579,15 @@
         }
       }
 
-      if (typeof renderSpellSlots === 'function') renderSpellSlots();
-      if (slotSource === 'prepared' && typeof renderPreparedSpells === 'function') renderPreparedSpells();
-      if (slotSource === 'divine' && typeof renderDivineSpells === 'function') renderDivineSpells();
-      renderSpellSlotsStrip();
-      renderCombatCategorySpells();
-      renderSpellTacticalModifiers();
+      const _isCalmPlayClaimed = Boolean(typeof window !== 'undefined' && window.Sheet && window.Sheet.regions && typeof window.Sheet.regions.owns === 'function' && window.Sheet.regions.owns('combat'));
+      if (!_isCalmPlayClaimed) {
+        if (typeof renderSpellSlots === 'function') renderSpellSlots();
+        if (slotSource === 'prepared' && typeof renderPreparedSpells === 'function') renderPreparedSpells();
+        if (slotSource === 'divine' && typeof renderDivineSpells === 'function') renderDivineSpells();
+        renderSpellSlotsStrip();
+        renderCombatCategorySpells();
+        renderSpellTacticalModifiers();
+      }
 
       // Consume Action Economy based on canonical resolved castAction
       if (typeof consumeActionEconomy === 'function') {
@@ -3782,9 +3785,8 @@
           ? RuleEngine.stepDamageDice(oldDice, calculatedSteps)
           : oldDice;
 
-        if (!Array.isArray(character.buffs)) character.buffs = [];
-        const existingIdx = character.buffs.findIndex(b => b.name === spell.name && b.targetWeapon === targetWeaponName);
         const buffObj = {
+          schemaVersion: 3,
           name: spell.name,
           active: true,
           source: 'Spell',
@@ -3798,18 +3800,29 @@
           description: `${targetWeaponName} damage dice increased by ${calculatedSteps} size step(s) (${oldDice} ➔ ${newDice}).`
         };
 
-        if (existingIdx !== -1) {
-          character.buffs[existingIdx] = buffObj;
+        if (typeof CharStore !== 'undefined' && typeof CharStore.dispatch === 'function') {
+          CharStore.dispatch({
+            type: 'combat/addBuff',
+            payload: { buff: buffObj },
+            meta: { label: `${spell.name} (${targetWeaponName})` }
+          });
+          if (typeof CharStore.getDoc === 'function') {
+            const latest = CharStore.getDoc();
+            if (latest) character = latest;
+          }
         } else {
-          character.buffs.push(buffObj);
+          if (!Array.isArray(character.buffs)) character.buffs = [];
+          const existingIdx = character.buffs.findIndex(b => b.name === spell.name && b.targetWeapon === targetWeaponName);
+          if (existingIdx !== -1) {
+            character.buffs[existingIdx] = buffObj;
+          } else {
+            character.buffs.push(buffObj);
+          }
+          saveStateToStorage(true);
         }
-
-        saveStateToStorage(true);
       } else if (spell.sizeModifier?.targetType === 'creature') {
         isSizeModifier = true;
         calculatedSteps = spell.sizeModifier.scaling?.steps || 1;
-        if (!Array.isArray(character.buffs)) character.buffs = [];
-        const existingIdx = character.buffs.findIndex(b => b.name === spell.name);
         const buffObj = {
           schemaVersion: 3,
           name: spell.name,
@@ -3827,12 +3840,26 @@
           duration: `${cl} min`,
           description: `Creature and its weapons increase by ${calculatedSteps} size category.`
         };
-        if (existingIdx !== -1) {
-          character.buffs[existingIdx] = buffObj;
+        if (typeof CharStore !== 'undefined' && typeof CharStore.dispatch === 'function') {
+          CharStore.dispatch({
+            type: 'combat/addBuff',
+            payload: { buff: buffObj },
+            meta: { label: spell.name }
+          });
+          if (typeof CharStore.getDoc === 'function') {
+            const latest = CharStore.getDoc();
+            if (latest) character = latest;
+          }
         } else {
-          character.buffs.push(buffObj);
+          if (!Array.isArray(character.buffs)) character.buffs = [];
+          const existingIdx = character.buffs.findIndex(b => b.name === spell.name);
+          if (existingIdx !== -1) {
+            character.buffs[existingIdx] = buffObj;
+          } else {
+            character.buffs.push(buffObj);
+          }
+          saveStateToStorage(true);
         }
-        saveStateToStorage(true);
       }
 
       const castData = {
@@ -6654,49 +6681,7 @@
         });
       }
 
-      // Stances
-      if (characterHasManeuver(character, 'Punishing Stance')) {
-        qualifiedPool.push({
-          id: 'rider-punishing-stance',
-          schemaVersion: 3,
-          name: 'Punishing Stance',
-          source: 'Stance',
-          combatScope: 'melee',
-          riderType: 'Rider',
-          active: false,
-          notes: '+1d6 Damage, -2 AC',
-          effects: [{ type: 'roll', kind: 'Damage', dice: '1d6', dmgType: 'Slashing' }]
-        });
-      }
-
-      // Strike Maneuvers
-      if (characterHasManeuver(character, 'Mountain Hammer')) {
-        qualifiedPool.push({
-          id: 'rider-mountain-hammer',
-          schemaVersion: 3,
-          name: 'Mountain Hammer',
-          source: 'Maneuver',
-          combatScope: 'melee',
-          riderType: 'Rider',
-          active: false,
-          notes: 'Bypasses DR and Hardness',
-          effects: [{ type: 'roll', kind: 'Damage', dice: '2d6', dmgType: 'Slashing' }]
-        });
-      }
-      if (characterHasManeuver(character, 'Steel Wind')) {
-        qualifiedPool.push({
-          id: 'rider-steel-wind',
-          schemaVersion: 3,
-          name: 'Steel Wind',
-          source: 'Maneuver',
-          combatScope: 'melee',
-          riderType: 'Rider',
-          active: false,
-          notes: 'Attack 2 Adjacent Targets',
-          effects: []
-        });
-      }
-
+      // Stances & Strike Maneuvers live exclusively in Powers -> Maneuvers (Phase 2.4 deduplication)
       // Spells
       if (characterHasSpell(character, 'Blade of Blood')) {
         qualifiedPool.push({
@@ -6846,9 +6831,8 @@
         }
         if (n.includes('twf') || n.includes('two-weapon')) return true;
         if (n.includes('flurry')) return hasFlurryAbility(character);
-        if (n.includes('punishing stance')) return characterHasManeuver(character, 'Punishing Stance');
-        if (n.includes('mountain hammer')) return characterHasManeuver(character, 'Mountain Hammer');
-        if (n.includes('steel wind')) return characterHasManeuver(character, 'Steel Wind');
+        if (n.includes('punishing stance') || n.includes('mountain hammer') || n.includes('steel wind')) return false;
+        if (m.source === 'Stance' || m.source === 'Maneuver') return false;
         if (n.includes('blade of blood')) return characterHasSpell(character, 'Blade of Blood');
         if (n.includes('witchlight')) return characterHasItem(character, 'Witchlight');
         if (n.includes('boots of speed')) return characterHasItem(character, 'Boots of Speed');

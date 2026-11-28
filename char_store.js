@@ -864,6 +864,7 @@
 
       let docChanged = false;
       let sessionChanged = false;
+      const prevTotalDefense = Boolean(_state.doc && _state.doc.tactical && _state.doc.tactical.totalDefense);
 
       if (type === 'doc/replace') {
         if (meta.clearHistory) {
@@ -979,12 +980,25 @@
         _docVersion++;
         const engine = resolveRuleEngine();
         const isActionOnly = (type === 'combat/toggleAction' || type === 'combat/consumeAction' || type === 'combat/resetActions');
-        if (isActionOnly && _state.sheet) {
-          _state.sheet.actionEconomy = Object.assign({}, _state.doc.actionEconomy || {});
-          if (_state.sheet.combat) {
-            _state.sheet.combat.actionEconomy = Object.assign({}, _state.doc.actionEconomy || {});
+        const ATTACK_ONLY_MODS = new Set(['flanking', 'higherGround', 'pointBlankShot', 'rapidShot', 'manyshot', 'targetInMelee', 'coverPenalty']);
+        const isAttackOnlyTactical = (
+          (type === 'combat/toggleTacticalMod' && action && action.payload && ATTACK_ONLY_MODS.has(action.payload.key)) ||
+          (type === 'combat/adjustPowerAttack' && !prevTotalDefense && !Boolean(_state.doc && _state.doc.tactical && _state.doc.tactical.heedlessCharge))
+        );
+        if ((isActionOnly || isAttackOnlyTactical) && _state.sheet) {
+          if (isActionOnly) {
+            _state.sheet.actionEconomy = Object.assign({}, _state.doc.actionEconomy || {});
+            if (_state.sheet.combat) {
+              _state.sheet.combat.actionEconomy = Object.assign({}, _state.doc.actionEconomy || {});
+            }
+          }
+          if (isAttackOnlyTactical && _state.sheet.tactical) {
+            Object.assign(_state.sheet.tactical, _state.doc.tactical || {});
           }
           this.notifyRegions();
+          if (typeof root !== 'undefined' && root.Sheet && root.Sheet.bus && typeof root.Sheet.bus.emit === 'function') {
+            root.Sheet.bus.emit(['combat'], { source: 'char_store:fastPath', doc: _state.doc, derived: _state.sheet });
+          }
         } else if (meta.lightSpellRecompute && _state.sheet && _state.sheet.spells && engine && typeof engine.deriveSpellsView === 'function') {
           const sv = engine.deriveSpellsView(_state.doc, _state.doc.customDb || []);
           _state.sheet.spells = {
@@ -5988,10 +6002,6 @@
         autoReadied = true;
       }
     }
-    if (isStance && (!doc.activeStance || doc.activeStance === 'None')) {
-      doc.activeStance = copy.name;
-    }
-
     setStoreOutcome(stateObj, {
       status: isStance ? 'stance_added' : 'maneuver_added',
       name: copy.name,
