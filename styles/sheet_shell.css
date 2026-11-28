@@ -847,15 +847,19 @@
     font-weight: 800 !important;
     letter-spacing: 0.04em !important;
     white-space: nowrap !important;
-    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45) !important;
   }
   html[data-sheet-shell="calm"][data-calm-dice-open="1"] #tab-dice #dice-color-btn {
-    height: 24px !important;
-    padding: 0 7px !important;
-    font-size: 10.5px !important;
-    background: var(--calm-inset) !important;
-    border-color: var(--calm-border) !important;
-    white-space: nowrap !important;
+    width: 20px !important;
+    height: 20px !important;
+    padding: 0 !important;
+    background: rgba(0, 0, 0, 0.3) !important;
+    border: 1px solid rgba(255, 255, 255, 0.22) !important;
+    color: rgba(255, 255, 255, 0.88) !important;
+    border-radius: 6px !important;
+  }
+  html[data-sheet-shell="calm"][data-calm-dice-open="1"] #tab-dice #dice-color-btn:hover {
+    background: rgba(0, 0, 0, 0.5) !important;
+    color: #ffffff !important;
   }
   html[data-sheet-shell="calm"][data-calm-dice-open="1"] #tab-dice #dice-color-popover {
     background: var(--calm-elevated) !important;

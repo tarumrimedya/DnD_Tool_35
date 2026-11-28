@@ -816,13 +816,17 @@
       renderSpine();
     });
 
+    function _syncDiceDrawerUI() {
+      if (typeof root.initDiceColor === 'function') root.initDiceColor();
+      if (typeof root.renderCustomTemplates === 'function') root.renderCustomTemplates();
+      if (typeof root.renderDiceHistory === 'function') root.renderDiceHistory();
+    }
+
     root.Actions.register('calm:dice-toggle', () => {
       _diceOpen = !_diceOpen;
       _syncDatasetFlags();
       renderTopbar();
-      if (_diceOpen && typeof root.renderDiceHistory === 'function') {
-        root.renderDiceHistory();
-      }
+      if (_diceOpen) _syncDiceDrawerUI();
     });
   }
 
@@ -835,6 +839,9 @@
       _diceOpen = true;
       _syncDatasetFlags();
       renderTopbar();
+      if (typeof root.initDiceColor === 'function') root.initDiceColor();
+      if (typeof root.renderCustomTemplates === 'function') root.renderCustomTemplates();
+      if (typeof root.renderDiceHistory === 'function') root.renderDiceHistory();
       return;
     }
     const mapped = TAB_TO_LENS[tabId];
@@ -937,6 +944,7 @@
 
     setTimeout(() => {
       _initCenterRuleMaster();
+      if (typeof root.initDiceColor === 'function') root.initDiceColor();
       if (root.Sheet && root.Sheet.warmup && typeof root.Sheet.warmup.schedule === 'function') {
         root.Sheet.warmup.schedule(_getDoc());
       }

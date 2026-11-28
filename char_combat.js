@@ -14622,6 +14622,9 @@
       // 3. Coordinate Roll Dice button with dice color
       const rollBtn = document.getElementById('dice-roll-pool-btn');
       if (rollBtn) {
+        const cfg = (window.Dice3D && typeof window.Dice3D.getConfig === 'function')
+          ? window.Dice3D.getConfig()
+          : null;
         let r = 133, g = 19, b = 22; // Default Ruby Resin #851316
         if (hexColor.length >= 7) {
           r = parseInt(hexColor.slice(1, 3), 16) || 0;
@@ -14636,7 +14639,7 @@
         const darker = `rgb(${Math.max(0, Math.round(r * 0.7 - 20))}, ${Math.max(0, Math.round(g * 0.7 - 20))}, ${Math.max(0, Math.round(b * 0.7 - 20))})`;
 
         rollBtn.style.background = `linear-gradient(135deg, ${lighter}, ${hexColor} 50%, ${darker})`;
-        rollBtn.style.borderColor = lighter;
+        rollBtn.style.borderColor = (cfg && cfg.edgeColor) ? cfg.edgeColor : lighter;
         rollBtn.style.boxShadow = `0 4px 18px rgba(${r}, ${g}, ${b}, 0.45)`;
 
         if (isLight) {
@@ -17112,12 +17115,16 @@
         if (el && el.value && window.Dice3D && typeof window.Dice3D.setEdgeColor === 'function') {
           window.Dice3D.setEdgeColor(el.value);
           syncDiceCustomPopoverUI();
+          const cfg = typeof window.Dice3D.getConfig === 'function' ? window.Dice3D.getConfig() : null;
+          updateDiceColorUI((cfg && cfg.bodyColor) || '#851316');
         }
       });
       Actions.register('combat:select-dice-text-color', (el, data, event) => {
         if (el && el.value && window.Dice3D && typeof window.Dice3D.setTextColor === 'function') {
           window.Dice3D.setTextColor(el.value);
           syncDiceCustomPopoverUI();
+          const cfg = typeof window.Dice3D.getConfig === 'function' ? window.Dice3D.getConfig() : null;
+          updateDiceColorUI((cfg && cfg.bodyColor) || '#851316');
         }
       });
       Actions.register('combat:select-dice-swirl-color', (el, data, event) => {

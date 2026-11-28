@@ -23,7 +23,7 @@
   <!-- Static Compiled Tailwind CSS (Zero Runtime JIT Overhead) -->
   <link rel="stylesheet" href="tailwind_compiled.css?v=101216d709">
   <link rel="stylesheet" href="design_tokens.css?v=ab1174318d">
-  <link rel="stylesheet" href="styles/sheet_shell.css?v=17e575fd2b">
+  <link rel="stylesheet" href="styles/sheet_shell.css?v=cfad3d52a7">
 
   <!-- Google Fonts: Cinzel for RPG Dice -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -3080,97 +3080,11 @@
                 <span>CUSTOM DICE TRAY</span>
               </span>
             </div>
-            <!-- Zar Rengi & Anında At Toggle -->
-            <div class="flex items-center gap-1.5">
-              <button id="dice-color-btn" type="button" data-action="combat:toggle-dice-color-popover" class="flex items-center gap-1.5 bg-slate-900 hover:bg-slate-800 border border-slate-700 hover:border-slate-600 px-2 py-1 rounded-lg text-xs transition cursor-pointer shrink-0" title="Customize 3D Dice Material &amp; Colors">
-                <span id="dice-color-preview-dot" class="w-3.5 h-3.5 rounded-full border border-white/70 shadow-sm inline-block shrink-0 transition-colors" style="background-color: #851316;"></span>
-                <span class="text-[10px] text-slate-400">▾</span>
-              </button>
-              <label class="flex items-center gap-1.5 cursor-pointer bg-slate-900 border border-slate-700 px-2.5 py-1 rounded-lg text-xs hover:border-amber-500/50 transition">
-                <input type="checkbox" id="dice-instant-mode" class="rounded border-slate-700 text-amber-500 focus:ring-0">
-                <span class="font-bold text-slate-300 select-none text-[11px]">⚡ Instant Roll on Click</span>
-              </label>
-            </div>
-          </div>
-
-          <!-- Custom 3D Dice Material & Color Inline Panel (Never overflows drawer) -->
-          <div id="dice-color-popover" class="hidden mb-2.5 border border-slate-700 rounded-xl p-3 shadow-xl" style="background:rgba(15,23,42,0.96);">
-            <div class="flex items-center justify-between border-b border-slate-700/80 pb-2 mb-2.5">
-              <span class="text-xs font-bold text-slate-200 flex items-center gap-1.5">
-                <span>🎨</span>
-                <span>Custom 3D Dice</span>
-              </span>
-              <span class="text-[10px] text-slate-400 font-medium">Material &amp; Colors</span>
-            </div>
-
-            <!-- Material Selector -->
-            <div class="mb-2.5">
-              <label for="dice-material-select" class="text-[10px] font-bold text-slate-400 block mb-1" style="text-transform:uppercase;letter-spacing:0.06em;">Material</label>
-              <select id="dice-material-select" data-change-action="combat:select-dice-material" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs font-semibold text-slate-200 cursor-pointer">
-                <option value="obsidian">Polished Obsidian (Heavy · 18g)</option>
-                <option value="metal">Forged Metal (Ultra Heavy · 28g)</option>
-                <option value="wood">Carved Hardwood (Ultra Light · 3.5g)</option>
-                <option value="crystal">Arcane Crystal (Med-Heavy · 14g)</option>
-                <option value="bone">Ancient Ivory Bone (Medium · 10g)</option>
-                <option value="resin">Sharp-Edge Liquid Resin (Light · 5g)</option>
-              </select>
-            </div>
-
-            <!-- Quick Body Color Presets -->
-            <div class="grid grid-cols-4 gap-2 mb-2.5">
-              <button type="button" data-action="combat:select-dice-color" data-color="#851316" data-color-name="Ruby Red" class="group flex flex-col items-center gap-1 p-1.5 rounded-lg hover:bg-slate-800/80 border border-transparent hover:border-slate-600 transition cursor-pointer" title="Ruby Red">
-                <span class="w-7 h-7 rounded-full shadow-md border border-white/40 block group-hover:scale-110 transition-transform" style="background-color: #851316;"></span>
-                <span class="text-[10px] text-slate-400 group-hover:text-slate-200 font-medium truncate w-full text-center">Ruby</span>
-              </button>
-              <button type="button" data-action="combat:select-dice-color" data-color="#1d4ed8" data-color-name="Sapphire Blue" class="group flex flex-col items-center gap-1 p-1.5 rounded-lg hover:bg-slate-800/80 border border-transparent hover:border-slate-600 transition cursor-pointer" title="Sapphire Blue">
-                <span class="w-7 h-7 rounded-full shadow-md border border-white/40 block group-hover:scale-110 transition-transform" style="background-color: #1d4ed8;"></span>
-                <span class="text-[10px] text-slate-400 group-hover:text-slate-200 font-medium truncate w-full text-center">Sapphire</span>
-              </button>
-              <button type="button" data-action="combat:select-dice-color" data-color="#047857" data-color-name="Emerald Green" class="group flex flex-col items-center gap-1 p-1.5 rounded-lg hover:bg-slate-800/80 border border-transparent hover:border-slate-600 transition cursor-pointer" title="Emerald Green">
-                <span class="w-7 h-7 rounded-full shadow-md border border-white/40 block group-hover:scale-110 transition-transform" style="background-color: #047857;"></span>
-                <span class="text-[10px] text-slate-400 group-hover:text-slate-200 font-medium truncate w-full text-center">Emerald</span>
-              </button>
-              <button type="button" data-action="combat:select-dice-color" data-color="#7e22ce" data-color-name="Amethyst Purple" class="group flex flex-col items-center gap-1 p-1.5 rounded-lg hover:bg-slate-800/80 border border-transparent hover:border-slate-600 transition cursor-pointer" title="Amethyst Purple">
-                <span class="w-7 h-7 rounded-full shadow-md border border-white/40 block group-hover:scale-110 transition-transform" style="background-color: #7e22ce;"></span>
-                <span class="text-[10px] text-slate-400 group-hover:text-slate-200 font-medium truncate w-full text-center">Amethyst</span>
-              </button>
-              <button type="button" data-action="combat:select-dice-color" data-color="#d97706" data-color-name="Amber Gold" class="group flex flex-col items-center gap-1 p-1.5 rounded-lg hover:bg-slate-800/80 border border-transparent hover:border-slate-600 transition cursor-pointer" title="Amber Gold">
-                <span class="w-7 h-7 rounded-full shadow-md border border-white/40 block group-hover:scale-110 transition-transform" style="background-color: #d97706;"></span>
-                <span class="text-[10px] text-slate-400 group-hover:text-slate-200 font-medium truncate w-full text-center">Amber</span>
-              </button>
-              <button type="button" data-action="combat:select-dice-color" data-color="#0891b2" data-color-name="Glacier Cyan" class="group flex flex-col items-center gap-1 p-1.5 rounded-lg hover:bg-slate-800/80 border border-transparent hover:border-slate-600 transition cursor-pointer" title="Glacier Cyan">
-                <span class="w-7 h-7 rounded-full shadow-md border border-white/40 block group-hover:scale-110 transition-transform" style="background-color: #0891b2;"></span>
-                <span class="text-[10px] text-slate-400 group-hover:text-slate-200 font-medium truncate w-full text-center">Glacier</span>
-              </button>
-              <button type="button" data-action="combat:select-dice-color" data-color="#18181b" data-color-name="Obsidian Black" class="group flex flex-col items-center gap-1 p-1.5 rounded-lg hover:bg-slate-800/80 border border-transparent hover:border-slate-600 transition cursor-pointer" title="Obsidian Black">
-                <span class="w-7 h-7 rounded-full shadow-md border border-white/40 block group-hover:scale-110 transition-transform" style="background-color: #18181b;"></span>
-                <span class="text-[10px] text-slate-400 group-hover:text-slate-200 font-medium truncate w-full text-center">Obsidian</span>
-              </button>
-              <button type="button" data-action="combat:select-dice-color" data-color="#f8fafc" data-color-name="Ivory White" class="group flex flex-col items-center gap-1 p-1.5 rounded-lg hover:bg-slate-800/80 border border-transparent hover:border-slate-600 transition cursor-pointer" title="Ivory White">
-                <span class="w-7 h-7 rounded-full shadow-md border border-slate-400 block group-hover:scale-110 transition-transform" style="background-color: #f8fafc;"></span>
-                <span class="text-[10px] text-slate-400 group-hover:text-slate-200 font-medium truncate w-full text-center">Ivory</span>
-              </button>
-            </div>
-
-            <!-- Independent Body / Edge / Numeral (+ Resin Inner Ink) Color Pickers -->
-            <div class="pt-2 border-t border-slate-800 grid grid-cols-2 gap-2">
-              <label class="flex items-center justify-between gap-1.5 px-2 py-1 rounded-lg bg-slate-950 border border-slate-800 cursor-pointer">
-                <span class="text-[10px] font-semibold text-slate-300">Body</span>
-                <input type="color" id="dice-custom-color-input" data-change-action="combat:select-dice-color" class="w-6 h-6 rounded cursor-pointer bg-transparent border-0 p-0">
-              </label>
-              <label class="flex items-center justify-between gap-1.5 px-2 py-1 rounded-lg bg-slate-950 border border-slate-800 cursor-pointer">
-                <span class="text-[10px] font-semibold text-slate-300">Edge</span>
-                <input type="color" id="dice-edge-color-input" data-change-action="combat:select-dice-edge-color" class="w-6 h-6 rounded cursor-pointer bg-transparent border-0 p-0">
-              </label>
-              <label class="flex items-center justify-between gap-1.5 px-2 py-1 rounded-lg bg-slate-950 border border-slate-800 cursor-pointer">
-                <span class="text-[10px] font-semibold text-slate-300">Numeral</span>
-                <input type="color" id="dice-text-color-input" data-change-action="combat:select-dice-text-color" class="w-6 h-6 rounded cursor-pointer bg-transparent border-0 p-0">
-              </label>
-              <label id="dice-swirl-color-wrap" class="hidden items-center justify-between gap-1.5 px-2 py-1 rounded-lg bg-slate-950 border border-slate-800 cursor-pointer">
-                <span class="text-[10px] font-semibold text-slate-300">Inner Ink</span>
-                <input type="color" id="dice-swirl-color-input" data-change-action="combat:select-dice-swirl-color" class="w-6 h-6 rounded cursor-pointer bg-transparent border-0 p-0">
-              </label>
-            </div>
+            <!-- Anında At Toggle -->
+            <label class="flex items-center gap-1.5 cursor-pointer bg-slate-900 border border-slate-700 px-2.5 py-1 rounded-lg text-xs hover:border-amber-500/50 transition">
+              <input type="checkbox" id="dice-instant-mode" class="rounded border-slate-700 text-amber-500 focus:ring-0">
+              <span class="font-bold text-slate-300 select-none text-[11px]">⚡ Instant Roll on Click</span>
+            </label>
           </div>
 
             <!-- Standart D&D Zarları Butonları (d4, d6, d8, d10, d12, d20, d100) -->
@@ -3368,12 +3282,17 @@
             </div>
           </div>
 
-          <!-- Aksiyon Butonları (ROLL DICE | Save | Reset) -->
+          <!-- Aksiyon Butonları (ROLL DICE + sağ-üst çark | Save | Reset) -->
           <div class="flex items-center gap-2 pt-2">
-            <button id="dice-roll-pool-btn" data-action="combat:roll-dice-pool" class="flex-1 py-2.5 px-4 rounded-xl text-white font-black text-sm shadow-lg flex items-center justify-center gap-2 transition transform active:scale-95 cursor-pointer border border-white/20" style="background: linear-gradient(135deg, #6366f1, #4f46e5);">
-              <span class="inline-flex items-center"><svg class="w-5 h-5" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg"><polygon points="50,4 90,27 90,73 50,96 10,73 10,27" fill="currentColor" fill-opacity="0.15" stroke="currentColor" stroke-width="5" stroke-linejoin="round"/><polygon points="28,33 72,33 50,73" fill="currentColor" fill-opacity="0.3" stroke="currentColor" stroke-width="4.5" stroke-linejoin="round"/><line x1="28" y1="33" x2="50" y2="4" stroke="currentColor" stroke-width="4"/><line x1="72" y1="33" x2="50" y2="4" stroke="currentColor" stroke-width="4"/><line x1="28" y1="33" x2="10" y2="27" stroke="currentColor" stroke-width="4"/><line x1="72" y1="33" x2="90" y2="27" stroke="currentColor" stroke-width="4"/><line x1="28" y1="33" x2="10" y2="73" stroke="currentColor" stroke-width="4"/><line x1="72" y1="33" x2="90" y2="73" stroke="currentColor" stroke-width="4"/><line x1="50" y1="73" x2="10" y2="73" stroke="currentColor" stroke-width="4"/><line x1="50" y1="73" x2="90" y2="73" stroke="currentColor" stroke-width="4"/><line x1="50" y1="73" x2="50" y2="96" stroke="currentColor" stroke-width="4"/><text x="50" y="58" text-anchor="middle" fill="currentColor" font-size="22" font-weight="900" font-family="system-ui, sans-serif">20</text></svg></span>
-              <span>ROLL DICE</span>
-            </button>
+            <div class="relative flex-1 flex">
+              <button id="dice-roll-pool-btn" data-action="combat:roll-dice-pool" class="w-full py-2.5 px-4 rounded-xl text-white font-black text-sm shadow-lg flex items-center justify-center gap-2 transition transform active:scale-95 cursor-pointer border border-white/20">
+                <span class="inline-flex items-center"><svg class="w-5 h-5" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg"><polygon points="50,4 90,27 90,73 50,96 10,73 10,27" fill="currentColor" fill-opacity="0.15" stroke="currentColor" stroke-width="5" stroke-linejoin="round"/><polygon points="28,33 72,33 50,73" fill="currentColor" fill-opacity="0.3" stroke="currentColor" stroke-width="4.5" stroke-linejoin="round"/><line x1="28" y1="33" x2="50" y2="4" stroke="currentColor" stroke-width="4"/><line x1="72" y1="33" x2="50" y2="4" stroke="currentColor" stroke-width="4"/><line x1="28" y1="33" x2="10" y2="27" stroke="currentColor" stroke-width="4"/><line x1="72" y1="33" x2="90" y2="27" stroke="currentColor" stroke-width="4"/><line x1="28" y1="33" x2="10" y2="73" stroke="currentColor" stroke-width="4"/><line x1="72" y1="33" x2="90" y2="73" stroke="currentColor" stroke-width="4"/><line x1="50" y1="73" x2="10" y2="73" stroke="currentColor" stroke-width="4"/><line x1="50" y1="73" x2="90" y2="73" stroke="currentColor" stroke-width="4"/><line x1="50" y1="73" x2="50" y2="96" stroke="currentColor" stroke-width="4"/><text x="50" y="58" text-anchor="middle" fill="currentColor" font-size="22" font-weight="900" font-family="system-ui, sans-serif">20</text></svg></span>
+                <span>ROLL DICE</span>
+              </button>
+              <button id="dice-color-btn" type="button" data-action="combat:toggle-dice-color-popover" class="absolute w-5 h-5 rounded-md flex items-center justify-center text-white transition cursor-pointer" style="top: 3px; right: 3px; z-index: 2; background: rgba(0, 0, 0, 0.28);" title="Dice Settings (Material &amp; Colors)" aria-label="Dice Settings">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+              </button>
+            </div>
 
             <!-- Save Template (Sade nötr ikincil buton) -->
             <button type="button" data-action="combat:save-formula-template" class="py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 font-semibold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer shrink-0" title="Save current formula as a new template">
@@ -3386,6 +3305,86 @@
               <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
               <span class="hidden sm:inline">Reset</span>
             </button>
+          </div>
+
+          <!-- Dice Settings Menu (Material & Colors) directly below Roll Dice row -->
+          <div id="dice-color-popover" class="hidden border border-slate-700 rounded-xl p-3 shadow-xl" style="margin-top: 10px; background:rgba(15,23,42,0.96);">
+            <div class="flex items-center justify-between border-b border-slate-700/80 pb-2 mb-2.5">
+              <span class="text-xs font-bold text-slate-200 flex items-center gap-1.5">
+                <span>🎨</span>
+                <span>Custom 3D Dice</span>
+              </span>
+              <span class="text-[10px] text-slate-400 font-medium">Material &amp; Colors</span>
+            </div>
+
+            <!-- Material Selector -->
+            <div class="mb-2.5">
+              <label for="dice-material-select" class="text-[10px] font-bold text-slate-400 block mb-1" style="text-transform:uppercase;letter-spacing:0.06em;">Material</label>
+              <select id="dice-material-select" data-change-action="combat:select-dice-material" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs font-semibold text-slate-200 cursor-pointer">
+                <option value="obsidian">Polished Obsidian (Heavy · 18g)</option>
+                <option value="metal">Forged Metal (Ultra Heavy · 28g)</option>
+                <option value="wood">Carved Hardwood (Ultra Light · 3.5g)</option>
+                <option value="crystal">Arcane Crystal (Med-Heavy · 14g)</option>
+                <option value="bone">Ancient Ivory Bone (Medium · 10g)</option>
+                <option value="resin">Sharp-Edge Liquid Resin (Light · 5g)</option>
+              </select>
+            </div>
+
+            <!-- Quick Body Color Presets -->
+            <div class="grid grid-cols-4 gap-2 mb-2.5">
+              <button type="button" data-action="combat:select-dice-color" data-color="#851316" data-color-name="Ruby Red" class="group flex flex-col items-center gap-1 p-1.5 rounded-lg hover:bg-slate-800/80 border border-transparent hover:border-slate-600 transition cursor-pointer" title="Ruby Red">
+                <span class="w-7 h-7 rounded-full shadow-md border border-white/40 block group-hover:scale-110 transition-transform" style="background-color: #851316;"></span>
+                <span class="text-[10px] text-slate-400 group-hover:text-slate-200 font-medium truncate w-full text-center">Ruby</span>
+              </button>
+              <button type="button" data-action="combat:select-dice-color" data-color="#1d4ed8" data-color-name="Sapphire Blue" class="group flex flex-col items-center gap-1 p-1.5 rounded-lg hover:bg-slate-800/80 border border-transparent hover:border-slate-600 transition cursor-pointer" title="Sapphire Blue">
+                <span class="w-7 h-7 rounded-full shadow-md border border-white/40 block group-hover:scale-110 transition-transform" style="background-color: #1d4ed8;"></span>
+                <span class="text-[10px] text-slate-400 group-hover:text-slate-200 font-medium truncate w-full text-center">Sapphire</span>
+              </button>
+              <button type="button" data-action="combat:select-dice-color" data-color="#047857" data-color-name="Emerald Green" class="group flex flex-col items-center gap-1 p-1.5 rounded-lg hover:bg-slate-800/80 border border-transparent hover:border-slate-600 transition cursor-pointer" title="Emerald Green">
+                <span class="w-7 h-7 rounded-full shadow-md border border-white/40 block group-hover:scale-110 transition-transform" style="background-color: #047857;"></span>
+                <span class="text-[10px] text-slate-400 group-hover:text-slate-200 font-medium truncate w-full text-center">Emerald</span>
+              </button>
+              <button type="button" data-action="combat:select-dice-color" data-color="#7e22ce" data-color-name="Amethyst Purple" class="group flex flex-col items-center gap-1 p-1.5 rounded-lg hover:bg-slate-800/80 border border-transparent hover:border-slate-600 transition cursor-pointer" title="Amethyst Purple">
+                <span class="w-7 h-7 rounded-full shadow-md border border-white/40 block group-hover:scale-110 transition-transform" style="background-color: #7e22ce;"></span>
+                <span class="text-[10px] text-slate-400 group-hover:text-slate-200 font-medium truncate w-full text-center">Amethyst</span>
+              </button>
+              <button type="button" data-action="combat:select-dice-color" data-color="#d97706" data-color-name="Amber Gold" class="group flex flex-col items-center gap-1 p-1.5 rounded-lg hover:bg-slate-800/80 border border-transparent hover:border-slate-600 transition cursor-pointer" title="Amber Gold">
+                <span class="w-7 h-7 rounded-full shadow-md border border-white/40 block group-hover:scale-110 transition-transform" style="background-color: #d97706;"></span>
+                <span class="text-[10px] text-slate-400 group-hover:text-slate-200 font-medium truncate w-full text-center">Amber</span>
+              </button>
+              <button type="button" data-action="combat:select-dice-color" data-color="#0891b2" data-color-name="Glacier Cyan" class="group flex flex-col items-center gap-1 p-1.5 rounded-lg hover:bg-slate-800/80 border border-transparent hover:border-slate-600 transition cursor-pointer" title="Glacier Cyan">
+                <span class="w-7 h-7 rounded-full shadow-md border border-white/40 block group-hover:scale-110 transition-transform" style="background-color: #0891b2;"></span>
+                <span class="text-[10px] text-slate-400 group-hover:text-slate-200 font-medium truncate w-full text-center">Glacier</span>
+              </button>
+              <button type="button" data-action="combat:select-dice-color" data-color="#18181b" data-color-name="Obsidian Black" class="group flex flex-col items-center gap-1 p-1.5 rounded-lg hover:bg-slate-800/80 border border-transparent hover:border-slate-600 transition cursor-pointer" title="Obsidian Black">
+                <span class="w-7 h-7 rounded-full shadow-md border border-white/40 block group-hover:scale-110 transition-transform" style="background-color: #18181b;"></span>
+                <span class="text-[10px] text-slate-400 group-hover:text-slate-200 font-medium truncate w-full text-center">Obsidian</span>
+              </button>
+              <button type="button" data-action="combat:select-dice-color" data-color="#f8fafc" data-color-name="Ivory White" class="group flex flex-col items-center gap-1 p-1.5 rounded-lg hover:bg-slate-800/80 border border-transparent hover:border-slate-600 transition cursor-pointer" title="Ivory White">
+                <span class="w-7 h-7 rounded-full shadow-md border border-slate-400 block group-hover:scale-110 transition-transform" style="background-color: #f8fafc;"></span>
+                <span class="text-[10px] text-slate-400 group-hover:text-slate-200 font-medium truncate w-full text-center">Ivory</span>
+              </button>
+            </div>
+
+            <!-- Independent Body / Edge / Numeral (+ Resin Inner Ink) Color Pickers -->
+            <div class="pt-2 border-t border-slate-800 grid grid-cols-2 gap-2">
+              <label class="flex items-center justify-between gap-1.5 px-2 py-1 rounded-lg bg-slate-950 border border-slate-800 cursor-pointer">
+                <span class="text-[10px] font-semibold text-slate-300">Body</span>
+                <input type="color" id="dice-custom-color-input" data-change-action="combat:select-dice-color" class="w-6 h-6 rounded cursor-pointer bg-transparent border-0 p-0">
+              </label>
+              <label class="flex items-center justify-between gap-1.5 px-2 py-1 rounded-lg bg-slate-950 border border-slate-800 cursor-pointer">
+                <span class="text-[10px] font-semibold text-slate-300">Edge</span>
+                <input type="color" id="dice-edge-color-input" data-change-action="combat:select-dice-edge-color" class="w-6 h-6 rounded cursor-pointer bg-transparent border-0 p-0">
+              </label>
+              <label class="flex items-center justify-between gap-1.5 px-2 py-1 rounded-lg bg-slate-950 border border-slate-800 cursor-pointer">
+                <span class="text-[10px] font-semibold text-slate-300">Numeral</span>
+                <input type="color" id="dice-text-color-input" data-change-action="combat:select-dice-text-color" class="w-6 h-6 rounded cursor-pointer bg-transparent border-0 p-0">
+              </label>
+              <label id="dice-swirl-color-wrap" class="hidden items-center justify-between gap-1.5 px-2 py-1 rounded-lg bg-slate-950 border border-slate-800 cursor-pointer">
+                <span class="text-[10px] font-semibold text-slate-300">Inner Ink</span>
+                <input type="color" id="dice-swirl-color-input" data-change-action="combat:select-dice-swirl-color" class="w-6 h-6 rounded cursor-pointer bg-transparent border-0 p-0">
+              </label>
+            </div>
           </div>
       </div>
 
@@ -3525,7 +3524,7 @@
   <script defer src="rule_engine.js?v=394627279e"></script>
   <script defer src="char_store.js?v=fb612289ea"></script>
   <script defer src="sheet_shell.js?v=7e7f982c83"></script>
-  <script defer src="sheet_spine.js?v=3df9c5cdfd"></script>
+  <script defer src="sheet_spine.js?v=b376434a60"></script>
   <script defer src="dev_review_notes.js?v=12d3c0e877"></script>
   <!-- ui_components.js stays blocking on purpose: it has no dependencies, and while the document is
        still loading it binds the data-action router on DOMContentLoaded, after the outside-click
@@ -3540,7 +3539,7 @@
   <script defer src="dice3d.js?v=a3d72c572d"></script>
 
   <script defer src="char_hud.js?v=2cff2823be"></script>
-  <script defer src="char_combat.js?v=d8e40f47a3"></script>
+  <script defer src="char_combat.js?v=1fd858a6a0"></script>
   <script defer src="char_spells.js?v=1b7b499d8f"></script>
   <script defer src="char_progression.js?v=bd37059fcf"></script>
   <script defer src="char_inventory.js?v=d4cfd15ae2"></script>
