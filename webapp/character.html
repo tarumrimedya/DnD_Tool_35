@@ -23,7 +23,7 @@
   <!-- Static Compiled Tailwind CSS (Zero Runtime JIT Overhead) -->
   <link rel="stylesheet" href="tailwind_compiled.css?v=101216d709">
   <link rel="stylesheet" href="design_tokens.css?v=ab1174318d">
-  <link rel="stylesheet" href="styles/sheet_shell.css?v=b740ecb060">
+  <link rel="stylesheet" href="styles/sheet_shell.css?v=31f242cfd2">
 
   <!-- Google Fonts: Cinzel for RPG Dice -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -3490,12 +3490,8 @@
     <aside id="calm-right-rail" class="calm-only-desktop" aria-label="Active buffs and conditions"></aside>
   </div>
 
-  <!-- CALM SHELL FLOATING POPOVER & BOTTOM-RIGHT POLYGONAL DICE DRAWER TOGGLE -->
+  <!-- CALM SHELL FLOATING POPOVER -->
   <div id="calm-popover" class="calm-popover" hidden></div>
-  <button type="button" id="calm-dice-fab" class="calm-only-desktop" data-action="calm:dice-toggle" title="Open 3D Dice Tray &amp; Roll History">
-    <svg class="w-4 h-4" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg"><polygon points="50,4 90,27 90,73 50,96 10,73 10,27" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="6" stroke-linejoin="round"/><polygon points="28,33 72,33 50,73" fill="currentColor" fill-opacity="0.32" stroke="currentColor" stroke-width="5" stroke-linejoin="round"/><line x1="28" y1="33" x2="50" y2="4" stroke="currentColor" stroke-width="4.5"/><line x1="72" y1="33" x2="50" y2="4" stroke="currentColor" stroke-width="4.5"/><text x="50" y="58" text-anchor="middle" fill="currentColor" font-size="22" font-weight="900" font-family="system-ui, sans-serif">20</text></svg>
-    <span>Dice</span>
-  </button>
 
   <!-- MOBILE BOTTOM NAVIGATION -->
   <nav role="tablist" aria-label="Character sheet sections" class="md:hidden fixed bottom-0 left-0 right-0 bg-dndCard/95 backdrop-blur border-t border-dndBorder z-50 flex items-center justify-around py-1.5 px-0.5 shadow-2xl">
@@ -3553,8 +3549,8 @@
   <script defer src="rule_engine.js?v=394627279e"></script>
   <script defer src="char_store.js?v=fb612289ea"></script>
   <script defer src="sheet_shell.js?v=7e7f982c83"></script>
-  <script defer src="sheet_spine.js?v=5b25f74d06"></script>
-  <script defer src="dev_review_notes.js?v=0d3c30a0ca"></script>
+  <script defer src="sheet_spine.js?v=832456c573"></script>
+  <script defer src="dev_review_notes.js?v=ddc8ffcbdb"></script>
   <!-- ui_components.js stays blocking on purpose: it has no dependencies, and while the document is
        still loading it binds the data-action router on DOMContentLoaded, after the outside-click
        listeners the deferred scripts register. Deferring it would bind the router first. -->

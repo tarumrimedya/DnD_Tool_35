@@ -89,8 +89,7 @@
   html[data-sheet-shell="calm"] #calm-topbar {
     display: grid;
   }
-  html[data-sheet-shell="calm"] #calm-spine,
-  html[data-sheet-shell="calm"] #calm-dice-fab {
+  html[data-sheet-shell="calm"] #calm-spine {
     display: flex;
   }
   html[data-sheet-shell="calm"][data-calm-right-pinned="1"] #calm-right-rail {
@@ -153,6 +152,11 @@
   .calm-tb-btn:hover {
     color: var(--calm-text);
     border-color: var(--calm-border-strong);
+  }
+  .calm-tb-btn.active {
+    background: var(--calm-accent);
+    color: #ffffff;
+    border-color: transparent;
   }
   .calm-portrait-btn {
     width: 34px;
@@ -325,7 +329,7 @@
     border-radius: 0;
     border: 0;
     border-bottom: 1px solid var(--calm-border);
-    padding: 9px 4px 11px 4px;
+    padding: 10px 16px 12px 16px;
   }
   .calm-sec-label {
     font-size: 10px;
@@ -736,42 +740,16 @@
   }
 
   /* -------------------------------------------------------------------------
-     5. FLOATING BOTTOM-RIGHT DICE FAB & UPWARD #tab-dice DRAWER
+     5. TOP-RIGHT DOWNWARD #tab-dice DRAWER
      ------------------------------------------------------------------------- */
-  #calm-dice-fab {
-    position: fixed;
-    right: 18px;
-    bottom: 16px;
-    z-index: 62;
-    height: 38px;
-    padding: 0 14px;
-    border-radius: 999px;
-    background: var(--calm-surface);
-    border: 1px solid var(--calm-border-strong);
-    color: var(--calm-text);
-    font-size: 12px;
-    font-weight: 700;
-    align-items: center;
-    gap: 7px;
-    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.52);
-    cursor: pointer;
-    transition: border-color 120ms ease, background 120ms ease;
-  }
-  #calm-dice-fab:hover {
-    border-color: var(--calm-accent);
-  }
-  html[data-sheet-shell="calm"][data-calm-dice-open="1"] #calm-dice-fab {
-    background: var(--calm-accent);
-    color: #ffffff;
-    border-color: transparent;
-  }
   html[data-sheet-shell="calm"][data-calm-dice-open="1"] #tab-dice {
     display: block !important;
     position: fixed !important;
-    right: 18px !important;
-    bottom: 64px !important;
-    width: min(560px, calc(100vw - 36px)) !important;
-    max-height: calc(100vh - 134px) !important;
+    top: 58px !important;
+    right: 16px !important;
+    bottom: auto !important;
+    width: min(580px, calc(100vw - 36px)) !important;
+    max-height: calc(100vh - 80px) !important;
     overflow-y: auto !important;
     z-index: 61 !important;
     background: var(--calm-surface) !important;
@@ -782,42 +760,42 @@
   }
 
   /* -------------------------------------------------------------------------
-     6. CENTER BOTTOM RULE MASTER BAR (Real Animated Persona from ai_assistant)
+     6. BOTTOM-LEFT RULE MASTER PERSONA (70x70) + SINGLE-LINE BAR TO THE RIGHT
      ------------------------------------------------------------------------- */
   html[data-sheet-shell="calm"] #rm-assist-fab {
-    left: 50% !important;
-    right: auto !important;
-    bottom: 14px !important;
-    width: 58px !important;
-    height: 58px !important;
-    transform: translateX(-50%) !important;
-    transition: transform 180ms ease, box-shadow 180ms ease !important;
-  }
-  html[data-sheet-shell="calm"] #rm-assist-fab .rm-assist-fab-icon svg {
-    width: 72px !important;
-    height: 71px !important;
-    margin-top: -6px !important;
-  }
-  html[data-sheet-shell="calm"][data-calm-rm-open="1"] #rm-assist-fab {
-    transform: translateX(-312px) !important;
-  }
-  html[data-sheet-shell="calm"] #rm-assist-quickbar {
-    left: 50% !important;
+    left: 18px !important;
     right: auto !important;
     bottom: 16px !important;
-    transform: translateX(-242px) !important;
-    width: min(520px, calc(100vw - 260px)) !important;
+    width: 70px !important;
+    height: 70px !important;
+    transform: none !important;
+    transition: box-shadow 180ms ease, transform 180ms ease !important;
+  }
+  html[data-sheet-shell="calm"] #rm-assist-fab .rm-assist-fab-icon svg {
+    width: 86px !important;
+    height: 85px !important;
+    margin-top: -7px !important;
+  }
+  html[data-sheet-shell="calm"] #rm-assist-quickbar {
+    left: 98px !important;
+    right: auto !important;
+    bottom: 22px !important;
+    transform: none !important;
+    width: min(560px, calc(100vw - 140px)) !important;
   }
   html[data-sheet-shell="calm"] #rm-assist-quickbar .rm-assist-quick-form {
-    min-height: 46px;
+    display: flex !important;
+    align-items: center !important;
+    flex-wrap: nowrap !important;
+    min-height: 46px !important;
   }
   html[data-sheet-shell="calm"] #rm-assist-panel {
-    left: 50% !important;
+    left: 18px !important;
     right: auto !important;
-    bottom: 80px !important;
-    transform: translateX(-50%) !important;
-    width: min(640px, 92vw) !important;
-    height: min(560px, calc(100vh - 150px)) !important;
+    bottom: 96px !important;
+    transform: none !important;
+    width: min(620px, calc(100vw - 36px)) !important;
+    height: min(560px, calc(100vh - 160px)) !important;
   }
 
   /* -------------------------------------------------------------------------

@@ -146,11 +146,12 @@
 
     const subText = `${raceStr ? raceStr + ' · ' : ''}${classesStr}`;
     const lenses = [
-      { id: 'play', label: 'Play', key: '1' },
-      { id: 'prep', label: 'Prep', key: '2' },
-      { id: 'gear', label: 'Gear', key: '3' },
-      { id: 'build', label: 'Build', key: '4' }
+      { id: 'play', icon: '⚔️', label: 'Play' },
+      { id: 'prep', icon: '☀️', label: 'Prep' },
+      { id: 'gear', icon: '🎒', label: 'Gear' },
+      { id: 'build', icon: '🛠️', label: 'Build' }
     ];
+    const diceIconSvg = '<svg class="w-4 h-4" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg"><polygon points="50,4 90,27 90,73 50,96 10,73 10,27" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="6" stroke-linejoin="round"/><polygon points="28,33 72,33 50,73" fill="currentColor" fill-opacity="0.32" stroke="currentColor" stroke-width="5" stroke-linejoin="round"/><line x1="28" y1="33" x2="50" y2="4" stroke="currentColor" stroke-width="4.5"/><line x1="72" y1="33" x2="50" y2="4" stroke="currentColor" stroke-width="4.5"/><text x="50" y="58" text-anchor="middle" fill="currentColor" font-size="22" font-weight="900" font-family="system-ui, sans-serif">20</text></svg>';
 
     bar.innerHTML = `
       <div class="calm-tb-left">
@@ -172,13 +173,14 @@
           <button type="button" role="tab" aria-selected="${_activeLens === l.id ? 'true' : 'false'}"
             class="calm-lens-tab ${_activeLens === l.id ? 'active' : ''}"
             data-action="calm:lens" data-lens="${_escAttr(l.id)}">
+            <span aria-hidden="true">${l.icon}</span>
             <span>${_escHtml(l.label)}</span>
-            <span class="calm-lens-key">${_escHtml(l.key)}</span>
           </button>
         `).join('')}
       </nav>
       <div class="calm-tb-right">
         <button type="button" class="calm-tb-btn" data-action="hud:open-quest-notebook" title="Open Quest Logs &amp; Mindmap">📝 Notes</button>
+        <button type="button" class="calm-tb-btn ${_diceOpen ? 'active' : ''}" data-action="calm:dice-toggle" title="Open 3D Dice Tray &amp; Roll History">${diceIconSvg}<span>Dice</span></button>
         <button type="button" class="calm-tb-btn" data-action="calm:theme-menu" title="Switch Sheet Theme (${_escAttr(themeLabel)})">🎨 ${_escHtml(themeLabel)}</button>
         <button type="button" class="calm-tb-btn" data-action="hud:open-settings-modal" title="Settings &amp; Master DB">⚙️</button>
       </div>
@@ -332,8 +334,8 @@
           const delta = isNonAbility ? 0 : (eff - base);
           const cellCls = delta > 0 ? 'buffed' : (delta < 0 ? 'debuffed' : '');
           const deltaHtml = delta > 0
-            ? ` <span class="calm-delta-up">↑${delta}</span>`
-            : (delta < 0 ? ` <span class="calm-delta-dn">↓${Math.abs(delta)}</span>` : '');
+            ? ` <span class="calm-delta-up">+${delta}</span>`
+            : (delta < 0 ? ` <span class="calm-delta-dn">−${Math.abs(delta)}</span>` : '');
           return `
             <div class="calm-cell calm-num ${cellCls}">
               <div class="calm-cell-top">
@@ -378,6 +380,10 @@
     const { buffs, conditions } = _getActiveEffectsData();
     const effectsSummary = `✨ ${buffs.length} Buff${buffs.length === 1 ? '' : 's'} · ⚠ ${conditions.length} Condition${conditions.length === 1 ? '' : 's'}`;
 
+    const hpCondText = (hp.condition && typeof hp.condition === 'object')
+      ? (hp.condition.label || hp.condition.status || 'Healthy')
+      : (hp.condition || 'Healthy');
+
     spine.innerHTML = `
       <section class="calm-spine-card">
         ${entityHtml}
@@ -399,7 +405,7 @@
         </div>
         <div class="calm-hp-meta">
           <button type="button" class="calm-hp-periodic" data-action="hud:open-periodic-hp" title="Manage Periodic HP (Bleed, Fast Healing, Regen)">⏱ Periodic${periodicCount > 0 ? ` (${periodicCount})` : ''}</button>
-          <span class="calm-sec-label calm-num">${_escHtml(hp.condition || 'Healthy')}</span>
+          <span class="calm-sec-label calm-num">${_escHtml(hpCondText)}</span>
         </div>
         <div class="calm-hp-popover" id="calm-hp-popover" ${_hpPopoverOpen ? '' : 'hidden'}>
           <div class="calm-hp-pop-row">
@@ -813,6 +819,7 @@
     root.Actions.register('calm:dice-toggle', () => {
       _diceOpen = !_diceOpen;
       _syncDatasetFlags();
+      renderTopbar();
       if (_diceOpen && typeof root.renderDiceHistory === 'function') {
         root.renderDiceHistory();
       }
@@ -827,6 +834,7 @@
     if (tabId === 'tab-dice' && _isCalmDesktop()) {
       _diceOpen = true;
       _syncDatasetFlags();
+      renderTopbar();
       return;
     }
     const mapped = TAB_TO_LENS[tabId];
@@ -891,7 +899,7 @@
         if (_hpPopoverOpen) { _hpPopoverOpen = false; renderSpine(); return; }
         const pop = document.getElementById('calm-popover');
         if (pop && !pop.hidden) { _closePopover(); return; }
-        if (_diceOpen) { _diceOpen = false; _syncDatasetFlags(); return; }
+        if (_diceOpen) { _diceOpen = false; _syncDatasetFlags(); renderTopbar(); return; }
         return;
       }
 
