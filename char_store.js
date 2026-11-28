@@ -978,7 +978,14 @@
       if (docChanged || sessionChanged) {
         _docVersion++;
         const engine = resolveRuleEngine();
-        if (meta.lightSpellRecompute && _state.sheet && _state.sheet.spells && engine && typeof engine.deriveSpellsView === 'function') {
+        const isActionOnly = (type === 'combat/toggleAction' || type === 'combat/consumeAction' || type === 'combat/resetActions');
+        if (isActionOnly && _state.sheet) {
+          _state.sheet.actionEconomy = Object.assign({}, _state.doc.actionEconomy || {});
+          if (_state.sheet.combat) {
+            _state.sheet.combat.actionEconomy = Object.assign({}, _state.doc.actionEconomy || {});
+          }
+          this.notifyRegions();
+        } else if (meta.lightSpellRecompute && _state.sheet && _state.sheet.spells && engine && typeof engine.deriveSpellsView === 'function') {
           const sv = engine.deriveSpellsView(_state.doc, _state.doc.customDb || []);
           _state.sheet.spells = {
             spellcasting: _state.doc.spellcasting || {},

@@ -42,6 +42,11 @@
   let _booted = false;
   let _pendingTargetSpell = null; // { spell, cl, buffSpec, effType }
   let _pendingTargetState = { includeSelf: true, partnerIds: [] };
+  const _dirtySlots = new Set(['turn', 'offense', 'drawers', 'powers']);
+  let _spellMetaCache = new Map();
+  let _spellMetaCacheVer = -1;
+  let _atkChainCacheKey = '';
+  let _atkChainCacheVal = null;
 
   // Load lightweight UI prefs
   (function loadPrefs() {
@@ -140,6 +145,102 @@
 
   function _fn(name) {
     return typeof root[name] === 'function' ? root[name] : null;
+  }
+
+  function _getDocVer() {
+    return (root.CharStore && typeof root.CharStore.getDocVersion === 'function')
+      ? root.CharStore.getDocVersion()
+      : 0;
+  }
+
+  function _syncOwnership() {
+    if (!root.Sheet || !root.Sheet.regions) return false;
+    const isCalm = _isCalmDesktop();
+    if (isCalm) {
+      root.Sheet.regions.claim('combat', 'sheet_play');
+    } else {
+      root.Sheet.regions.release('combat', 'sheet_play');
+    }
+    return isCalm;
+  }
+
+  function _getCachedAttackChain(doc) {
+    const computeChainFn = _fn('computeCombatAttackChain');
+    if (!computeChainFn || !doc) return [];
+    const tac = doc.tactical || {};
+    const mode = root._combatOffenseMode === 'ranged' ? 'ranged' : 'melee';
+    const ws = tac.weaponSets || {};
+    const activeSetsStr = Array.isArray(ws.activeSets) ? ws.activeSets.join(',') : '1';
+    const modsSig = (Array.isArray(doc.tacticalRiders) ? doc.tacticalRiders : [])
+      .map(m => (m && m.active ? (m.id || m.name || '1') : '')).filter(Boolean).join(',');
+    const key = [
+      _getDocVer(), mode, doc.activeWeapon || '', doc.activeOffHand || '',
+      ws.set1?.mainWeapon || '', ws.set1?.grip || '', ws.set2?.mainWeapon || '', activeSetsStr,
+      Number(tac.powerAttack) || 0, Number(tac.combatExpertise) || 0,
+      Boolean(tac.flanking), Boolean(tac.charge), Boolean(tac.higherGround),
+      Boolean(tac.totalDefense), Boolean(tac.fightingDefensively), Boolean(tac.heedlessCharge),
+      tac.selectedArrow || '', doc.activeStance || '', modsSig
+    ].join('|');
+    if (key === _atkChainCacheKey && Array.isArray(_atkChainCacheVal)) {
+      return _atkChainCacheVal;
+    }
+    const chain = computeChainFn(doc) || [];
+    _atkChainCacheKey = key;
+    _atkChainCacheVal = chain;
+    return chain;
+  }
+
+  function _getCachedSpellMeta(sp, doc, cl, effType) {
+    const ver = _getDocVer();
+    if (ver !== _spellMetaCacheVer) {
+      _spellMetaCache.clear();
+      _spellMetaCacheVer = ver;
+    }
+    const srcKey = sp._spellSource || 'spontaneous';
+    const cKey = `${cl}|${sp.name || ''}|${sp.level || 0}|${srcKey}|${effType}|${sp.instanceId || ''}`;
+    const hit = _spellMetaCache.get(cKey);
+    if (hit) return hit;
+
+    const paramsFn = _fn('getSpellCriticalParams');
+    const params = paramsFn ? paramsFn(sp) : {};
+    const scaling = (root.RuleEngine && typeof root.RuleEngine.resolveSpellDynamicScaling === 'function')
+      ? root.RuleEngine.resolveSpellDynamicScaling(sp, cl)
+      : null;
+    const buffSpec = (root.RuleEngine && typeof root.RuleEngine.resolveSpellBuffSpec === 'function')
+      ? root.RuleEngine.resolveSpellBuffSpec(sp, doc, cl)
+      : null;
+
+    const parts = [];
+    if (buffSpec && buffSpec.isBuffSpell && buffSpec.summaryText) {
+      parts.push(buffSpec.summaryText);
+      if (buffSpec.durationText) parts.push(buffSpec.durationText);
+    } else if (effType === 'heal' || effType === 'temp_hp') {
+      const fFn = _fn('resolveSpellEffectiveFormula');
+      const formula = fFn ? fFn(sp, cl) : '';
+      if (formula) parts.push(`${effType === 'temp_hp' ? 'Temp HP ' : 'Heal '}${formula}`);
+    } else if (scaling && scaling.diceFormula) {
+      const proj = (scaling.projectiles > 1 && scaling.projectileName) ? `${scaling.projectiles}× ` : '';
+      parts.push(`${proj}${scaling.diceFormula}`);
+    } else if (params.dice) {
+      parts.push(params.dice);
+    }
+
+    if (params.attackType && params.attackType !== 'None') parts.push(params.attackType);
+    else if (params.save && params.save !== 'None') parts.push(params.save);
+
+    if (parts.length === 0) {
+      const desc = String(sp.shortDescription || sp.benefit || sp.summary || sp.description || '').trim();
+      if (desc) parts.push(desc.length > 48 ? desc.slice(0, 45) + '…' : desc);
+      else if (params.school) parts.push(params.school);
+    }
+
+    const entry = {
+      params,
+      summary: parts.filter(Boolean).slice(0, 3).join(' · ') || 'Cast spell'
+    };
+    if (_spellMetaCache.size > 300) _spellMetaCache.clear();
+    _spellMetaCache.set(cKey, entry);
+    return entry;
   }
 
   // ---------------------------------------------------------------------------
@@ -273,8 +374,7 @@
     const isRanged = mode === 'ranged';
     const isLocked = Boolean(doc?.tactical?.totalDefense);
 
-    const computeChainFn = _fn('computeCombatAttackChain');
-    const attackChain = computeChainFn ? (computeChainFn(doc) || []) : [];
+    const attackChain = _getCachedAttackChain(doc);
     const sequenceStr = attackChain.length > 0
       ? attackChain.map(item => _fmtSigned(item.bonus)).join(' / ')
       : '+0';
@@ -925,42 +1025,6 @@
   // ---------------------------------------------------------------------------
   // Section 3: Powers Resource Rail (Spells, Maneuvers & Stances, Items)
   // ---------------------------------------------------------------------------
-  function _summarizeSpell(spell, cl, effType) {
-    const parts = [];
-    const paramsFn = _fn('getSpellCriticalParams');
-    const params = paramsFn ? paramsFn(spell) : {};
-    const scaling = (root.RuleEngine && typeof root.RuleEngine.resolveSpellDynamicScaling === 'function')
-      ? root.RuleEngine.resolveSpellDynamicScaling(spell, cl)
-      : null;
-    const buffSpec = (root.RuleEngine && typeof root.RuleEngine.resolveSpellBuffSpec === 'function')
-      ? root.RuleEngine.resolveSpellBuffSpec(spell, _getDoc(), cl)
-      : null;
-
-    if (buffSpec && buffSpec.isBuffSpell && buffSpec.summaryText) {
-      parts.push(buffSpec.summaryText);
-      if (buffSpec.durationText) parts.push(buffSpec.durationText);
-    } else if (effType === 'heal' || effType === 'temp_hp') {
-      const fFn = _fn('resolveSpellEffectiveFormula');
-      const formula = fFn ? fFn(spell, cl) : '';
-      if (formula) parts.push(`${effType === 'temp_hp' ? 'Temp HP ' : 'Heal '}${formula}`);
-    } else if (scaling && scaling.diceFormula) {
-      const proj = (scaling.projectiles > 1 && scaling.projectileName) ? `${scaling.projectiles}× ` : '';
-      parts.push(`${proj}${scaling.diceFormula}`);
-    } else if (params.dice) {
-      parts.push(params.dice);
-    }
-
-    if (params.attackType && params.attackType !== 'None') parts.push(params.attackType);
-    else if (params.save && params.save !== 'None') parts.push(params.save);
-
-    if (parts.length === 0) {
-      const desc = String(spell.shortDescription || spell.benefit || spell.summary || spell.description || '').trim();
-      if (desc) parts.push(desc.length > 48 ? desc.slice(0, 45) + '…' : desc);
-      else if (params.school) parts.push(params.school);
-    }
-    return parts.filter(Boolean).slice(0, 3).join(' · ') || 'Cast spell';
-  }
-
   function _collectPowersAvailability(doc) {
     const allSpells = _fn('getAllCharacterCombatSpells') ? root.getAllCharacterCombatSpells() : [];
     const sources = _fn('getAvailableSpellSlotSources') ? root.getAvailableSpellSlotSources(true) : [];
@@ -1052,8 +1116,9 @@
         const isSelected = Boolean(activeName && sp.name === activeName && (!activeSrc || srcKey === activeSrc));
         const cl = clFn ? clFn(sp) : (Number(doc?.level) || 1);
         const effType = classifyFn ? classifyFn(sp) : '';
-        const params = paramsFn ? paramsFn(sp) : {};
-        const summary = _summarizeSpell(sp, cl, effType);
+        const meta = _getCachedSpellMeta(sp, doc, cl, effType);
+        const params = meta.params;
+        const summary = meta.summary;
         const isAlreadyCast = Boolean((srcKey === 'prepared' || srcKey === 'divine') && (sp.isCast || sp.cast));
 
         let metaActionText = params.action || sp.castingTime || 'Standard Action';
@@ -1662,14 +1727,50 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Render Entry & Main Layout
+  // Render Entry & Granular 4-Slot Mounting
   // ---------------------------------------------------------------------------
-  function render() {
+  function _ensurePlayShell(mount) {
+    let turnSlot = document.getElementById('calm-play-turn-slot');
+    let offenseSlot = document.getElementById('calm-play-offense-slot');
+    let drawersSlot = document.getElementById('calm-play-drawers-slot');
+    let powersSlot = document.getElementById('calm-play-powers-slot');
+    if (turnSlot && offenseSlot && drawersSlot && powersSlot) {
+      return { turnSlot, offenseSlot, drawersSlot, powersSlot };
+    }
+    mount.innerHTML = `
+      <div id="calm-play-turn-slot"></div>
+      <div class="calm-play-grid">
+        <div class="calm-play-col-left">
+          <div id="calm-play-offense-slot"></div>
+          <div id="calm-play-drawers-slot"></div>
+        </div>
+        <div class="calm-play-col-right">
+          <div id="calm-play-powers-slot"></div>
+        </div>
+      </div>
+    `;
+    _dirtySlots.add('turn');
+    _dirtySlots.add('offense');
+    _dirtySlots.add('drawers');
+    _dirtySlots.add('powers');
+    return {
+      turnSlot: document.getElementById('calm-play-turn-slot'),
+      offenseSlot: document.getElementById('calm-play-offense-slot'),
+      drawersSlot: document.getElementById('calm-play-drawers-slot'),
+      powersSlot: document.getElementById('calm-play-powers-slot')
+    };
+  }
+
+  function render(onlySlots) {
     if (typeof document === 'undefined') return;
     const mount = document.getElementById('calm-play-root');
     if (!mount) return;
-    if (!_isCalmDesktop()) {
+    if (!_syncOwnership()) {
       mount.innerHTML = '';
+      _dirtySlots.add('turn');
+      _dirtySlots.add('offense');
+      _dirtySlots.add('drawers');
+      _dirtySlots.add('powers');
       _closePopover();
       return;
     }
@@ -1677,38 +1778,57 @@
     const doc = _getDoc();
     if (!doc) return;
     const derived = _getDerived();
-    const avail = _collectPowersAvailability(doc);
+    const slots = _ensurePlayShell(mount);
 
-    const activeEl = document.activeElement;
-    const preserveSearch = Boolean(activeEl && activeEl.id === 'calm-play-spell-search');
-    const selStart = preserveSearch ? activeEl.selectionStart : null;
-    const selEnd = preserveSearch ? activeEl.selectionEnd : null;
+    const targetSet = Array.isArray(onlySlots) && onlySlots.length > 0
+      ? new Set(onlySlots)
+      : new Set(_dirtySlots);
+    if (targetSet.size === 0) {
+      targetSet.add('turn');
+      targetSet.add('offense');
+      targetSet.add('drawers');
+      targetSet.add('powers');
+    }
 
-    mount.innerHTML = `
-      ${_renderTurnBarHtml(doc, derived)}
-      <div class="calm-play-grid">
-        <div class="calm-play-col-left">
-          ${_renderOffenseCardHtml(doc, derived)}
-          ${_renderDrawersHtml(doc, derived)}
-        </div>
-        <div class="calm-play-col-right">
-          ${_renderPowersRailHtml(doc, avail)}
-        </div>
-      </div>
-    `;
-
-    if (preserveSearch) {
-      const nextSearch = document.getElementById('calm-play-spell-search');
-      if (nextSearch) {
-        nextSearch.focus();
-        if (selStart !== null && selEnd !== null && typeof nextSearch.setSelectionRange === 'function') {
-          nextSearch.setSelectionRange(selStart, selEnd);
+    if (targetSet.has('turn') && slots.turnSlot) {
+      slots.turnSlot.innerHTML = _renderTurnBarHtml(doc, derived);
+    }
+    if (targetSet.has('offense') && slots.offenseSlot) {
+      slots.offenseSlot.innerHTML = _renderOffenseCardHtml(doc, derived);
+    }
+    if (targetSet.has('drawers') && slots.drawersSlot) {
+      slots.drawersSlot.innerHTML = _renderDrawersHtml(doc, derived);
+    }
+    if (targetSet.has('powers') && slots.powersSlot) {
+      const activeEl = document.activeElement;
+      const preserveSearch = Boolean(activeEl && activeEl.id === 'calm-play-spell-search');
+      const selStart = preserveSearch ? activeEl.selectionStart : null;
+      const selEnd = preserveSearch ? activeEl.selectionEnd : null;
+      const avail = _collectPowersAvailability(doc);
+      slots.powersSlot.innerHTML = _renderPowersRailHtml(doc, avail);
+      if (preserveSearch) {
+        const nextSearch = document.getElementById('calm-play-spell-search');
+        if (nextSearch) {
+          nextSearch.focus();
+          if (selStart !== null && selEnd !== null && typeof nextSearch.setSelectionRange === 'function') {
+            nextSearch.setSelectionRange(selStart, selEnd);
+          }
         }
       }
     }
+
+    targetSet.forEach(s => _dirtySlots.delete(s));
   }
 
-  function scheduleRender() {
+  function scheduleRender(opts) {
+    if (opts && Array.isArray(opts.dirty) && opts.dirty.length > 0) {
+      opts.dirty.forEach(s => _dirtySlots.add(s));
+    } else {
+      _dirtySlots.add('turn');
+      _dirtySlots.add('offense');
+      _dirtySlots.add('drawers');
+      _dirtySlots.add('powers');
+    }
     if (_rafId) return;
     const raf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : (fn => setTimeout(fn, 0));
     _rafId = raf(() => {
@@ -1807,7 +1927,7 @@
     root.Actions.register('play:reset-actions', () => {
       _closePopover();
       if (typeof root.resetActionEconomy === 'function') root.resetActionEconomy();
-      scheduleRender();
+      scheduleRender({ dirty: ['turn'] });
     });
 
     root.Actions.register('play:undo-turn', () => {
@@ -1824,7 +1944,7 @@
     root.Actions.register('play:weapon-mode', (_el, data) => {
       if (data && data.modeId && typeof root.selectActiveWeaponMode === 'function') {
         root.selectActiveWeaponMode(data.modeId);
-        scheduleRender();
+        scheduleRender({ dirty: ['offense'] });
       }
     });
 
@@ -1834,7 +1954,7 @@
         legacySel.value = el.value;
       }
       if (typeof root.onRangedArrowChange === 'function') root.onRangedArrowChange();
-      scheduleRender();
+      scheduleRender({ dirty: ['offense'] });
     });
 
     root.Actions.register('play:mod-info', (el, data, ev) => {
@@ -1859,7 +1979,7 @@
       if (k === 'checks' || k === 'skills' || k === 'companion') {
         _drawers[k] = !_drawers[k];
         _saveDrawerPrefs();
-        render();
+        render(['drawers']);
       }
     });
 
@@ -1888,7 +2008,7 @@
         try { localStorage.setItem(STORAGE_POWERS_TAB, next); } catch (err) {
           if (typeof root.reportError === 'function') root.reportError('sheet_play:tabPref', err);
         }
-        render();
+        render(['powers']);
       }
     });
 
@@ -1898,7 +2018,7 @@
       if (role !== 'all' && typeof root.switchCombatSpellCategory === 'function') {
         root.switchCombatSpellCategory(role);
       }
-      render();
+      render(['powers']);
     });
 
     root.Actions.register('play:spell-search', (el) => {
@@ -1913,7 +2033,7 @@
     root.Actions.register('play:select-spell', (_el, data) => {
       if (data && data.spellName && typeof root.selectCombatSpellDirect === 'function') {
         root.selectCombatSpellDirect(data.spellName, data.sourceKey || 'spontaneous');
-        scheduleRender();
+        scheduleRender({ dirty: ['powers'] });
       }
     });
 
@@ -2067,7 +2187,7 @@
     root.Actions.register('play:select-stance', (_el, data) => {
       if (data && data.stanceName !== undefined && typeof root.selectStanceDirectly === 'function') {
         root.selectStanceDirectly(escape(data.stanceName));
-        scheduleRender();
+        scheduleRender({ dirty: ['turn', 'offense', 'powers'] });
       }
     });
 
@@ -2075,14 +2195,14 @@
       const idx = Number(data && data.idx);
       if (!Number.isNaN(idx) && typeof root.useOrRecoverManeuver === 'function') {
         root.useOrRecoverManeuver(idx);
-        scheduleRender();
+        scheduleRender({ dirty: ['turn', 'drawers', 'powers'] });
       }
     });
 
     root.Actions.register('play:recover-maneuvers', () => {
       if (typeof root.recoverAllManeuvers === 'function') {
         root.recoverAllManeuvers();
-        scheduleRender();
+        scheduleRender({ dirty: ['turn', 'drawers', 'powers'] });
       }
     });
 
@@ -2107,12 +2227,25 @@
     if (_booted) return;
     _booted = true;
 
+    _syncOwnership();
     _registerActions();
 
     if (root.Sheet && root.Sheet.regions) {
       root.Sheet.regions.register('calm.play', {
         slices: ['combat', 'spells', 'effects', 'hp', 'abilities', 'defense', 'inventory', '*'],
-        render: scheduleRender
+        render: (payload) => {
+          const sl = Array.isArray(payload && payload.slices) ? payload.slices : ['*'];
+          if (sl.includes('*')) {
+            scheduleRender();
+            return;
+          }
+          const dirty = [];
+          if (sl.some(s => s === 'combat' || s === 'hp' || s === 'effects')) dirty.push('turn');
+          if (sl.some(s => s === 'combat' || s === 'abilities' || s === 'inventory' || s === 'effects')) dirty.push('offense', 'drawers');
+          if (sl.some(s => s === 'spells' || s === 'abilities' || s === 'inventory' || s === 'effects')) dirty.push('powers');
+          if (sl.includes('defense') && !dirty.includes('drawers')) dirty.push('drawers');
+          scheduleRender({ dirty: dirty.length > 0 ? dirty : undefined });
+        }
       });
     }
 
@@ -2150,6 +2283,7 @@
   const playApi = {
     render,
     scheduleRender,
+    syncOwnership: _syncOwnership,
     _collectCombatChecks
   };
 

@@ -2902,6 +2902,13 @@
       if (!character.tactical) character.tactical = {};
       if (!character.tactical.spentActions) character.tactical.spentActions = {};
 
+      if (window.Sheet && window.Sheet.regions && window.Sheet.regions.owns('combat')) {
+        if (window.Sheet.play && typeof window.Sheet.play.scheduleRender === 'function') {
+          window.Sheet.play.scheduleRender({ dirty: ['turn'] });
+        }
+        return;
+      }
+
       const spent = character.tactical.spentActions;
       
       const btnStd = document.getElementById('btn-action-std');
@@ -3165,6 +3172,7 @@
 
     const ALL_SHEET_TABS = ['tab-combat', 'tab-spells', 'tab-core', 'tab-skills', 'tab-defense', 'tab-inventory', 'tab-database', 'tab-dice'];
     const _dirtyTabs = new Set(ALL_SHEET_TABS);
+    let _calmLastCombatSyncVer = -1;
 
     function renderTabIfNeeded(tabId, force = false) {
       if (!tabId) tabId = 'tab-combat';
@@ -3174,13 +3182,37 @@
       if (tabId === 'tab-skills') _dirtyTabs.delete('tab-core');
 
       switch (tabId) {
-        case 'tab-combat':
+        case 'tab-combat': {
+          if (window.Sheet && window.Sheet.play && typeof window.Sheet.play.syncOwnership === 'function') {
+            window.Sheet.play.syncOwnership();
+          }
+          const ownsCombat = !!(window.Sheet && window.Sheet.regions && window.Sheet.regions.owns('combat'));
+          if (ownsCombat) {
+            const docVer = (window.CharStore && typeof window.CharStore.getDocVersion === 'function')
+              ? window.CharStore.getDocVersion()
+              : -2;
+            if (docVer !== _calmLastCombatSyncVer) {
+              _calmLastCombatSyncVer = docVer;
+              try { if (typeof syncAutomatedCombatPins === 'function') syncAutomatedCombatPins(character); } catch (e) { console.error('syncAutomatedCombatPins error:', e); }
+              try { if (typeof ensureActiveModifiersPool === 'function') ensureActiveModifiersPool(); } catch (e) { console.error('ensureActiveModifiersPool error:', e); }
+              try {
+                if (window.DnDUI && typeof window.DnDUI.renderConditionWarningBanner === 'function') {
+                  window.DnDUI.renderConditionWarningBanner(character, 'combat-condition-warning-banner');
+                }
+              } catch (e) { console.error('renderConditionWarningBanner error:', e); }
+            }
+            if (window.Sheet.play && typeof window.Sheet.play.scheduleRender === 'function') {
+              window.Sheet.play.scheduleRender({ dirty: ['turn', 'offense', 'drawers', 'powers'] });
+            }
+            break;
+          }
           try { renderWeapons(); } catch (e) { console.error('renderWeapons error:', e); }
           try { renderActiveModifiers(); } catch (e) { console.error('renderActiveModifiers error:', e); }
           try { renderActiveBuffs(); } catch (e) { console.error('renderActiveBuffs error:', e); }
           try { renderSpecialDefenses(); } catch (e) { console.error('renderSpecialDefenses error:', e); }
           try { renderCombatCockpit(); } catch (e) { console.error('renderCombatCockpit error:', e); }
           break;
+        }
         case 'tab-spells':
           // Render ONLY the active magic discipline via autoSelectMagicDisciplineTab -> switchMagicDisciplineTab
           try {
@@ -10624,8 +10656,10 @@ function renderManualStatsPanel() {
         ensureWeaponSetsData();
         applyWeaponSetsConfiguration({ skipEnsure: true, patchOptions: { defense: false, offense: false, ranged: true } });
         if (typeof populateRangedWeaponAndAmmoUI === 'function') populateRangedWeaponAndAmmoUI();
-        if (typeof renderCombatPins === 'function') renderCombatPins('offense_ranged');
-        if (typeof recalculateOffense === 'function') recalculateOffense();
+        if (!(window.Sheet && window.Sheet.regions && window.Sheet.regions.owns('combat'))) {
+          if (typeof renderCombatPins === 'function') renderCombatPins('offense_ranged');
+          if (typeof recalculateOffense === 'function') recalculateOffense();
+        }
       } else {
         // default: melee (Yakın)
         if (meleePanel) meleePanel.classList.remove('hidden');

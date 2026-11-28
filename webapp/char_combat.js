@@ -7702,6 +7702,18 @@
     // rebuilding unrelated Spell/Consumable/Companion/Pin drawers or marking other tabs dirty.
     function patchCockpitDOM(options = {}) {
       if (!character) return;
+      if (window.Sheet && window.Sheet.regions && window.Sheet.regions.owns('combat')) {
+        if (window.DnDUI && typeof window.DnDUI.renderConditionWarningBanner === 'function') {
+          window.DnDUI.renderConditionWarningBanner(character, 'combat-condition-warning-banner');
+        }
+        const dirty = ['turn'];
+        if (options.offense !== false || options.ranged) dirty.push('offense');
+        if (options.defense !== false) dirty.push('drawers');
+        if (window.Sheet.play && typeof window.Sheet.play.scheduleRender === 'function') {
+          window.Sheet.play.scheduleRender({ dirty });
+        }
+        return;
+      }
       try { if (typeof renderHUD === 'function') renderHUD({ skipRecompute: true }); } catch (e) { console.error('renderHUD error:', e); }
 
       const bd = character.acBreakdown || {};
