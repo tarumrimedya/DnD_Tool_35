@@ -133,20 +133,11 @@
 
     const doc = _getDoc();
     const derived = _getDerived();
-    const charName = (derived && derived.meta && derived.meta.name) || (doc && doc.name) || 'Loading...';
-    const levelNum = (derived && derived.meta && derived.meta.level) || (doc && doc.level) || 1;
-    const classesStr = (derived && derived.meta && derived.meta.classes) || (doc && doc.classes) || 'Level ' + levelNum;
     const raceStr = (doc && doc.race) ? String(doc.race).trim() : '';
-    const avatarUrl = doc && doc.avatarUrl ? String(doc.avatarUrl) : '';
     const missingIdentity = !raceStr || !(doc && doc.deity) || !(doc && doc.alignment);
     const curTheme = root.Sheet && root.Sheet.theme ? root.Sheet.theme.get() : 'slate';
     const themeLabel = curTheme === 'obsidian' ? 'Obsidian' : (curTheme === 'midnight' ? 'Midnight' : 'Slate');
 
-    const portraitInner = avatarUrl
-      ? `<img class="calm-portrait-img" src="${_escAttr(avatarUrl)}" alt="${_escAttr(charName)}" />`
-      : `<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="8" r="4"/><path d="M5 20a7 7 0 0 1 14 0"/></svg>`;
-
-    const subText = `${raceStr ? raceStr + ' · ' : ''}${classesStr}`;
     const lenses = [
       { id: 'play', icon: '⚔️', label: 'Play' },
       { id: 'prep', icon: '☀️', label: 'Prep' },
@@ -157,17 +148,7 @@
     bar.innerHTML = `
       <div class="calm-tb-left">
         <a href="/hub" class="calm-tb-btn" title="Return to Campaign Hub">≡ Hub</a>
-        <button type="button" class="calm-portrait-btn" data-action="hud:open-profile-edit" data-profile-tab="identity" title="Click to edit Portrait &amp; Identity">
-          ${portraitInner}
-          <span class="calm-portrait-edit">✎</span>
-        </button>
-        <div class="calm-ident">
-          <div class="calm-ident-row">
-            <span class="calm-ident-name">${_escHtml(charName)}</span>
-            ${missingIdentity ? '<button type="button" class="calm-ident-nudge" data-action="hud:open-profile-edit" data-profile-tab="identity" title="Complete race, alignment or deity">Complete identity</button>' : ''}
-          </div>
-          <div class="calm-ident-sub">${_escHtml(subText)}</div>
-        </div>
+        <button type="button" class="calm-tb-btn ${missingIdentity ? 'calm-tb-nudge' : ''}" data-action="hud:open-profile-edit" data-profile-tab="identity" title="Edit Portrait, Race, Alignment &amp; Deity">${missingIdentity ? '✎ Complete Identity' : '✎ Identity'}</button>
       </div>
       <nav class="calm-lens-nav" role="tablist" aria-label="Sheet lenses">
         ${lenses.map(l => `
@@ -384,7 +365,43 @@
       ? (hp.condition.label || hp.condition.status || 'Healthy')
       : (hp.condition || 'Healthy');
 
+    const rawComp = view.isCompanion ? (view.rawCompanion || {}) : null;
+    const pName = view.isCompanion
+      ? (view.name || 'Companion')
+      : ((derived && derived.meta && derived.meta.name) || (doc && doc.name) || 'Hero');
+    const levelNum = (derived && derived.meta && derived.meta.level) || (doc && doc.level) || 1;
+    const pBadge = view.isCompanion
+      ? (rawComp && rawComp.hd ? `HD ${rawComp.hd}` : 'Comp.')
+      : `Lv ${levelNum}`;
+    const pAvatar = view.isCompanion
+      ? ((rawComp && rawComp.avatarUrl) ? String(rawComp.avatarUrl) : '')
+      : ((doc && doc.avatarUrl) ? String(doc.avatarUrl) : '');
+    const pRace = view.isCompanion
+      ? ((rawComp && (rawComp.type || rawComp.race)) ? String(rawComp.type || rawComp.race).trim() : 'Companion')
+      : ((doc && doc.race) ? String(doc.race).trim() : 'Race Unset');
+    const pClasses = view.isCompanion
+      ? ((rawComp && rawComp.role) ? String(rawComp.role).trim() : '')
+      : ((derived && derived.meta && derived.meta.classes) || (doc && doc.classes) || ('Level ' + levelNum));
+    const portraitMediaHtml = pAvatar
+      ? `<img class="calm-spine-portrait-img" src="${_escAttr(pAvatar)}" alt="${_escAttr(pName)}" />`
+      : `<span class="calm-portrait-empty"><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="8" r="4"/><path d="M5 20a7 7 0 0 1 14 0"/></svg><span>Add Portrait</span></span>`;
+
     spine.innerHTML = `
+      <section class="calm-spine-card calm-spine-portrait-card">
+        <button type="button" class="calm-spine-portrait-frame" data-action="hud:open-profile-edit" data-profile-tab="identity" title="Click to edit Portrait &amp; Identity">
+          ${portraitMediaHtml}
+          <span class="calm-spine-portrait-edit">✎</span>
+        </button>
+        <div class="calm-spine-ident">
+          <div class="calm-spine-ident-top">
+            <span class="calm-spine-ident-name" title="${_escAttr(pName)}">${_escHtml(pName)}</span>
+            <span class="calm-spine-lvl-pill calm-num">${_escHtml(pBadge)}</span>
+          </div>
+          <div class="calm-spine-ident-race" title="${_escAttr(pRace)}">${_escHtml(pRace)}</div>
+          ${pClasses ? `<div class="calm-spine-ident-classes" title="${_escAttr(pClasses)}">${_escHtml(pClasses)}</div>` : ''}
+        </div>
+      </section>
+
       <section class="calm-spine-card">
         ${entityHtml}
         <div class="calm-hp-head">

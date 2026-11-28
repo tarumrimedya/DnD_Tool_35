@@ -158,6 +158,11 @@
     color: #ffffff;
     border-color: transparent;
   }
+  .calm-tb-nudge {
+    color: var(--calm-text);
+    background: var(--calm-accent-soft);
+    border-color: var(--calm-border-strong);
+  }
   .calm-portrait-btn {
     width: 34px;
     height: 34px;
@@ -314,7 +319,7 @@
   #calm-spine {
     width: 272px;
     flex-direction: column;
-    gap: 10px;
+    gap: 8px;
     position: sticky;
     top: 66px;
   }
@@ -322,14 +327,132 @@
     background: var(--calm-surface);
     border: 1px solid var(--calm-border);
     border-radius: 10px;
-    padding: 11px 16px;
+    padding: 9px 16px;
   }
   html[data-sheet-theme="midnight"][data-sheet-shell="calm"] .calm-spine-card {
     background: transparent;
     border-radius: 0;
     border: 0;
     border-bottom: 1px solid var(--calm-border);
-    padding: 10px 16px 12px 16px;
+    padding: 9px 16px 11px 16px;
+  }
+  .calm-spine-card.calm-spine-portrait-card {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    padding: 9px 12px;
+  }
+  html[data-sheet-theme="midnight"][data-sheet-shell="calm"] .calm-spine-card.calm-spine-portrait-card {
+    padding: 9px 12px 11px 12px;
+  }
+  .calm-spine-portrait-frame {
+    width: 84px;
+    height: 84px;
+    border-radius: 10px;
+    flex-shrink: 0;
+    background: var(--calm-inset);
+    border: 1px solid var(--calm-border-strong);
+    position: relative;
+    overflow: hidden;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: border-color 120ms ease;
+  }
+  .calm-spine-portrait-frame:hover {
+    border-color: var(--calm-accent);
+  }
+  .calm-spine-portrait-img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center top;
+    display: block;
+  }
+  .calm-portrait-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    width: 100%;
+    height: 100%;
+    color: var(--calm-text-muted);
+    background: radial-gradient(circle at 50% 35%, rgba(99, 102, 241, 0.08), transparent 72%);
+  }
+  .calm-portrait-empty span {
+    font-size: 9.5px;
+    font-weight: 600;
+  }
+  .calm-spine-portrait-edit {
+    position: absolute;
+    bottom: 4px;
+    right: 4px;
+    width: 20px;
+    height: 20px;
+    border-radius: 6px;
+    background: rgba(11, 18, 32, 0.85);
+    border: 1px solid var(--calm-border-strong);
+    color: var(--calm-text);
+    font-size: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    opacity: 0;
+    transition: opacity 120ms ease;
+  }
+  .calm-spine-portrait-frame:hover .calm-spine-portrait-edit {
+    opacity: 1;
+  }
+  .calm-spine-ident {
+    min-width: 0;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .calm-spine-ident-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .calm-spine-ident-name {
+    font-size: 13.5px;
+    font-weight: 800;
+    color: var(--calm-text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .calm-spine-lvl-pill {
+    font-size: 10px;
+    font-weight: 800;
+    padding: 1px 6px;
+    border-radius: 5px;
+    background: var(--calm-accent-soft);
+    color: var(--calm-text);
+    border: 1px solid var(--calm-border-strong);
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .calm-spine-ident-race {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--calm-text-secondary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .calm-spine-ident-classes {
+    font-size: 10.5px;
+    color: var(--calm-text-muted);
+    line-height: 1.3;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
   }
   .calm-sec-label {
     font-size: 10px;
