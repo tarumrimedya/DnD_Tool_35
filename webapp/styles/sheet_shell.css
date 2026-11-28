@@ -779,7 +779,7 @@
     top: 110px !important;
     right: 18px !important;
     bottom: auto !important;
-    width: min(640px, calc(100vw - 36px)) !important;
+    width: min(468px, calc(100vw - 36px)) !important;
     max-height: calc(100vh - 230px) !important;
     overflow-y: auto !important;
     z-index: 61 !important;
@@ -791,14 +791,6 @@
   }
   html[data-sheet-shell="calm"][data-calm-dice-open="1"] #tab-dice > * + * {
     margin-top: 10px !important;
-  }
-  html[data-sheet-shell="calm"][data-calm-dice-open="1"] #tab-dice > .grid {
-    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) !important;
-    gap: 10px !important;
-  }
-  html[data-sheet-shell="calm"][data-calm-dice-open="1"] #tab-dice > .grid > .lg\:col-span-7,
-  html[data-sheet-shell="calm"][data-calm-dice-open="1"] #tab-dice > .grid > .lg\:col-span-5 {
-    grid-column: auto / span 1 !important;
   }
   html[data-sheet-shell="calm"][data-calm-dice-open="1"] #tab-dice .bg-dndCard {
     padding: 10px 12px !important;
@@ -848,16 +840,26 @@
     padding: 2px 4px !important;
     font-size: 11px !important;
   }
-  html[data-sheet-shell="calm"][data-calm-dice-open="1"] #dice-roll-pool-btn,
+  html[data-sheet-shell="calm"][data-calm-dice-open="1"] #dice-roll-pool-btn {
+    min-height: 38px !important;
+    padding: 8px 14px !important;
+    font-size: 12.5px !important;
+    font-weight: 800 !important;
+    letter-spacing: 0.04em !important;
+    white-space: nowrap !important;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45) !important;
+  }
   html[data-sheet-shell="calm"][data-calm-dice-open="1"] #dice-color-btn,
+  html[data-sheet-shell="calm"][data-calm-dice-open="1"] #tab-dice [data-action="combat:save-formula-template"],
   html[data-sheet-shell="calm"][data-calm-dice-open="1"] #tab-dice [data-action="combat:reset-dice-pool"] {
-    padding: 6px 10px !important;
-    font-size: 11.5px !important;
+    height: 38px !important;
+    padding: 0 9px !important;
+    font-size: 11px !important;
     white-space: nowrap !important;
   }
   html[data-sheet-shell="calm"][data-calm-dice-open="1"] #dice-roll-pool-btn svg {
-    width: 14px !important;
-    height: 14px !important;
+    width: 15px !important;
+    height: 15px !important;
   }
   html[data-sheet-shell="calm"][data-calm-dice-open="1"] #dice-custom-formula-input {
     font-size: 11.5px !important;

@@ -14563,6 +14563,8 @@
       window.activeDicePool = { 4: 0, 6: 0, 8: 0, 10: 0, 12: 0, 20: 0, 100: 0 };
       const modEl = document.getElementById('dice-pool-mod');
       if (modEl) modEl.value = 0;
+      const customInp = document.getElementById('dice-custom-formula-input');
+      if (customInp) customInp.value = '';
       updateDicePoolDisplay();
     }
 
@@ -14757,6 +14759,12 @@
     }
 
     function rollDicePool() {
+      const customInp = document.getElementById('dice-custom-formula-input');
+      if (customInp && customInp.value.trim()) {
+        rollCustomFormula();
+        return;
+      }
+
       const mod = parseInt(document.getElementById('dice-pool-mod')?.value) || 0;
       const parts = [];
       const dice3dList = [];
@@ -17081,6 +17089,10 @@
       });
       Actions.register('combat:save-formula-template', (el, data, event) => {
         if (typeof saveCurrentFormulaTemplate === 'function') saveCurrentFormulaTemplate();
+      });
+      Actions.register('combat:toggle-formula-help', (el, data, event) => {
+        const box = document.getElementById('dice-formula-help-box');
+        if (box) box.classList.toggle('hidden');
       });
       Actions.register('combat:clear-dice-history', (el, data, event) => {
         if (typeof clearDiceHistory === 'function') clearDiceHistory();

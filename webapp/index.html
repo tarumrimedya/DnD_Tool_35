@@ -23,7 +23,7 @@
   <!-- Static Compiled Tailwind CSS (Zero Runtime JIT Overhead) -->
   <link rel="stylesheet" href="tailwind_compiled.css?v=101216d709">
   <link rel="stylesheet" href="design_tokens.css?v=ab1174318d">
-  <link rel="stylesheet" href="styles/sheet_shell.css?v=e28d3aedc0">
+  <link rel="stylesheet" href="styles/sheet_shell.css?v=628d636884">
 
   <!-- Google Fonts: Cinzel for RPG Dice -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -3070,25 +3070,22 @@
     <!-- ==================================================== -->
     <div id="tab-dice" role="tabpanel" class="tab-content hidden space-y-4">
       
-      <!-- Üst Grid: Serbest Zar Masası + Formül ile Zar Atma -->
-      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        
-        <!-- Sol: Serbest Zar Masası & Havuz (7 Kolon) -->
-        <div class="lg:col-span-7 bg-dndCard border border-dndBorder rounded-xl p-4 shadow-lg space-y-4 flex flex-col justify-between">
-          <div>
-            <div class="flex items-center justify-between border-b border-dndBorder pb-2.5 mb-3">
-              <div class="flex items-center gap-2">
-                <span class="text-amber-400 font-extrabold text-base flex items-center gap-1.5">
-                  <span class="inline-flex items-center"><svg class="w-5 h-5 text-amber-400" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg"><polygon points="50,4 90,27 90,73 50,96 10,73 10,27" fill="currentColor" fill-opacity="0.15" stroke="currentColor" stroke-width="5" stroke-linejoin="round"/><polygon points="28,33 72,33 50,73" fill="currentColor" fill-opacity="0.3" stroke="currentColor" stroke-width="4.5" stroke-linejoin="round"/><line x1="28" y1="33" x2="50" y2="4" stroke="currentColor" stroke-width="4"/><line x1="72" y1="33" x2="50" y2="4" stroke="currentColor" stroke-width="4"/><line x1="28" y1="33" x2="10" y2="27" stroke="currentColor" stroke-width="4"/><line x1="72" y1="33" x2="90" y2="27" stroke="currentColor" stroke-width="4"/><line x1="28" y1="33" x2="10" y2="73" stroke="currentColor" stroke-width="4"/><line x1="72" y1="33" x2="90" y2="73" stroke="currentColor" stroke-width="4"/><line x1="50" y1="73" x2="10" y2="73" stroke="currentColor" stroke-width="4"/><line x1="50" y1="73" x2="90" y2="73" stroke="currentColor" stroke-width="4"/><line x1="50" y1="73" x2="50" y2="96" stroke="currentColor" stroke-width="4"/><text x="50" y="58" text-anchor="middle" fill="currentColor" font-size="22" font-weight="900" font-family="system-ui, sans-serif">20</text></svg></span>
-                  <span>CUSTOM DICE TRAY</span>
-                </span>
-              </div>
-              <!-- Anında At vs Havuz Toggle -->
-              <label class="flex items-center gap-1.5 cursor-pointer bg-slate-900 border border-slate-700 px-2.5 py-1 rounded-lg text-xs hover:border-amber-500/50 transition">
-                <input type="checkbox" id="dice-instant-mode" class="rounded border-slate-700 text-amber-500 focus:ring-0">
-                <span class="font-bold text-slate-300 select-none text-[11px]">⚡ Instant Roll on Click</span>
-              </label>
+      <!-- Üst Kart: Birleşik Zar Masası & Özel Formül -->
+      <div class="bg-dndCard border border-dndBorder rounded-xl p-4 shadow-lg space-y-3">
+        <div>
+          <div class="flex items-center justify-between border-b border-dndBorder pb-2.5 mb-3">
+            <div class="flex items-center gap-2">
+              <span class="text-amber-400 font-extrabold text-base flex items-center gap-1.5">
+                <span class="inline-flex items-center"><svg class="w-5 h-5 text-amber-400" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg"><polygon points="50,4 90,27 90,73 50,96 10,73 10,27" fill="currentColor" fill-opacity="0.15" stroke="currentColor" stroke-width="5" stroke-linejoin="round"/><polygon points="28,33 72,33 50,73" fill="currentColor" fill-opacity="0.3" stroke="currentColor" stroke-width="4.5" stroke-linejoin="round"/><line x1="28" y1="33" x2="50" y2="4" stroke="currentColor" stroke-width="4"/><line x1="72" y1="33" x2="50" y2="4" stroke="currentColor" stroke-width="4"/><line x1="28" y1="33" x2="10" y2="27" stroke="currentColor" stroke-width="4"/><line x1="72" y1="33" x2="90" y2="27" stroke="currentColor" stroke-width="4"/><line x1="28" y1="33" x2="10" y2="73" stroke="currentColor" stroke-width="4"/><line x1="72" y1="33" x2="90" y2="73" stroke="currentColor" stroke-width="4"/><line x1="50" y1="73" x2="10" y2="73" stroke="currentColor" stroke-width="4"/><line x1="50" y1="73" x2="90" y2="73" stroke="currentColor" stroke-width="4"/><line x1="50" y1="73" x2="50" y2="96" stroke="currentColor" stroke-width="4"/><text x="50" y="58" text-anchor="middle" fill="currentColor" font-size="22" font-weight="900" font-family="system-ui, sans-serif">20</text></svg></span>
+                <span>CUSTOM DICE TRAY</span>
+              </span>
             </div>
+            <!-- Anında At vs Havuz Toggle -->
+            <label class="flex items-center gap-1.5 cursor-pointer bg-slate-900 border border-slate-700 px-2.5 py-1 rounded-lg text-xs hover:border-amber-500/50 transition">
+              <input type="checkbox" id="dice-instant-mode" class="rounded border-slate-700 text-amber-500 focus:ring-0">
+              <span class="font-bold text-slate-300 select-none text-[11px]">⚡ Instant Roll on Click</span>
+            </label>
+          </div>
 
             <!-- Standart D&D Zarları Butonları (d4, d6, d8, d10, d12, d20, d100) -->
             <div class="grid grid-cols-4 sm:grid-cols-7 gap-2 mb-3">
@@ -3241,11 +3238,53 @@
                 </label>
               </div>
             </div>
+
+            <!-- Custom Formula & Quick Templates (Selected Dice Pool altında) -->
+            <div class="mt-2.5 space-y-2">
+              <div class="flex items-center justify-between">
+                <span class="text-[10px] text-slate-400 font-bold uppercase tracking-wider">Custom Formula / Targeted Roll</span>
+                <button type="button" data-action="combat:toggle-formula-help" class="w-5 h-5 rounded inline-flex items-center justify-center text-xs text-slate-400 hover:text-white transition cursor-pointer" title="Targeted &amp; freeform formula syntax examples" aria-label="Show custom formula examples">ⓘ</button>
+              </div>
+
+              <div id="dice-formula-help-box" class="hidden text-[11px] text-slate-300 bg-slate-950/70 p-2.5 rounded-lg border border-slate-800/80 space-y-1">
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <span class="w-4 h-4 inline-flex items-center justify-center text-amber-400 shrink-0">
+                    <svg class="w-3.5 h-3.5" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
+                      <polygon points="50,4 90,27 90,73 50,96 10,73 10,27" fill="currentColor" fill-opacity="0.15" stroke="currentColor" stroke-width="5" stroke-linejoin="round"/>
+                      <polygon points="28,33 72,33 50,73" fill="currentColor" fill-opacity="0.3" stroke="currentColor" stroke-width="4.5" stroke-linejoin="round"/>
+                      <line x1="28" y1="33" x2="50" y2="4" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>
+                      <line x1="72" y1="33" x2="50" y2="4" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>
+                      <line x1="28" y1="33" x2="10" y2="27" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>
+                      <line x1="72" y1="33" x2="90" y2="27" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>
+                      <line x1="28" y1="33" x2="10" y2="73" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>
+                      <line x1="72" y1="33" x2="90" y2="73" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>
+                      <line x1="50" y1="73" x2="10" y2="73" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>
+                      <line x1="50" y1="73" x2="90" y2="73" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>
+                      <line x1="50" y1="73" x2="50" y2="96" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>
+                      <text x="50" y="58" text-anchor="middle" fill="currentColor" font-size="22" font-weight="900" font-family="system-ui, -apple-system, sans-serif" letter-spacing="-0.5">20</text>
+                    </svg>
+                  </span>
+                  <strong>Target:21 Bonus:4 Dice:1d6+3 19-20x2:</strong>
+                  <span>Rolls d20+4 against AC/DC 21; on a 19-20 threat, rolls critical confirmation and multiplies damage by x2.</span>
+                </div>
+                <div class="text-[10px] text-slate-400">You can also enter freeform dice expressions like <code>8d6</code>, <code>3d6+5</code>, or <code>2d6+4 18-20x2</code>.</div>
+              </div>
+
+              <textarea id="dice-custom-formula-input" rows="2"
+                        placeholder="e.g., Target:21 Bonus:4 Dice:1d6+3 19-20x2 or 8d6"
+                        data-keydown-action="combat:custom-formula-keydown"
+                        class="w-full bg-slate-950 border border-indigo-500/50 rounded-xl px-3 py-2 text-xs font-mono text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-400"
+                        style="min-height: 48px; line-height: 1.35; resize: vertical;"></textarea>
+
+              <div id="dice-custom-templates-container" class="flex flex-wrap gap-1.5 overflow-y-auto pr-1" style="max-height: 6rem;">
+                <!-- JS renderCustomTemplates() burayı doldurur -->
+              </div>
+            </div>
           </div>
 
-          <!-- Aksiyon Butonları (At, Zar Rengi & Sıfırla) -->
+          <!-- Aksiyon Butonları (ROLL DICE | Custom ▼ | Save | Reset) -->
           <div class="flex items-center gap-2 pt-2 relative">
-            <button id="dice-roll-pool-btn" data-action="combat:roll-dice-pool" class="flex-1 py-2.5 px-4 rounded-xl text-white font-black text-sm shadow-lg flex items-center justify-center gap-2 transition transform active:scale-95 cursor-pointer border border-white/20">
+            <button id="dice-roll-pool-btn" data-action="combat:roll-dice-pool" class="flex-1 py-2.5 px-4 rounded-xl text-white font-black text-sm shadow-lg flex items-center justify-center gap-2 transition transform active:scale-95 cursor-pointer border border-white/20" style="background: linear-gradient(135deg, #6366f1, #4f46e5);">
               <span class="inline-flex items-center"><svg class="w-5 h-5" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg"><polygon points="50,4 90,27 90,73 50,96 10,73 10,27" fill="currentColor" fill-opacity="0.15" stroke="currentColor" stroke-width="5" stroke-linejoin="round"/><polygon points="28,33 72,33 50,73" fill="currentColor" fill-opacity="0.3" stroke="currentColor" stroke-width="4.5" stroke-linejoin="round"/><line x1="28" y1="33" x2="50" y2="4" stroke="currentColor" stroke-width="4"/><line x1="72" y1="33" x2="50" y2="4" stroke="currentColor" stroke-width="4"/><line x1="28" y1="33" x2="10" y2="27" stroke="currentColor" stroke-width="4"/><line x1="72" y1="33" x2="90" y2="27" stroke="currentColor" stroke-width="4"/><line x1="28" y1="33" x2="10" y2="73" stroke="currentColor" stroke-width="4"/><line x1="72" y1="33" x2="90" y2="73" stroke="currentColor" stroke-width="4"/><line x1="50" y1="73" x2="10" y2="73" stroke="currentColor" stroke-width="4"/><line x1="50" y1="73" x2="90" y2="73" stroke="currentColor" stroke-width="4"/><line x1="50" y1="73" x2="50" y2="96" stroke="currentColor" stroke-width="4"/><text x="50" y="58" text-anchor="middle" fill="currentColor" font-size="22" font-weight="900" font-family="system-ui, sans-serif">20</text></svg></span>
               <span>ROLL DICE</span>
             </button>
@@ -3339,86 +3378,18 @@
               </div>
             </div>
 
+            <!-- Save Template (Reset'in hemen solunda) -->
+            <button type="button" data-action="combat:save-formula-template" class="py-2.5 px-3 rounded-xl bg-indigo-950/80 hover:bg-indigo-900 text-indigo-300 hover:text-indigo-100 border border-indigo-500/50 font-bold text-xs shadow flex items-center justify-center gap-1 transition cursor-pointer shrink-0" title="Save current formula as a new template">
+              <span>💾</span>
+              <span class="hidden sm:inline">Save Template</span>
+            </button>
+
             <!-- Sıfırla Butonu -->
-            <button data-action="combat:reset-dice-pool" class="py-2.5 px-3.5 rounded-xl bg-slate-800 hover:bg-rose-950 text-slate-300 hover:text-rose-300 border border-slate-700 hover:border-rose-600/60 font-bold text-sm shadow flex items-center justify-center gap-1.5 transition cursor-pointer shrink-0" title="Clear selected dice pool">
+            <button data-action="combat:reset-dice-pool" class="py-2.5 px-3.5 rounded-xl bg-slate-800 hover:bg-rose-950 text-slate-300 hover:text-rose-300 border border-slate-700 hover:border-rose-600/60 font-bold text-sm shadow flex items-center justify-center gap-1.5 transition cursor-pointer shrink-0" title="Clear selected dice pool &amp; formula">
               <span>🔄</span>
               <span class="hidden sm:inline">Reset</span>
             </button>
           </div>
-        </div>
-
-        <!-- Sağ: Serbest Formül Alanı (12d46+45 18-20x2) (5 Kolon) -->
-        <div class="lg:col-span-5 bg-dndCard border border-dndBorder rounded-xl p-4 shadow-lg space-y-3 flex flex-col justify-between">
-          <div>
-            <div class="flex items-center justify-between border-b border-dndBorder pb-2.5 mb-3">
-              <div class="flex items-center gap-2">
-                <span class="text-indigo-400 font-extrabold text-base flex items-center gap-1.5">
-                  <span>📝</span>
-                  <span>CUSTOM FORMULA & TARGETED ROLL</span>
-                </span>
-              </div>
-            </div>
-
-
-            <!-- Input, Roll & Save Template (Vertical Stack) -->
-            <div class="space-y-2 mb-2.5">
-              <textarea id="dice-custom-formula-input" rows="2"
-                        placeholder="e.g., Target:21 Bonus:4 Dice:1d6+3 19-20x2 or 8d6"
-                        data-keydown-action="combat:custom-formula-keydown"
-                        class="w-full bg-slate-950 border border-indigo-500/50 rounded-xl px-3 py-2 text-xs font-mono text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-400"
-                        style="min-height: 54px; line-height: 1.4; resize: vertical;"></textarea>
-              <button data-action="combat:roll-custom-formula"
-                      class="w-full justify-center py-2 px-4 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white font-bold text-xs shadow flex items-center gap-1.5 transition transform active:scale-95 cursor-pointer">
-                <span>⚡</span>
-                <span>Roll</span>
-              </button>
-              <button type="button" data-action="combat:save-formula-template"
-                      class="w-full justify-center px-3 py-1.5 rounded-lg bg-indigo-950/80 hover:bg-indigo-900 text-indigo-300 hover:text-indigo-100 border border-indigo-500/50 text-[11px] font-semibold flex items-center gap-1.5 transition cursor-pointer shadow-sm"
-                      title="Save current formula as a new template">
-                <span>💾</span>
-                <span>Save Template</span>
-              </button>
-            </div>
-
-            <!-- Hızlı Şablonlar Başlık -->
-            <div class="flex items-center text-[11px] text-slate-300 font-bold mb-1.5">
-              <span class="flex items-center gap-1.5">
-                <span>⚡</span>
-                <span>Quick Templates (Click to Fill):</span>
-              </span>
-            </div>
-
-            <!-- Dinamik Şablon Butonları -->
-            <div id="dice-custom-templates-container" class="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto pr-1">
-              <!-- JS renderCustomTemplates() burayı doldurur -->
-            </div>
-          </div>
-
-          <div class="text-[11px] text-slate-300 bg-slate-950/70 p-2.5 rounded-lg border border-slate-800/80 space-y-1">
-            <div class="flex items-center gap-1.5 flex-wrap">
-              <span class="w-4 h-4 inline-flex items-center justify-center text-amber-400 shrink-0">
-                <svg class="w-3.5 h-3.5" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
-                  <polygon points="50,4 90,27 90,73 50,96 10,73 10,27" fill="currentColor" fill-opacity="0.15" stroke="currentColor" stroke-width="5" stroke-linejoin="round"/>
-                  <polygon points="28,33 72,33 50,73" fill="currentColor" fill-opacity="0.3" stroke="currentColor" stroke-width="4.5" stroke-linejoin="round"/>
-                  <line x1="28" y1="33" x2="50" y2="4" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>
-                  <line x1="72" y1="33" x2="50" y2="4" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>
-                  <line x1="28" y1="33" x2="10" y2="27" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>
-                  <line x1="72" y1="33" x2="90" y2="27" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>
-                  <line x1="28" y1="33" x2="10" y2="73" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>
-                  <line x1="72" y1="33" x2="90" y2="73" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>
-                  <line x1="50" y1="73" x2="10" y2="73" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>
-                  <line x1="50" y1="73" x2="90" y2="73" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>
-                  <line x1="50" y1="73" x2="50" y2="96" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>
-                  <text x="50" y="58" text-anchor="middle" fill="currentColor" font-size="22" font-weight="900" font-family="system-ui, -apple-system, sans-serif" letter-spacing="-0.5">20</text>
-                </svg>
-              </span>
-              <strong>Target:21 Bonus:4 Dice:1d6+3 19-20x2:</strong>
-              <span>Rolls d20+4 against AC/DC 21; on a 19-20 threat, rolls critical confirmation and multiplies damage by x2.</span>
-            </div>
-            <div class="text-[10px] text-slate-400">You can also enter freeform dice expressions like <code>8d6</code>, <code>3d6+5</code>, or <code>2d6+4 18-20x2</code>.</div>
-          </div>
-        </div>
-
       </div>
 
       <!-- Canlı Son Zar Gösterim Kartı -->
@@ -3572,7 +3543,7 @@
   <script defer src="dice3d.js?v=a3d72c572d"></script>
 
   <script defer src="char_hud.js?v=2cff2823be"></script>
-  <script defer src="char_combat.js?v=db68067c92"></script>
+  <script defer src="char_combat.js?v=d8e40f47a3"></script>
   <script defer src="char_spells.js?v=1b7b499d8f"></script>
   <script defer src="char_progression.js?v=bd37059fcf"></script>
   <script defer src="char_inventory.js?v=d4cfd15ae2"></script>
