@@ -78,7 +78,7 @@
       body.dev-rn-active #dev-rn-composer textarea { cursor: text !important; }
 
       #dev-rn-bar {
-        position: fixed; bottom: 16px; right: 16px; z-index: 90;
+        position: fixed; bottom: 16px; left: 16px; right: auto; z-index: 90;
         display: inline-grid; grid-auto-flow: column; gap: 3px; padding: 3px;
         background: rgba(11, 15, 24, 0.94); backdrop-filter: blur(8px);
         border: 1px solid rgba(56, 189, 248, 0.4); border-radius: 999px;

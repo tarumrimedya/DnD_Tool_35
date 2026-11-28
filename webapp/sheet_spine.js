@@ -334,8 +334,8 @@
           const delta = isNonAbility ? 0 : (eff - base);
           const cellCls = delta > 0 ? 'buffed' : (delta < 0 ? 'debuffed' : '');
           const deltaHtml = delta > 0
-            ? ` <span class="calm-delta-up">+${delta}</span>`
-            : (delta < 0 ? ` <span class="calm-delta-dn">−${Math.abs(delta)}</span>` : '');
+            ? ` <span class="calm-delta-up">↑${delta}</span>`
+            : (delta < 0 ? ` <span class="calm-delta-dn">↓${Math.abs(delta)}</span>` : '');
           return `
             <div class="calm-cell calm-num ${cellCls}">
               <div class="calm-cell-top">

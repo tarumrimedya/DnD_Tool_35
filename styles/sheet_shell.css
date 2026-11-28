@@ -760,39 +760,62 @@
   }
 
   /* -------------------------------------------------------------------------
-     6. BOTTOM-LEFT RULE MASTER PERSONA (70x70) + SINGLE-LINE BAR TO THE RIGHT
+     6. BOTTOM-RIGHT RULE MASTER PERSONA (80x80) + SINGLE-ROW WIDE QUICK BAR
      ------------------------------------------------------------------------- */
   html[data-sheet-shell="calm"] #rm-assist-fab {
-    left: 18px !important;
-    right: auto !important;
+    right: 18px !important;
+    left: auto !important;
     bottom: 16px !important;
-    width: 70px !important;
-    height: 70px !important;
+    width: 80px !important;
+    height: 80px !important;
     transform: none !important;
     transition: box-shadow 180ms ease, transform 180ms ease !important;
   }
   html[data-sheet-shell="calm"] #rm-assist-fab .rm-assist-fab-icon svg {
-    width: 86px !important;
-    height: 85px !important;
-    margin-top: -7px !important;
+    width: 98px !important;
+    height: 97px !important;
+    margin-top: -8px !important;
   }
   html[data-sheet-shell="calm"] #rm-assist-quickbar {
-    left: 98px !important;
-    right: auto !important;
-    bottom: 22px !important;
+    right: 108px !important;
+    left: auto !important;
+    bottom: 26px !important;
     transform: none !important;
-    width: min(560px, calc(100vw - 140px)) !important;
+    width: min(640px, calc(100vw - 140px)) !important;
   }
   html[data-sheet-shell="calm"] #rm-assist-quickbar .rm-assist-quick-form {
     display: flex !important;
+    flex-direction: row !important;
     align-items: center !important;
     flex-wrap: nowrap !important;
+    gap: 8px !important;
+    padding: 6px 8px !important;
     min-height: 46px !important;
   }
+  html[data-sheet-shell="calm"] #rm-assist-quickbar .rm-assist-input-wrap {
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+    width: auto !important;
+  }
+  html[data-sheet-shell="calm"] #rm-assist-quickbar .rm-assist-input {
+    width: 100% !important;
+    min-width: 0 !important;
+  }
+  html[data-sheet-shell="calm"] #rm-assist-quickbar .rm-assist-quick-actions {
+    display: flex !important;
+    align-items: center !important;
+    gap: 5px !important;
+    flex: 0 0 auto !important;
+    flex-shrink: 0 !important;
+  }
+  html[data-sheet-shell="calm"] #rm-assist-quickbar .rm-assist-quick-actions .rm-assist-send {
+    flex: 0 0 auto !important;
+    padding: 0 12px !important;
+  }
   html[data-sheet-shell="calm"] #rm-assist-panel {
-    left: 18px !important;
-    right: auto !important;
-    bottom: 96px !important;
+    right: 18px !important;
+    left: auto !important;
+    bottom: 106px !important;
     transform: none !important;
     width: min(620px, calc(100vw - 36px)) !important;
     height: min(560px, calc(100vh - 160px)) !important;
