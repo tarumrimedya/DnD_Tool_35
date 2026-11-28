@@ -17136,7 +17136,10 @@
         undoLastTerminalAction();
       });
       Actions.register('combat:custom-formula-keydown', (el, data, event) => {
-        if (event && event.key === 'Enter') rollCustomFormula();
+        if (event && event.key === 'Enter' && !event.shiftKey) {
+          event.preventDefault();
+          rollCustomFormula();
+        }
       });
       Actions.register('combat:hide-spell-tooltip', (el, data, event) => {
         hideSpellHoverTooltip();

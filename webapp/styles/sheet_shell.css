@@ -740,23 +740,156 @@
   }
 
   /* -------------------------------------------------------------------------
-     5. TOP-RIGHT DOWNWARD #tab-dice DRAWER
+     5. TOP-RIGHT FLOATING DICE TRIGGER & COMPACT #tab-dice DRAWER
      ------------------------------------------------------------------------- */
+  html[data-sheet-shell="calm"] #calm-dice-fab {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    position: fixed;
+    top: 66px;
+    right: 18px;
+    z-index: 62;
+    height: 36px;
+    min-width: 104px;
+    padding: 0 14px;
+    border-radius: 9px;
+    background: var(--calm-elevated);
+    border: 1px solid var(--calm-border-strong);
+    color: var(--calm-text);
+    font-size: 12.5px;
+    font-weight: 700;
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.42);
+    cursor: pointer;
+    transition: border-color 120ms ease, background 120ms ease, color 120ms ease;
+  }
+  html[data-sheet-shell="calm"] #calm-dice-fab:hover {
+    border-color: var(--calm-accent);
+  }
+  html[data-sheet-shell="calm"][data-calm-dice-open="1"] #calm-dice-fab {
+    background: var(--calm-accent);
+    border-color: transparent;
+    color: #ffffff;
+  }
+
   html[data-sheet-shell="calm"][data-calm-dice-open="1"] #tab-dice {
     display: block !important;
     position: fixed !important;
-    top: 58px !important;
-    right: 16px !important;
+    top: 110px !important;
+    right: 18px !important;
     bottom: auto !important;
-    width: min(580px, calc(100vw - 36px)) !important;
-    max-height: calc(100vh - 80px) !important;
+    width: min(640px, calc(100vw - 36px)) !important;
+    max-height: calc(100vh - 230px) !important;
     overflow-y: auto !important;
     z-index: 61 !important;
     background: var(--calm-surface) !important;
     border: 1px solid var(--calm-border-strong) !important;
     border-radius: 12px !important;
-    padding: 14px !important;
+    padding: 12px !important;
     box-shadow: 0 22px 54px rgba(0, 0, 0, 0.72) !important;
+  }
+  html[data-sheet-shell="calm"][data-calm-dice-open="1"] #tab-dice > * + * {
+    margin-top: 10px !important;
+  }
+  html[data-sheet-shell="calm"][data-calm-dice-open="1"] #tab-dice > .grid {
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) !important;
+    gap: 10px !important;
+  }
+  html[data-sheet-shell="calm"][data-calm-dice-open="1"] #tab-dice > .grid > .lg\:col-span-7,
+  html[data-sheet-shell="calm"][data-calm-dice-open="1"] #tab-dice > .grid > .lg\:col-span-5 {
+    grid-column: auto / span 1 !important;
+  }
+  html[data-sheet-shell="calm"][data-calm-dice-open="1"] #tab-dice .bg-dndCard {
+    padding: 10px 12px !important;
+  }
+  html[data-sheet-shell="calm"][data-calm-dice-open="1"] #tab-dice .bg-dndCard > div > .border-b,
+  html[data-sheet-shell="calm"][data-calm-dice-open="1"] #tab-dice .bg-dndCard > .border-b {
+    padding-bottom: 6px !important;
+    margin-bottom: 8px !important;
+  }
+  html[data-sheet-shell="calm"][data-calm-dice-open="1"] #tab-dice .bg-dndCard .text-base {
+    font-size: 11.5px !important;
+    line-height: 1.25 !important;
+    letter-spacing: 0.04em !important;
+    white-space: nowrap !important;
+  }
+  html[data-sheet-shell="calm"][data-calm-dice-open="1"] #tab-dice label:has(#dice-instant-mode) {
+    font-size: 10.5px !important;
+    padding: 3px 7px !important;
+    white-space: nowrap !important;
+  }
+  html[data-sheet-shell="calm"][data-calm-dice-open="1"] #tab-dice label:has(#dice-instant-mode) span {
+    font-size: 10.5px !important;
+  }
+  html[data-sheet-shell="calm"][data-calm-dice-open="1"] #tab-dice [data-action="combat:die-click"] {
+    padding: 6px 2px !important;
+    border-radius: 8px !important;
+  }
+  html[data-sheet-shell="calm"][data-calm-dice-open="1"] #tab-dice .grid:has([data-action="combat:die-click"]) {
+    gap: 5px !important;
+    margin-bottom: 8px !important;
+  }
+  html[data-sheet-shell="calm"][data-calm-dice-open="1"] #tab-dice [data-action="combat:die-click"] svg {
+    width: 16px !important;
+    height: 16px !important;
+  }
+  html[data-sheet-shell="calm"][data-calm-dice-open="1"] #tab-dice [data-action="combat:die-click"] .text-xs {
+    font-size: 10.5px !important;
+  }
+  html[data-sheet-shell="calm"][data-calm-dice-open="1"] #tab-dice .bg-slate-950\/80 {
+    padding: 7px 10px !important;
+  }
+  html[data-sheet-shell="calm"][data-calm-dice-open="1"] #dice-pool-summary {
+    font-size: 11.5px !important;
+  }
+  html[data-sheet-shell="calm"][data-calm-dice-open="1"] #dice-pool-mod {
+    width: 48px !important;
+    padding: 2px 4px !important;
+    font-size: 11px !important;
+  }
+  html[data-sheet-shell="calm"][data-calm-dice-open="1"] #dice-roll-pool-btn,
+  html[data-sheet-shell="calm"][data-calm-dice-open="1"] #dice-color-btn,
+  html[data-sheet-shell="calm"][data-calm-dice-open="1"] #tab-dice [data-action="combat:reset-dice-pool"] {
+    padding: 6px 10px !important;
+    font-size: 11.5px !important;
+    white-space: nowrap !important;
+  }
+  html[data-sheet-shell="calm"][data-calm-dice-open="1"] #dice-roll-pool-btn svg {
+    width: 14px !important;
+    height: 14px !important;
+  }
+  html[data-sheet-shell="calm"][data-calm-dice-open="1"] #dice-custom-formula-input {
+    font-size: 11.5px !important;
+    padding: 7px 9px !important;
+  }
+  html[data-sheet-shell="calm"][data-calm-dice-open="1"] #tab-dice .text-\[11px\].bg-slate-950\/70 {
+    font-size: 10px !important;
+    line-height: 1.35 !important;
+    padding: 7px 9px !important;
+  }
+  html[data-sheet-shell="calm"][data-calm-dice-open="1"] #dice-last-result-card {
+    padding: 9px 12px !important;
+    gap: 10px !important;
+  }
+  html[data-sheet-shell="calm"][data-calm-dice-open="1"] #dice-last-icon {
+    width: 34px !important;
+    height: 34px !important;
+  }
+  html[data-sheet-shell="calm"][data-calm-dice-open="1"] #dice-last-icon svg {
+    width: 20px !important;
+    height: 20px !important;
+  }
+  html[data-sheet-shell="calm"][data-calm-dice-open="1"] #dice-last-total {
+    font-size: 22px !important;
+    line-height: 1.1 !important;
+  }
+  html[data-sheet-shell="calm"][data-calm-dice-open="1"] #dice-last-breakdown {
+    font-size: 11px !important;
+  }
+  html[data-sheet-shell="calm"][data-calm-dice-open="1"] #dice-history-list {
+    max-height: 170px !important;
+    font-size: 11px !important;
   }
 
   /* -------------------------------------------------------------------------

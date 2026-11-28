@@ -107,6 +107,8 @@
     document.documentElement.dataset.calmLens = _activeLens;
     document.documentElement.dataset.calmRightPinned = _rightPinned ? '1' : '0';
     document.documentElement.dataset.calmDiceOpen = _diceOpen ? '1' : '0';
+    const diceFab = document.getElementById('calm-dice-fab');
+    if (diceFab) diceFab.setAttribute('aria-expanded', _diceOpen ? 'true' : 'false');
   }
 
   function _syncOwnership() {
@@ -151,7 +153,6 @@
       { id: 'gear', icon: '🎒', label: 'Gear' },
       { id: 'build', icon: '🛠️', label: 'Build' }
     ];
-    const diceIconSvg = '<svg class="w-4 h-4" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg"><polygon points="50,4 90,27 90,73 50,96 10,73 10,27" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="6" stroke-linejoin="round"/><polygon points="28,33 72,33 50,73" fill="currentColor" fill-opacity="0.32" stroke="currentColor" stroke-width="5" stroke-linejoin="round"/><line x1="28" y1="33" x2="50" y2="4" stroke="currentColor" stroke-width="4.5"/><line x1="72" y1="33" x2="50" y2="4" stroke="currentColor" stroke-width="4.5"/><text x="50" y="58" text-anchor="middle" fill="currentColor" font-size="22" font-weight="900" font-family="system-ui, sans-serif">20</text></svg>';
 
     bar.innerHTML = `
       <div class="calm-tb-left">
@@ -180,7 +181,6 @@
       </nav>
       <div class="calm-tb-right">
         <button type="button" class="calm-tb-btn" data-action="hud:open-quest-notebook" title="Open Quest Logs &amp; Mindmap">📝 Notes</button>
-        <button type="button" class="calm-tb-btn ${_diceOpen ? 'active' : ''}" data-action="calm:dice-toggle" title="Open 3D Dice Tray &amp; Roll History">${diceIconSvg}<span>Dice</span></button>
         <button type="button" class="calm-tb-btn" data-action="calm:theme-menu" title="Switch Sheet Theme (${_escAttr(themeLabel)})">🎨 ${_escHtml(themeLabel)}</button>
         <button type="button" class="calm-tb-btn" data-action="hud:open-settings-modal" title="Settings &amp; Master DB">⚙️</button>
       </div>

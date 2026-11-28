@@ -23,7 +23,7 @@
   <!-- Static Compiled Tailwind CSS (Zero Runtime JIT Overhead) -->
   <link rel="stylesheet" href="tailwind_compiled.css?v=101216d709">
   <link rel="stylesheet" href="design_tokens.css?v=ab1174318d">
-  <link rel="stylesheet" href="styles/sheet_shell.css?v=af01248642">
+  <link rel="stylesheet" href="styles/sheet_shell.css?v=e28d3aedc0">
 
   <!-- Google Fonts: Cinzel for RPG Dice -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -3082,7 +3082,6 @@
                   <span class="inline-flex items-center"><svg class="w-5 h-5 text-amber-400" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg"><polygon points="50,4 90,27 90,73 50,96 10,73 10,27" fill="currentColor" fill-opacity="0.15" stroke="currentColor" stroke-width="5" stroke-linejoin="round"/><polygon points="28,33 72,33 50,73" fill="currentColor" fill-opacity="0.3" stroke="currentColor" stroke-width="4.5" stroke-linejoin="round"/><line x1="28" y1="33" x2="50" y2="4" stroke="currentColor" stroke-width="4"/><line x1="72" y1="33" x2="50" y2="4" stroke="currentColor" stroke-width="4"/><line x1="28" y1="33" x2="10" y2="27" stroke="currentColor" stroke-width="4"/><line x1="72" y1="33" x2="90" y2="27" stroke="currentColor" stroke-width="4"/><line x1="28" y1="33" x2="10" y2="73" stroke="currentColor" stroke-width="4"/><line x1="72" y1="33" x2="90" y2="73" stroke="currentColor" stroke-width="4"/><line x1="50" y1="73" x2="10" y2="73" stroke="currentColor" stroke-width="4"/><line x1="50" y1="73" x2="90" y2="73" stroke="currentColor" stroke-width="4"/><line x1="50" y1="73" x2="50" y2="96" stroke="currentColor" stroke-width="4"/><text x="50" y="58" text-anchor="middle" fill="currentColor" font-size="22" font-weight="900" font-family="system-ui, sans-serif">20</text></svg></span>
                   <span>CUSTOM DICE TRAY</span>
                 </span>
-                <span class="badge bg-amber-950/80 text-amber-300 border border-amber-500/60 text-[10px]">Quick & Pool</span>
               </div>
               <!-- Anında At vs Havuz Toggle -->
               <label class="flex items-center gap-1.5 cursor-pointer bg-slate-900 border border-slate-700 px-2.5 py-1 rounded-lg text-xs hover:border-amber-500/50 transition">
@@ -3361,29 +3360,32 @@
             </div>
 
 
-            <!-- Input & At Butonu -->
-            <div class="flex items-stretch gap-2 mb-2.5">
-              <input type="text" id="dice-custom-formula-input"
-                     placeholder="e.g., Target:21 Bonus:4 Dice:1d6+3 19-20x2 or 8d6"
-                     data-keydown-action="combat:custom-formula-keydown"
-                     class="flex-1 bg-slate-950 border border-indigo-500/50 rounded-xl px-3 py-2 text-sm font-mono text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-400">
+            <!-- Input, Roll & Save Template (Vertical Stack) -->
+            <div class="space-y-2 mb-2.5">
+              <textarea id="dice-custom-formula-input" rows="2"
+                        placeholder="e.g., Target:21 Bonus:4 Dice:1d6+3 19-20x2 or 8d6"
+                        data-keydown-action="combat:custom-formula-keydown"
+                        class="w-full bg-slate-950 border border-indigo-500/50 rounded-xl px-3 py-2 text-xs font-mono text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-400"
+                        style="min-height: 54px; line-height: 1.4; resize: vertical;"></textarea>
               <button data-action="combat:roll-custom-formula"
-                      class="px-4 py-2 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white font-bold text-sm shadow flex items-center gap-1.5 transition transform active:scale-95 cursor-pointer">
+                      class="w-full justify-center py-2 px-4 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white font-bold text-xs shadow flex items-center gap-1.5 transition transform active:scale-95 cursor-pointer">
                 <span>⚡</span>
                 <span>Roll</span>
               </button>
+              <button type="button" data-action="combat:save-formula-template"
+                      class="w-full justify-center px-3 py-1.5 rounded-lg bg-indigo-950/80 hover:bg-indigo-900 text-indigo-300 hover:text-indigo-100 border border-indigo-500/50 text-[11px] font-semibold flex items-center gap-1.5 transition cursor-pointer shadow-sm"
+                      title="Save current formula as a new template">
+                <span>💾</span>
+                <span>Save Template</span>
+              </button>
             </div>
 
-            <!-- Hızlı Şablonlar Başlık & Kaydet Butonu -->
-            <div class="flex items-center justify-between text-[11px] text-slate-300 font-bold mb-1.5">
+            <!-- Hızlı Şablonlar Başlık -->
+            <div class="flex items-center text-[11px] text-slate-300 font-bold mb-1.5">
               <span class="flex items-center gap-1.5">
                 <span>⚡</span>
                 <span>Quick Templates (Click to Fill):</span>
               </span>
-              <button type="button" data-action="combat:save-formula-template" class="px-2 py-0.5 rounded bg-indigo-950/80 hover:bg-indigo-900 text-indigo-300 hover:text-indigo-100 border border-indigo-500/50 text-[10px] font-semibold flex items-center gap-1 transition cursor-pointer shadow-sm" title="Save current formula as a new template">
-                <span>💾</span>
-                <span>Save Template</span>
-              </button>
             </div>
 
             <!-- Dinamik Şablon Butonları -->
@@ -3493,6 +3495,12 @@
   <!-- CALM SHELL FLOATING POPOVER -->
   <div id="calm-popover" class="calm-popover" hidden></div>
 
+  <!-- CALM SHELL TOP-RIGHT DICE TRIGGER (Desktop >=1024px) -->
+  <button type="button" id="calm-dice-fab" class="calm-only-desktop" data-action="calm:dice-toggle" aria-expanded="false" title="Open 3D Dice Tray &amp; Roll History">
+    <svg class="w-4 h-4" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg"><polygon points="50,4 90,27 90,73 50,96 10,73 10,27" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="6" stroke-linejoin="round"/><polygon points="28,33 72,33 50,73" fill="currentColor" fill-opacity="0.32" stroke="currentColor" stroke-width="5" stroke-linejoin="round"/><line x1="28" y1="33" x2="50" y2="4" stroke="currentColor" stroke-width="4.5"/><line x1="72" y1="33" x2="50" y2="4" stroke="currentColor" stroke-width="4.5"/><text x="50" y="58" text-anchor="middle" fill="currentColor" font-size="22" font-weight="900" font-family="system-ui, sans-serif">20</text></svg>
+    <span>Dice</span>
+  </button>
+
   <!-- MOBILE BOTTOM NAVIGATION -->
   <nav role="tablist" aria-label="Character sheet sections" class="md:hidden fixed bottom-0 left-0 right-0 bg-dndCard/95 backdrop-blur border-t border-dndBorder z-50 flex items-center justify-around py-1.5 px-0.5 shadow-2xl">
     <button data-action="hud:switch-tab" data-tab="tab-combat" id="mobile-tab-btn-combat" role="tab" aria-controls="tab-combat" aria-selected="true" class="mobile-tab-btn flex flex-col items-center text-[10px] font-bold text-rose-500 py-0.5 px-1 transition">
@@ -3549,7 +3557,7 @@
   <script defer src="rule_engine.js?v=394627279e"></script>
   <script defer src="char_store.js?v=fb612289ea"></script>
   <script defer src="sheet_shell.js?v=7e7f982c83"></script>
-  <script defer src="sheet_spine.js?v=004be9a911"></script>
+  <script defer src="sheet_spine.js?v=3df9c5cdfd"></script>
   <script defer src="dev_review_notes.js?v=12d3c0e877"></script>
   <!-- ui_components.js stays blocking on purpose: it has no dependencies, and while the document is
        still loading it binds the data-action router on DOMContentLoaded, after the outside-click
@@ -3564,7 +3572,7 @@
   <script defer src="dice3d.js?v=a3d72c572d"></script>
 
   <script defer src="char_hud.js?v=2cff2823be"></script>
-  <script defer src="char_combat.js?v=e414cc0d8c"></script>
+  <script defer src="char_combat.js?v=db68067c92"></script>
   <script defer src="char_spells.js?v=1b7b499d8f"></script>
   <script defer src="char_progression.js?v=bd37059fcf"></script>
   <script defer src="char_inventory.js?v=d4cfd15ae2"></script>
