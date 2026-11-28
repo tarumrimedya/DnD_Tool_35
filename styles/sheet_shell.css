@@ -1657,6 +1657,34 @@
     background: var(--calm-inset);
     border: 1px solid var(--calm-border-strong);
   }
+  .calm-nf-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .calm-nf-acts {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .calm-wildshape-strip {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 9px;
+    border-radius: 7px;
+    background: var(--calm-inset);
+    border: 1px solid var(--calm-border);
+  }
+  .calm-comp-switcher {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-wrap: wrap;
+  }
   .calm-nf-title {
     font-size: 12px;
     font-weight: 700;

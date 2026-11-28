@@ -209,7 +209,15 @@
     }
 
     const initTotal = Number(derived?.initiative?.total ?? doc?.initiative ?? 0) || 0;
-    const canUndo = Boolean(_undoBanner && Date.now() < _undoBanner.expiresAt && root.CharStore && typeof root.CharStore.canUndo === 'function' && root.CharStore.canUndo());
+    const canUndo = Boolean(
+      _undoBanner &&
+      Date.now() < _undoBanner.expiresAt &&
+      root.CharStore &&
+      typeof root.CharStore.canUndo === 'function' &&
+      root.CharStore.canUndo() &&
+      (_undoBanner.expectedUndoCount === undefined ||
+        (typeof root.CharStore.getHistoryCounts === 'function' && root.CharStore.getHistoryCounts().undo === _undoBanner.expectedUndoCount))
+    );
 
     return `
       <div class="calm-turn-bar">
@@ -278,24 +286,46 @@
 
     const getDisplayStatsFn = _fn('getWeaponCombatDisplayStats');
     const getFormViewFn = _fn('getCombatActiveFormView');
+    const renderRidersFn = _fn('renderSituationalRiderPillsHtml');
 
     let handStripHtml = '';
     let activeWeaponModesHtml = '';
+    let wildShapeStripHtml = '';
 
     if (wieldState.activeFormActive && wieldState.mainHandBlocked) {
       const af = getFormViewFn ? getFormViewFn() : null;
       const natList = Array.isArray(af?.naturalAttacks) ? af.naturalAttacks : [];
-      const natText = natList.map(a => {
-        const cnt = a.count > 1 ? `${a.count}× ` : '';
-        return `${cnt}${a.name} ${_fmtSigned(a.attackBonus)} (${a.damageFormula})`;
-      }).join(' · ');
       handStripHtml = `
         <div class="calm-natural-form-strip">
-          <div class="calm-nf-title">🐾 Natural Form Active — ${_escHtml(wieldState.formName || 'Wild Shape')}</div>
-          <div class="calm-nf-sub">${_escHtml(natText || 'Weapons & Shield melded into form.')}</div>
+          <div class="calm-nf-head">
+            <div class="calm-nf-title">🐾 Natural Form — ${_escHtml(wieldState.formName || 'Wild Shape')}</div>
+            <div class="calm-nf-acts">
+              <button type="button" class="calm-mini-btn" data-action="combat:open-wild-shape-modal">Switch</button>
+              <button type="button" class="calm-mini-btn" data-action="combat:revert-wild-shape">↺ Revert</button>
+            </div>
+          </div>
+          ${natList.length > 0 ? `
+            <div class="calm-comp-atks" style="margin-top:6px;">
+              ${natList.map((a, aIdx) => `
+                <button type="button" class="calm-iter-btn calm-rollable" data-action="combat:roll-form-attack" data-atk-idx="${_escAttr(aIdx)}">
+                  <span class="calm-iter-lbl">${_escHtml((a.count > 1 ? `${a.count}× ` : '') + a.name)}</span>
+                  <span class="calm-iter-val calm-num">${_escHtml(_fmtSigned(a.attackBonus))}</span>
+                  <span class="calm-iter-hand">${_escHtml(a.damageFormula || '')}</span>
+                </button>
+              `).join('')}
+            </div>
+          ` : `<div class="calm-nf-sub">Weapons &amp; Shield melded into form.</div>`}
         </div>
       `;
     } else {
+      if (derived?.activeForm?.eligible) {
+        wildShapeStripHtml = `
+          <div class="calm-wildshape-strip">
+            <span class="calm-sec-label">🐾 Wild Shape Ready (Max ${_escHtml(derived.activeForm.maxHd || 1)} HD)</span>
+            <button type="button" class="calm-tool-btn" data-action="combat:open-wild-shape-modal">Assume Form</button>
+          </div>
+        `;
+      }
       const sets = doc?.tactical?.weaponSets || {};
       const s1 = sets.set1 || { name: 'Main Hand', mainWeapon: doc?.activeWeapon || 'Unarmed Strike', grip: '1-Hand' };
       const s2 = sets.set2 || { name: 'Off-Hand', mainWeapon: 'None', grip: 'Off-Hand' };
@@ -363,6 +393,7 @@
             </div>
             <div class="calm-hand-name">${_escHtml(s1.mainWeapon || 'Unarmed Strike')}</div>
             <div class="calm-hand-sub calm-num">${_escHtml(hand1Sub)}</div>
+            ${renderRidersFn ? renderRidersFn(s1Stats) : ''}
           </div>
           <div class="calm-hand-card${is2 && !isTwoHandLocked ? ' active' : ''}${isTwoHandLocked ? ' locked' : ''}" data-action="combat:weapon-set-activate" data-set-num="2" title="${isTwoHandLocked ? '2H weapon occupies both hands' : 'Toggle Off-Hand / TWF / Shield'}">
             <div class="calm-hand-top">
@@ -374,6 +405,7 @@
             </div>
             <div class="calm-hand-name">${_escHtml(isTwoHandLocked ? (s1.mainWeapon || '2H Weapon') : (card2WepName || 'None'))}</div>
             <div class="calm-hand-sub calm-num">${_escHtml(hand2Sub)}</div>
+            ${renderRidersFn ? renderRidersFn(s2Stats) : ''}
           </div>
         </div>
       `;
@@ -608,6 +640,7 @@
         ` : ''}
 
         ${activeWeaponModesHtml}
+        ${wildShapeStripHtml}
         ${handStripHtml}
         ${ammoStripHtml}
         ${modsHtml}
@@ -629,39 +662,55 @@
     const grappleTotal = Number(derived?.grapple?.total ?? doc?.grapple ?? 0) || 0;
     const strMod = root.RuleEngine ? root.RuleEngine.getAbilityMod(derived?.abilities?.str?.total ?? doc?.abilities?.str ?? 10) : 0;
     const bab = Number(derived?.bab ?? doc?.effectiveBab ?? doc?.bab ?? 0) || 0;
-    const sizeMod = Number(derived?.sizeMod ?? doc?.sizeMod ?? 0) || 0;
-    const baseOpposed = bab + strMod - sizeMod; // grapple size mod is -sizeMod for special attacks (e.g., Large +4)
+    // D&D 3.5e RAW special size modifier (±4 per size step from Medium; matches SIZE_GRAPPLE_MODS)
+    const sizeKey = String(doc?.size || derived?.size || 'Medium');
+    const specialSizeMod = (root.DnD35Ruleset?.sizeGrappleModifiers?.[sizeKey] !== undefined)
+      ? Number(root.DnD35Ruleset.sizeGrappleModifiers[sizeKey])
+      : (Number(derived?.grapple?.size) || 0);
+    const atkSizeMod = (root.DnD35Ruleset?.sizeModifiers?.[sizeKey] !== undefined)
+      ? Number(root.DnD35Ruleset.sizeModifiers[sizeKey])
+      : (Number(derived?.sizeMod ?? doc?.sizeMod ?? 0) || 0);
 
-    const featNames = (Array.isArray(doc?.feats) ? doc.feats : []).map(f => String((f && f.name) || f || '').toLowerCase());
+    // Sunder / Disarm are RAW opposed attack rolls with the wielded melee weapon
+    let meleeAtkBase = bab + strMod + atkSizeMod;
+    const activeWep = (doc?.weapons || []).find(w => w && w.name === doc.activeWeapon && !(_fn('isRangedOnlyWeapon')?.(w))) ||
+      (doc?.weapons || []).find(w => w && !(_fn('isRangedOnlyWeapon')?.(w)));
+    if (activeWep && root.RuleEngine && typeof root.RuleEngine.evaluateWeaponAttack === 'function') {
+      const wepEval = root.RuleEngine.evaluateWeaponAttack(doc, activeWep, { grip: doc.tactical?.weaponSets?.set1?.grip || activeWep.grip || '1-Hand' });
+      if (wepEval && Array.isArray(wepEval.iteratives) && wepEval.iteratives.length > 0) {
+        meleeAtkBase = Number(wepEval.iteratives[0]) || meleeAtkBase;
+      }
+    }
+
+    const featIds = new Set((Array.isArray(doc?.feats) ? doc.feats : []).map(f => String((f && f.id) || '').toLowerCase().trim()).filter(Boolean));
     const checks = [
       {
         key: 'grapple',
         name: 'Grapple',
         bonus: grappleTotal,
         spark: ops.grapple ? `+${ops.grapple} Feat` : '',
-        note: 'Opposed grapple check'
+        note: 'Opposed grapple check (BAB + STR + Special Size)'
       }
     ];
 
     const candidates = [
-      { key: 'trip', name: 'Trip', feat: 'improved trip', statBase: strMod, bonus: Number(ops.trip) || 0 },
-      { key: 'sunder', name: 'Sunder', feat: 'improved sunder', statBase: baseOpposed, bonus: Number(ops.sunder) || 0 },
-      { key: 'bullRush', name: 'Bull Rush', feat: 'improved bull rush', statBase: strMod - sizeMod, bonus: Number(ops.bullRush || ops.bullrush) || 0 },
-      { key: 'disarm', name: 'Disarm', feat: 'improved disarm', statBase: baseOpposed, bonus: Number(ops.disarm) || 0 },
-      { key: 'overrun', name: 'Overrun', feat: 'improved overrun', statBase: strMod - sizeMod, bonus: Number(ops.overrun) || 0 },
-      { key: 'feint', name: 'Feint (Bluff)', feat: 'improved feint', statBase: Number(_fn('getCombatSkillInfo')?.('Bluff')?.total || 0), bonus: 0 }
+      { key: 'trip', name: 'Trip', featId: 'feat-improved-trip', statBase: strMod + specialSizeMod, bonus: Number(ops.trip) || 0, note: 'STR check (+4 size/step); Improved Trip avoids AoO' },
+      { key: 'sunder', name: 'Sunder', featId: 'feat-improved-sunder', statBase: meleeAtkBase, bonus: Number(ops.sunder) || 0, note: 'Opposed melee attack roll (+4 w/ 2H weapon); Improved Sunder avoids AoO' },
+      { key: 'bullRush', name: 'Bull Rush', featId: 'feat-improved-bull-rush', statBase: strMod + specialSizeMod, bonus: Number(ops.bullRush || ops.bullrush) || 0, note: 'Opposed STR check (+4 size/step); Improved Bull Rush avoids AoO' },
+      { key: 'disarm', name: 'Disarm', featId: 'feat-improved-disarm', statBase: meleeAtkBase, bonus: Number(ops.disarm) || 0, note: 'Opposed melee attack roll (+4 2H / -4 light); Improved Disarm avoids AoO' },
+      { key: 'overrun', name: 'Overrun', featId: 'feat-improved-overrun', statBase: strMod + specialSizeMod, bonus: Number(ops.overrun) || 0, note: 'Opposed STR check; target cannot avoid (Improved Overrun)' },
+      { key: 'feint', name: 'Feint (Bluff)', featId: 'feat-improved-feint', statBase: Number(_fn('getCombatSkillInfo')?.('Bluff')?.total || 0), bonus: 0, note: 'Bluff vs Sense Motive + BAB; Move action w/ Improved Feint' }
     ];
 
     candidates.forEach(c => {
-      const hasFeat = featNames.some(fn => fn.includes(c.feat));
+      const hasFeat = featIds.has(c.featId);
       if (hasFeat || c.bonus > 0) {
-        const effectiveBonus = c.bonus > 0 ? c.bonus : (hasFeat && c.key !== 'feint' ? 4 : 0);
         checks.push({
           key: c.key,
           name: c.name,
-          bonus: c.statBase + effectiveBonus,
-          spark: effectiveBonus > 0 ? `+${effectiveBonus} Feat` : 'Swift/Feat',
-          note: hasFeat ? 'Does not provoke AoO' : 'Opposed check'
+          bonus: c.statBase + c.bonus,
+          spark: c.bonus > 0 ? `+${c.bonus} Feat` : 'Feat Ready',
+          note: c.note
         });
       }
     });
@@ -671,9 +720,9 @@
         checks.push({
           key: `resist_${k}`,
           name: `Resist ${k.charAt(0).toUpperCase() + k.slice(1)}`,
-          bonus: baseOpposed + Number(v),
+          bonus: strMod + specialSizeMod + Number(v),
           spark: `+${v} Resist`,
-          note: `Defender bonus vs ${k}`
+          note: `Defender STR check vs ${k}`
         });
       }
     });
@@ -801,6 +850,7 @@
     const getCompFn = _fn('getActiveCombatCompanion');
     const getCompStatsFn = _fn('getActiveCombatCompanionStats');
     const comp = getCompFn ? getCompFn() : null;
+    const allComps = Array.isArray(doc?.companions) ? doc.companions.filter(Boolean) : [];
     let companionDrawerHtml = '';
     if (comp) {
       const compStats = getCompStatsFn ? getCompStatsFn() : null;
@@ -815,6 +865,13 @@
           </button>
           ${_drawers.companion ? `
             <div class="calm-drawer-body">
+              ${allComps.length > 1 ? `
+                <div class="calm-comp-switcher">
+                  ${allComps.map(c => `
+                    <button type="button" class="calm-stance-pill${c.id === comp.id ? ' active' : ''}" data-action="combat:select-companion" data-comp-id="${_escAttr(c.id)}">${_escHtml(c.name || 'Companion')}</button>
+                  `).join('')}
+                </div>
+              ` : ''}
               <div class="calm-comp-hp-row">
                 <span class="calm-sec-label">HP <strong class="calm-num">${_escHtml(curHp)}/${_escHtml(maxHp)}</strong></span>
                 <div class="calm-comp-hp-btns">
@@ -1413,9 +1470,10 @@
 
     if (mm && !mm.isValid) {
       if (typeof root.showDiceTopToast === 'function') {
-        root.showDiceTopToast({ icon: '⚠️', title: 'Cannot Apply Metamagic', breakdown: mm.invalidReasons.join(' • ') || 'Invalid metamagic.', total: 'Blocked' });
+        const msg = mm.invalidReasons.map(r => _escHtml(r)).join(' • ') || 'Invalid metamagic.';
+        root.showDiceTopToast({ icon: '⚠️', title: 'Cannot Apply Metamagic', breakdown: msg, total: 'Blocked' });
       }
-      return;
+      return null;
     }
 
     const finalLvl = mm ? mm.effectiveSlotLevel : baseLvl;
@@ -1449,15 +1507,16 @@
       const out = root.CharStore.getLastOutcome();
       if (!out || out.status !== 'spell_cast') {
         if (typeof root.showDiceTopToast === 'function') {
-          root.showDiceTopToast({ icon: '⚠️', title: 'Cannot Cast Spell', breakdown: (out?.reasons || []).join(' • ') || `No Level ${finalLvl} spell slot remaining.`, total: 'Blocked' });
+          const msg = (out?.reasons || []).map(r => _escHtml(r)).join(' • ') || `No Level ${finalLvl} spell slot remaining.`;
+          root.showDiceTopToast({ icon: '⚠️', title: 'Cannot Cast Spell', breakdown: msg, total: 'Blocked' });
         }
-        return;
+        return null;
       }
     }
 
     if (typeof root.consumeActionEconomy === 'function') {
-      if (isQuicken || castActionText === 'Swift Action') root.consumeActionEconomy('swift', spell.name);
-      else if (castActionText === 'Full-Round Action') root.consumeActionEconomy('full', spell.name);
+      if (isQuicken || /swift/i.test(castActionText)) root.consumeActionEconomy('swift', spell.name);
+      else if (/full|1\s*round/i.test(castActionText)) root.consumeActionEconomy('full', spell.name);
       else root.consumeActionEconomy(castActionText || 'standard', spell.name);
     }
 
@@ -1495,9 +1554,11 @@
 
     if (typeof root.renderAll === 'function') root.renderAll();
     else scheduleRender();
+    return { mm, finalLvl };
   }
 
   function _handleSmartSpellCast(anchorEl, spellName, sourceKey) {
+    _closePopover();
     const doc = _getDoc();
     if (!doc) return;
 
@@ -1609,6 +1670,7 @@
     if (!mount) return;
     if (!_isCalmDesktop()) {
       mount.innerHTML = '';
+      _closePopover();
       return;
     }
 
@@ -1616,6 +1678,11 @@
     if (!doc) return;
     const derived = _getDerived();
     const avail = _collectPowersAvailability(doc);
+
+    const activeEl = document.activeElement;
+    const preserveSearch = Boolean(activeEl && activeEl.id === 'calm-play-spell-search');
+    const selStart = preserveSearch ? activeEl.selectionStart : null;
+    const selEnd = preserveSearch ? activeEl.selectionEnd : null;
 
     mount.innerHTML = `
       ${_renderTurnBarHtml(doc, derived)}
@@ -1629,10 +1696,19 @@
         </div>
       </div>
     `;
+
+    if (preserveSearch) {
+      const nextSearch = document.getElementById('calm-play-spell-search');
+      if (nextSearch) {
+        nextSearch.focus();
+        if (selStart !== null && selEnd !== null && typeof nextSearch.setSelectionRange === 'function') {
+          nextSearch.setSelectionRange(selStart, selEnd);
+        }
+      }
+    }
   }
 
   function scheduleRender() {
-    if (!_isCalmDesktop()) return;
     if (_rafId) return;
     const raf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : (fn => setTimeout(fn, 0));
     _rafId = raf(() => {
@@ -1641,7 +1717,7 @@
     });
   }
 
-  function _armUndoBanner(label) {
+  function _armUndoBanner(label, expectedUndoCount) {
     if (_undoBanner && _undoBanner.timerId) clearTimeout(_undoBanner.timerId);
     const timerId = setTimeout(() => {
       _undoBanner = null;
@@ -1649,6 +1725,7 @@
     }, 6000);
     _undoBanner = {
       label: label || 'Turn',
+      expectedUndoCount,
       expiresAt: Date.now() + 6000,
       timerId
     };
@@ -1682,18 +1759,22 @@
 
     root.Actions.register('play:next-round', () => {
       _closePopover();
-      _armUndoBanner('Next Round');
+      const prevUndo = (root.CharStore && typeof root.CharStore.getHistoryCounts === 'function') ? root.CharStore.getHistoryCounts().undo : null;
       if (typeof root.advanceCombatRound === 'function') {
         root.advanceCombatRound();
       } else if (root.CharStore && typeof root.CharStore.dispatch === 'function') {
         root.CharStore.dispatch({ type: 'combat/advanceRound', payload: {}, meta: { label: 'Next Round' } });
+      }
+      const nextUndo = (root.CharStore && typeof root.CharStore.getHistoryCounts === 'function') ? root.CharStore.getHistoryCounts().undo : null;
+      if (nextUndo !== null && prevUndo !== null && nextUndo > prevUndo) {
+        _armUndoBanner('Next Round', nextUndo);
       }
       scheduleRender();
     });
 
     root.Actions.register('play:end-encounter', () => {
       _closePopover();
-      _armUndoBanner('End Encounter');
+      const prevUndo = (root.CharStore && typeof root.CharStore.getHistoryCounts === 'function') ? root.CharStore.getHistoryCounts().undo : null;
       if (root.CharStore && typeof root.CharStore.dispatch === 'function') {
         if (!root.CharStore.getDoc() && typeof root.character !== 'undefined') {
           root.CharStore._syncExternalCharacterRef(root.character);
@@ -1704,6 +1785,10 @@
           meta: { label: 'End Encounter', cloudSync: false }
         });
         const out = typeof root.CharStore.getLastOutcome === 'function' ? root.CharStore.getLastOutcome() : null;
+        const nextUndo = typeof root.CharStore.getHistoryCounts === 'function' ? root.CharStore.getHistoryCounts().undo : null;
+        if (nextUndo !== null && prevUndo !== null && nextUndo > prevUndo) {
+          _armUndoBanner('End Encounter', nextUndo);
+        }
         if (typeof root.updateActionEconomyUI === 'function') root.updateActionEconomyUI();
         if (typeof root.renderAll === 'function') root.renderAll({ skipRecompute: true });
         if (typeof root.showDiceTopToast === 'function') {
@@ -1788,7 +1873,7 @@
         if (typeof root.showDiceTopToast === 'function') {
           root.showDiceTopToast({
             icon: '⚔️',
-            title: `${name} Check`,
+            title: `${_escHtml(name)} Check`,
             breakdown: `1d20(${d20}) ${_fmtSigned(bonus)}`,
             total: String(d20 + bonus)
           });
@@ -1899,9 +1984,14 @@
 
     root.Actions.register('play:confirm-target-cast', () => {
       if (!_pendingTargetSpell) return;
-      const { spell, cl } = _pendingTargetSpell;
-      const includeSelf = _pendingTargetState.includeSelf;
-      const partnerIds = _pendingTargetState.partnerIds.slice();
+      const { spell, cl, buffSpec } = _pendingTargetSpell;
+      let includeSelf = _pendingTargetState.includeSelf;
+      let partnerIds = _pendingTargetState.partnerIds.slice();
+      const cap = Number(buffSpec?.maxTargetsPerCl) || 0;
+      if (cap > 0) {
+        const allyBudget = includeSelf ? Math.max(0, cap - 1) : cap;
+        partnerIds = partnerIds.slice(0, allyBudget);
+      }
       _pendingTargetSpell = null;
       _closePopover();
       if (!includeSelf && partnerIds.length === 0) {
@@ -1923,10 +2013,41 @@
         if (tgt === 'self') {
           if (typeof root.initiateCombatSpellCast === 'function') root.initiateCombatSpellCast();
         } else {
-          // Spend spell slot canonically then roll healing targeting named ally
-          _executeDirectTargetBuffOrHeal(spell, cl, false, [], allyName || 'Ally');
+          // Spend spell slot canonically (respecting armed Empower/Maximize on Heal) then roll healing targeting named ally
+          const castMeta = _executeDirectTargetBuffOrHeal(spell, cl, false, [], allyName || 'Ally');
+          if (!castMeta) return;
           const fFn = _fn('resolveSpellEffectiveFormula');
-          const formula = fFn ? fFn(spell, cl) : '';
+          let formula = fFn ? fFn(spell, cl) : '';
+          const dmgMode = castMeta.mm ? castMeta.mm.damageMode : 'normal';
+          if (formula && (dmgMode === 'empower' || dmgMode === 'maximize' || dmgMode === 'maximize_and_empower')) {
+            const m = String(formula).match(/^\s*(\d+)d(\d+)(?:\s*([+-])\s*(\d+))?\s*$/i);
+            if (m) {
+              const cnt = parseInt(m[1], 10) || 1;
+              const sides = parseInt(m[2], 10) || 8;
+              const statB = m[4] ? (m[3] === '-' ? -parseInt(m[4], 10) : parseInt(m[4], 10)) : 0;
+              let raw = 0;
+              const rolls = [];
+              const forceMax = dmgMode === 'maximize';
+              for (let i = 0; i < cnt; i++) {
+                const r = forceMax ? sides : (Math.floor(Math.random() * sides) + 1);
+                rolls.push(r);
+                raw += r;
+              }
+              let total = raw + statB;
+              if (dmgMode === 'maximize_and_empower') total = (cnt * sides + statB) + Math.floor((raw + statB) * 0.5);
+              else if (dmgMode === 'empower') total = Math.floor((raw + statB) * 1.5);
+              else if (dmgMode === 'maximize') total = cnt * sides + statB;
+              if (typeof root.showDiceTopToast === 'function') {
+                root.showDiceTopToast({
+                  icon: '💚',
+                  title: `${_escHtml(spell.name)} ➔ ${_escHtml(allyName || 'Ally')}`,
+                  breakdown: `${_escHtml(dmgMode.toUpperCase())} ${formula} [${rolls.join('+')}]${statB ? _fmtSigned(statB) : ''} = ${total} HP healed`,
+                  total: `+${total} HP`
+                });
+              }
+              return;
+            }
+          }
           if (formula && typeof root.rollSpellOrManeuverFormula === 'function') {
             root.rollSpellOrManeuverFormula(formula, `${spell.name} ➔ ${allyName || 'Ally'}`, spell);
           }
@@ -2000,7 +2121,7 @@
         const pop = document.getElementById('calm-play-popover');
         if (!pop || pop.hidden) return;
         if (ev.target.closest('#calm-play-popover')) return;
-        if (ev.target.closest('.calm-round-btn') || ev.target.closest('.calm-info-btn') || ev.target.closest('[data-action="play:cast-spell"]')) return;
+        if (ev.target.closest('.calm-round-btn') || ev.target.closest('[data-action="play:mod-info"]') || ev.target.closest('[data-action="play:spell-info"]') || ev.target.closest('[data-action="play:maneuver-info"]') || ev.target.closest('[data-action="play:cast-spell"]')) return;
         _closePopover();
       });
 

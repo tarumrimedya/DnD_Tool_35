@@ -2339,6 +2339,23 @@
       });
     }
 
+    // Rebase active combat timers to Round 1 so periodic effects do not stall across reset rounds
+    const prevRound = Math.max(1, Number(doc.tactical?.round || doc.encounterRound) || 1);
+    if (Array.isArray(doc.combatTimers) && doc.combatTimers.length > 0) {
+      doc.combatTimers = doc.combatTimers.filter(t => {
+        if (!t) return false;
+        if (t.endRound !== null && t.endRound !== undefined) {
+          const remaining = Number(t.endRound) - prevRound;
+          if (remaining <= 0) return false;
+          t.endRound = 1 + remaining;
+        }
+        if (t.kind === 'periodic') {
+          t.nextTickRound = 1 + Math.max(1, Math.floor(Number(t.intervalRounds) || 1));
+        }
+        return true;
+      });
+    }
+
     doc.lastModified = new Date().toISOString();
     setStoreOutcome(stateObj, {
       status: 'encounter_ended',

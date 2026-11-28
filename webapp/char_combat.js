@@ -5749,10 +5749,18 @@
       const margin = 8;
       const vw = window.innerWidth;
       const vh = window.innerHeight;
-      const rect = trigger ? trigger.getBoundingClientRect() : { top: vh / 2, bottom: vh / 2, left: vw / 2, right: vw / 2 };
+      const triggerVisible = Boolean(trigger && trigger.offsetParent !== null);
+      const rect = triggerVisible ? trigger.getBoundingClientRect() : null;
       editor.style.maxHeight = '';
       const width = editor.offsetWidth;
       const natural = editor.scrollHeight;
+      if (!rect) {
+        const maxH = Math.max(160, vh - margin * 2);
+        editor.style.maxHeight = `${maxH}px`;
+        editor.style.top = `${Math.max(margin, Math.round(vh * 0.18))}px`;
+        editor.style.left = `${Math.max(margin, Math.round((vw - width) / 2))}px`;
+        return;
+      }
       const below = vh - rect.bottom - gap - margin;
       const above = rect.top - gap - margin;
       const placeBelow = below >= Math.min(natural, 320) || below >= above;
@@ -8998,6 +9006,9 @@
           label: modLbl,
           meta: { label: modLbl, cloudSync: false }
         });
+        if (nextStance && nextStance !== 'None' && typeof consumeActionEconomy === 'function') {
+          consumeActionEconomy('swift', `Stance: ${nextStance}`);
+        }
         patchCockpitDOM();
         if (typeof renderSpellsCockpit === 'function') renderSpellsCockpit();
         if (typeof renderManeuvers === 'function') renderManeuvers();
