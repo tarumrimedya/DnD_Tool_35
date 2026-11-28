@@ -5654,7 +5654,7 @@
     }
 
     function applyWeaponSetsConfiguration(options = {}) {
-      ensureWeaponSetsData();
+      if (!options.skipEnsure) ensureWeaponSetsData();
       const sets = character.tactical.weaponSets;
 
       if (!options.skipDispatch) {
@@ -5709,7 +5709,7 @@
 
       if (typeof renderOffHandSelector === 'function') renderOffHandSelector();
       if (typeof patchCockpitDOM === 'function') {
-        patchCockpitDOM();
+        patchCockpitDOM(options.patchOptions || {});
       } else {
         renderWeaponSetsUI();
         recalculateOffense();
@@ -5735,9 +5735,15 @@
     }
 
     // Floating popover next to the Edit Sets button: below it when there is room, otherwise above; clamped to the viewport.
+    function _getVisibleWeaponSetsTrigger() {
+      const calmTrig = document.getElementById('calm-btn-edit-sets');
+      if (calmTrig && calmTrig.offsetParent !== null) return calmTrig;
+      return document.getElementById('btn-toggle-weapon-sets-edit');
+    }
+
     function positionWeaponSetsEditor() {
       const editor = document.getElementById('weapon-sets-editor');
-      const trigger = document.getElementById('btn-toggle-weapon-sets-edit');
+      const trigger = _getVisibleWeaponSetsTrigger();
       if (!editor || editor.classList.contains('hidden')) return;
       const gap = 6;
       const margin = 8;
@@ -5769,7 +5775,8 @@
         if (!isOpen()) return;
         const ed = document.getElementById('weapon-sets-editor');
         const trigger = document.getElementById('btn-toggle-weapon-sets-edit');
-        if (ed.contains(ev.target) || (trigger && trigger.contains(ev.target))) return;
+        const calmTrigger = document.getElementById('calm-btn-edit-sets');
+        if (ed.contains(ev.target) || (trigger && trigger.contains(ev.target)) || (calmTrigger && calmTrigger.contains(ev.target))) return;
         toggleWeaponSetsEditor(false);
       }, true);
       document.addEventListener('keydown', (ev) => {
@@ -6882,10 +6889,16 @@
         }
         const existing = character.tacticalRiders.find(m => m && m.name && m.name.toLowerCase() === def.name.toLowerCase());
         if (!existing) {
-          character.tacticalRiders.push({ ...def, effects: JSON.parse(JSON.stringify(def.effects || [])) });
+          const initialActive = def.source === 'Stance'
+            ? String(character.activeStance || '').toLowerCase().trim() === String(def.name || '').toLowerCase().trim()
+            : Boolean(def.active);
+          character.tacticalRiders.push({ ...def, active: initialActive, effects: JSON.parse(JSON.stringify(def.effects || [])) });
         } else {
           existing.schemaVersion = 3;
           if (def.id && !existing.id) existing.id = def.id;
+          if (def.source === 'Stance') {
+            existing.active = String(character.activeStance || '').toLowerCase().trim() === String(def.name || '').toLowerCase().trim();
+          }
           if (def.riderType && !existing.riderType) existing.riderType = def.riderType;
           if (def.combatScope && !existing.combatScope) existing.combatScope = def.combatScope;
           if (def.notes && !existing.notes) existing.notes = def.notes;
@@ -7745,6 +7758,9 @@
       }
       if (options.ranged) {
         try { renderRangedModifiersGrid(); } catch (e) { console.error('renderRangedModifiersGrid error:', e); }
+      }
+      if (window.Sheet && window.Sheet.play && typeof window.Sheet.play.scheduleRender === 'function') {
+        window.Sheet.play.scheduleRender();
       }
     }
     window.patchCockpitDOM = patchCockpitDOM;
@@ -8972,6 +8988,20 @@
           meta: { label: modLbl, cloudSync: false }
         });
         patchCockpitDOM();
+        return;
+      }
+      if (modeRider.id === 'rider-punishing-stance' || modeRider.source === 'Stance') {
+        const nextStance = modeRider.active ? 'None' : modeRider.name;
+        CharStore.dispatch({
+          type: 'spells/selectStance',
+          payload: { name: nextStance },
+          label: modLbl,
+          meta: { label: modLbl, cloudSync: false }
+        });
+        patchCockpitDOM();
+        if (typeof renderSpellsCockpit === 'function') renderSpellsCockpit();
+        if (typeof renderManeuvers === 'function') renderManeuvers();
+        if (window.Sheet && window.Sheet.bus) window.Sheet.bus.emit(['combat', 'defense']);
         return;
       }
       CharStore.dispatch({
@@ -10686,6 +10716,9 @@
       try { renderCombatCategorySpells(); } catch (e) { console.error('renderCombatCategorySpells error:', e); }
       try { if (typeof renderSpellTacticalModifiers === 'function') renderSpellTacticalModifiers(); } catch (e) { console.error('renderSpellTacticalModifiers error:', e); }
       try { recalculateCombatSpell(); } catch (e) { console.error('recalculateCombatSpell error:', e); }
+      if (window.Sheet && window.Sheet.play && typeof window.Sheet.play.scheduleRender === 'function') {
+        window.Sheet.play.scheduleRender();
+      }
     }
 
     // --- OFF-HAND & TWF SELECTOR ---

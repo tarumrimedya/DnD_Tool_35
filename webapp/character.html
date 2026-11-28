@@ -23,7 +23,7 @@
   <!-- Static Compiled Tailwind CSS (Zero Runtime JIT Overhead) -->
   <link rel="stylesheet" href="tailwind_compiled.css?v=101216d709">
   <link rel="stylesheet" href="design_tokens.css?v=ab1174318d">
-  <link rel="stylesheet" href="styles/sheet_shell.css?v=387a3758ff">
+  <link rel="stylesheet" href="styles/sheet_shell.css?v=2c1ee24571">
 
   <!-- Google Fonts: Cinzel for RPG Dice -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -518,6 +518,9 @@
       <!-- D&D 3.5e RAW ACTIVE CONDITION / ACTION BLOCKER BANNER (V2) -->
       <div id="combat-condition-warning-banner" class="hidden"></div>
 
+      <!-- CALM PLAY COCKPIT MOUNT (Desktop >=1024px Calm Shell) -->
+      <div id="calm-play-root" class="calm-only-desktop" aria-label="Play Cockpit"></div>
+
       <!-- ACTION ECONOMY BAR -->
       <div id="action-economy-bar" class="bg-dndCard border border-amber-500/30 rounded-xl p-2.5 shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
         <!-- Action Status Badges (Mobilde 2x2 Izgara / Masaüstünde Eşit Genişlikte 4'lü Izgara) -->
@@ -641,90 +644,9 @@
                   </div>
                 </div>
 
-                <!-- Spotlight Typeahead Hızlı Silah / Kalkan Ekleme Çubuğu (D&D 3.5e RAW Ghost Core) -->
-                <div id="srd-spotlight-container" class="hidden bg-slate-950/95 border border-amber-500/60 rounded-2xl p-3 space-y-2.5 shadow-2xl backdrop-blur-md" style="position: fixed; top: 10vh; left: 50%; transform: translateX(-50%); width: min(92vw, 640px); max-height: 75vh; z-index: 10050; box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(245, 158, 11, 0.4);">
-                  <div class="flex items-center justify-between pb-1 border-b">
-                    <div class="flex items-center gap-1.5 text-xs font-black text-amber-400 uppercase tracking-wide">
-                      <span>🔍</span>
-                      <span>INVENTORY WEAPON &amp; SHIELD SPOTLIGHT</span>
-                    </div>
-                    <button type="button" aria-label="Close weapon and shield spotlight" data-action="combat:toggle-srd-spotlight" data-open="false" class="ui-btn-icon-sm w-6 h-6 text-slate-400 hover:text-white text-xs font-bold cursor-pointer transition">✕</button>
-                  </div>
-                  <div class="ui-spotlight-well ui-spotlight-amber rounded-xl p-1.5 flex items-center gap-2 border border-amber-400/75">
-                    <div class="w-8 h-8 rounded-lg bg-amber-500 text-slate-950 font-black flex items-center justify-center text-sm shrink-0 shadow">
-                      🔍
-                    </div>
-                    <div class="relative flex-1 min-w-0">
-                      <input type="text" id="srd-spotlight-input" data-input-action="combat:srd-spotlight-input" placeholder="Search weapons &amp; shields in your Inventory..." class="w-full h-8 bg-transparent pr-7 text-xs sm:text-sm font-semibold text-white placeholder-slate-200 focus:outline-none">
-                      <button type="button" aria-label="Clear spotlight search" data-action="combat:clear-srd-spotlight" id="btn-clear-srd-spotlight" class="absolute right-1.5 top-1.5 text-slate-400 hover:text-white text-xs font-bold p-1 cursor-pointer hidden">✕</button>
-                    </div>
-                    <button type="button" data-action="combat:srd-spotlight-search" class="h-8 px-3 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs flex items-center gap-1.5 shrink-0 shadow transition cursor-pointer">
-                      <span>🔍</span>
-                      <span>Search</span>
-                    </button>
-                  </div>
-                  <div id="srd-spotlight-results" class="overflow-y-auto divide-y divide-slate-800 bg-slate-900/95 border border-slate-800 rounded-lg p-1 space-y-1 custom-scroll">
-                    <!-- Populated dynamically via onSrdSpotlightInput -->
-                  </div>
-                </div>
-
                 <!-- 2 Big Touch Weapon Set Cards (Stacked Alt Alta) -->
                 <div class="flex flex-col gap-2" id="weapon-sets-cards-container">
                   <!-- Dynamically populated: Set 1 Card and Set 2 Card -->
-                </div>
-
-
-
-                <!-- Quick Edit Sets: floating popover anchored to the Edit Sets button (positioned by toggleWeaponSetsEditor) -->
-                <div id="weapon-sets-editor" role="dialog" aria-label="Customize weapon sets" class="hidden bg-slate-900 border border-amber-500/30 rounded-lg p-2.5 space-y-2.5" style="position: fixed; margin: 0; z-index: 10050; width: min(calc(100vw - 16px), 560px); overflow-y: auto; box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(245, 158, 11, 0.3);">
-                  <div class="text-[10px] font-bold text-amber-400 uppercase tracking-wide flex items-center justify-between border-b border-slate-800 pb-1">
-                    <span>⚙️ CUSTOMIZE WEAPON SETS</span>
-                    <button type="button" data-action="combat:toggle-weapon-sets-editor" data-open="false" class="ui-btn-xs h-6 px-2 text-[10px] text-slate-400 hover:text-white font-bold cursor-pointer">✕ Close</button>
-                  </div>
-
-                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-                    <!-- Set 1 Config -->
-                    <div class="bg-slate-950/80 border border-slate-800 rounded p-2 space-y-1.5">
-                      <div class="flex items-center justify-between">
-                        <span class="font-black text-amber-400 text-[10px]">MAIN HAND</span>
-                      </div>
-                      <div>
-                        <label class="text-[10px] uppercase font-bold text-slate-500 block">Main Hand Loadout (Weapon / Shield)</label>
-                        <select id="set1-main-select" data-change-action="combat:save-weapon-set" data-set-num="1" class="ui-input-sm h-7 w-full bg-slate-900 text-amber-200 font-bold text-[11px] rounded border border-slate-700 px-1.5 cursor-pointer">
-                          <!-- Populated dynamically -->
-                        </select>
-                      </div>
-                      <div>
-                        <label class="text-[10px] uppercase font-bold text-slate-500 block">Grip</label>
-                        <select id="set1-grip-select" data-change-action="combat:save-weapon-set" data-set-num="1" class="ui-input-sm h-7 w-full bg-slate-900 text-slate-200 font-bold text-[10px] rounded border border-slate-700 px-1.5 cursor-pointer">
-                          <option value="1-Hand">1-Hand</option>
-                          <option value="2-Hand">2-Hand</option>
-                        </select>
-                      </div>
-                    </div>
-
-                    <!-- Set 2 Config -->
-                    <div class="bg-slate-950/80 border border-slate-800 rounded p-2 space-y-1.5">
-                      <div class="flex items-center justify-between">
-                        <span class="font-black text-sky-400 text-[10px]">OFF-HAND</span>
-                      </div>
-                      <div>
-                        <label class="text-[10px] uppercase font-bold text-slate-500 block">Off-Hand Loadout (Weapon / Shield)</label>
-                        <select id="set2-main-select" data-change-action="combat:save-weapon-set" data-set-num="2" class="ui-input-sm h-7 w-full bg-slate-900 text-sky-200 font-bold text-[11px] rounded border border-slate-700 px-1.5 cursor-pointer">
-                          <!-- Populated dynamically -->
-                        </select>
-                      </div>
-                      <div id="set2-weapon-editor-hint" class="text-[10px] text-slate-400 italic pt-1">
-                        * Equipped in the off-hand for Two-Weapon Fighting (TWF) or shield defense.
-                      </div>
-                    </div>
-                  </div>
-
-                  <div class="text-right">
-                    <button type="button" data-action="combat:toggle-weapon-sets-editor" data-open="false" class="ui-btn-sm h-7 px-3 bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/50 text-amber-300 rounded-md text-xs font-bold transition cursor-pointer">
-                      ✓ Apply Changes & Close
-                    </button>
-                  </div>
                 </div>
 
                 <!-- Hidden inputs / selects to preserve 100% compatibility with existing combat engine -->
@@ -1241,6 +1163,85 @@
       <table class="hidden">
         <tbody id="active-modifiers-tbody"></tbody>
       </table>
+
+      <!-- Spotlight Typeahead Hızlı Silah / Kalkan Ekleme Çubuğu (D&D 3.5e RAW Ghost Core — direct child of #tab-combat for Calm & Classic parity) -->
+      <div id="srd-spotlight-container" class="hidden bg-slate-950/95 border border-amber-500/60 rounded-2xl p-3 space-y-2.5 shadow-2xl backdrop-blur-md" style="position: fixed; top: 10vh; left: 50%; transform: translateX(-50%); width: min(92vw, 640px); max-height: 75vh; z-index: 10050; box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(245, 158, 11, 0.4);">
+        <div class="flex items-center justify-between pb-1 border-b">
+          <div class="flex items-center gap-1.5 text-xs font-black text-amber-400 uppercase tracking-wide">
+            <span>🔍</span>
+            <span>INVENTORY WEAPON &amp; SHIELD SPOTLIGHT</span>
+          </div>
+          <button type="button" aria-label="Close weapon and shield spotlight" data-action="combat:toggle-srd-spotlight" data-open="false" class="ui-btn-icon-sm w-6 h-6 text-slate-400 hover:text-white text-xs font-bold cursor-pointer transition">✕</button>
+        </div>
+        <div class="ui-spotlight-well ui-spotlight-amber rounded-xl p-1.5 flex items-center gap-2 border border-amber-400/75">
+          <div class="w-8 h-8 rounded-lg bg-amber-500 text-slate-950 font-black flex items-center justify-center text-sm shrink-0 shadow">
+            🔍
+          </div>
+          <div class="relative flex-1 min-w-0">
+            <input type="text" id="srd-spotlight-input" data-input-action="combat:srd-spotlight-input" placeholder="Search weapons &amp; shields in your Inventory..." class="w-full h-8 bg-transparent pr-7 text-xs sm:text-sm font-semibold text-white placeholder-slate-200 focus:outline-none">
+            <button type="button" aria-label="Clear spotlight search" data-action="combat:clear-srd-spotlight" id="btn-clear-srd-spotlight" class="absolute right-1.5 top-1.5 text-slate-400 hover:text-white text-xs font-bold p-1 cursor-pointer hidden">✕</button>
+          </div>
+          <button type="button" data-action="combat:srd-spotlight-search" class="h-8 px-3 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs flex items-center gap-1.5 shrink-0 shadow transition cursor-pointer">
+            <span>🔍</span>
+            <span>Search</span>
+          </button>
+        </div>
+        <div id="srd-spotlight-results" class="overflow-y-auto divide-y divide-slate-800 bg-slate-900/95 border border-slate-800 rounded-lg p-1 space-y-1 custom-scroll">
+          <!-- Populated dynamically via onSrdSpotlightInput -->
+        </div>
+      </div>
+
+      <!-- Quick Edit Sets: floating popover anchored to the Edit Sets button (positioned by toggleWeaponSetsEditor) -->
+      <div id="weapon-sets-editor" role="dialog" aria-label="Customize weapon sets" class="hidden bg-slate-900 border border-amber-500/30 rounded-lg p-2.5 space-y-2.5" style="position: fixed; margin: 0; z-index: 10050; width: min(calc(100vw - 16px), 560px); overflow-y: auto; box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(245, 158, 11, 0.3);">
+        <div class="text-[10px] font-bold text-amber-400 uppercase tracking-wide flex items-center justify-between border-b border-slate-800 pb-1">
+          <span>⚙️ CUSTOMIZE WEAPON SETS</span>
+          <button type="button" data-action="combat:toggle-weapon-sets-editor" data-open="false" class="ui-btn-xs h-6 px-2 text-[10px] text-slate-400 hover:text-white font-bold cursor-pointer">✕ Close</button>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+          <!-- Set 1 Config -->
+          <div class="bg-slate-950/80 border border-slate-800 rounded p-2 space-y-1.5">
+            <div class="flex items-center justify-between">
+              <span class="font-black text-amber-400 text-[10px]">MAIN HAND</span>
+            </div>
+            <div>
+              <label class="text-[10px] uppercase font-bold text-slate-500 block">Main Hand Loadout (Weapon / Shield)</label>
+              <select id="set1-main-select" data-change-action="combat:save-weapon-set" data-set-num="1" class="ui-input-sm h-7 w-full bg-slate-900 text-amber-200 font-bold text-[11px] rounded border border-slate-700 px-1.5 cursor-pointer">
+                <!-- Populated dynamically -->
+              </select>
+            </div>
+            <div>
+              <label class="text-[10px] uppercase font-bold text-slate-500 block">Grip</label>
+              <select id="set1-grip-select" data-change-action="combat:save-weapon-set" data-set-num="1" class="ui-input-sm h-7 w-full bg-slate-900 text-slate-200 font-bold text-[10px] rounded border border-slate-700 px-1.5 cursor-pointer">
+                <option value="1-Hand">1-Hand</option>
+                <option value="2-Hand">2-Hand</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Set 2 Config -->
+          <div class="bg-slate-950/80 border border-slate-800 rounded p-2 space-y-1.5">
+            <div class="flex items-center justify-between">
+              <span class="font-black text-sky-400 text-[10px]">OFF-HAND</span>
+            </div>
+            <div>
+              <label class="text-[10px] uppercase font-bold text-slate-500 block">Off-Hand Loadout (Weapon / Shield)</label>
+              <select id="set2-main-select" data-change-action="combat:save-weapon-set" data-set-num="2" class="ui-input-sm h-7 w-full bg-slate-900 text-sky-200 font-bold text-[11px] rounded border border-slate-700 px-1.5 cursor-pointer">
+                <!-- Populated dynamically -->
+              </select>
+            </div>
+            <div id="set2-weapon-editor-hint" class="text-[10px] text-slate-400 italic pt-1">
+              * Equipped in the off-hand for Two-Weapon Fighting (TWF) or shield defense.
+            </div>
+          </div>
+        </div>
+
+        <div class="text-right">
+          <button type="button" data-action="combat:toggle-weapon-sets-editor" data-open="false" class="ui-btn-sm h-7 px-3 bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/50 text-amber-300 rounded-md text-xs font-bold transition cursor-pointer">
+            ✓ Apply Changes & Close
+          </button>
+        </div>
+      </div>
 
       <!-- LIVE ATTACK RESULTS CARD -->
       <div id="attack-results-card" class="hidden bg-dndCard border border-indigo-500/50 rounded-xl p-4 shadow-2xl space-y-3">
@@ -3521,10 +3522,11 @@
   <!-- data-srd-autoinit: srd_compendium.js starts SrdCompendium.init() as soon as it runs. -->
   <script defer src="srd_compendium.js?v=c0ec0e59da" data-srd-autoinit></script>
   <script defer src="rulesets/dnd35.js?v=19e17101e6"></script>
-  <script defer src="rule_engine.js?v=394627279e"></script>
-  <script defer src="char_store.js?v=fb612289ea"></script>
+  <script defer src="rule_engine.js?v=47d2d0b298"></script>
+  <script defer src="char_store.js?v=7237d52ed1"></script>
   <script defer src="sheet_shell.js?v=7e7f982c83"></script>
   <script defer src="sheet_spine.js?v=4062630071"></script>
+  <script defer src="sheet_play.js?v=8d9b5302f9"></script>
   <script defer src="dev_review_notes.js?v=12d3c0e877"></script>
   <!-- ui_components.js stays blocking on purpose: it has no dependencies, and while the document is
        still loading it binds the data-action router on DOMContentLoaded, after the outside-click
@@ -3538,8 +3540,8 @@
   <script defer src="ai_assistant.js?v=329ca349aa"></script>
   <script defer src="dice3d.js?v=a3d72c572d"></script>
 
-  <script defer src="char_hud.js?v=2cff2823be"></script>
-  <script defer src="char_combat.js?v=1fd858a6a0"></script>
+  <script defer src="char_hud.js?v=7e91c20ee2"></script>
+  <script defer src="char_combat.js?v=849f922f78"></script>
   <script defer src="char_spells.js?v=1b7b499d8f"></script>
   <script defer src="char_progression.js?v=bd37059fcf"></script>
   <script defer src="char_inventory.js?v=d4cfd15ae2"></script>

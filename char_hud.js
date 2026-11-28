@@ -10622,12 +10622,10 @@ function renderManualStatsPanel() {
 
         if (profileBtn) profileBtn.classList.remove('hidden');
         ensureWeaponSetsData();
-        applyWeaponSetsConfiguration();
-        if (typeof populateWeaponSetsEditorDropdowns === 'function') populateWeaponSetsEditorDropdowns();
+        applyWeaponSetsConfiguration({ skipEnsure: true, patchOptions: { defense: false, offense: false, ranged: true } });
         if (typeof populateRangedWeaponAndAmmoUI === 'function') populateRangedWeaponAndAmmoUI();
-        if (typeof renderRangedModifiersGrid === 'function') renderRangedModifiersGrid();
         if (typeof renderCombatPins === 'function') renderCombatPins('offense_ranged');
-        if (typeof renderSavedProfiles === 'function') renderSavedProfiles();
+        if (typeof recalculateOffense === 'function') recalculateOffense();
       } else {
         // default: melee (Yakın)
         if (meleePanel) meleePanel.classList.remove('hidden');
@@ -10663,9 +10661,9 @@ function renderManualStatsPanel() {
 
         if (profileBtn) profileBtn.classList.remove('hidden');
         ensureWeaponSetsData();
-        applyWeaponSetsConfiguration();
-        if (typeof populateWeaponSetsEditorDropdowns === 'function') populateWeaponSetsEditorDropdowns();
+        applyWeaponSetsConfiguration({ skipEnsure: true, patchOptions: { defense: false, offense: true, ranged: false } });
       }
+      if (window.Sheet && window.Sheet.bus) window.Sheet.bus.emit(['combat']);
     }
 
     // ====================================================

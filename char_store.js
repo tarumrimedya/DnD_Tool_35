@@ -2203,6 +2203,14 @@
       doc.tactical.shieldBashed = false;
       notes.push('Shield AC restored after Shield Bash');
     }
+    if (doc.tactical.fightingDefensively) {
+      doc.tactical.fightingDefensively = false;
+      notes.push('Fighting Defensively reset');
+    }
+    if (doc.tactical.totalDefense) {
+      doc.tactical.totalDefense = false;
+      notes.push('Total Defense reset');
+    }
 
     const engine = resolveRuleEngine();
     if (engine && typeof engine.tickRoundResources === 'function') {
@@ -2295,6 +2303,49 @@
     };
     syncActionEconomyFromSpent(doc);
     setStoreOutcome(stateObj, { status: 'actions_reset', actionEconomy: Object.assign({}, doc.actionEconomy) });
+    return doc;
+  });
+
+  // 3b. 'combat/endEncounter' — Reset round, actions, 1-round tactical flags, encounter cooldowns, and ToB readied maneuvers
+  CharStore.registerReducer('combat/endEncounter', (doc, _action, stateObj) => {
+    ensureCombatActionStructures(doc);
+    doc.tactical.round = 1;
+    doc.encounterRound = 1;
+    doc.tactical.spentActions = {
+      standard: false,
+      move: false,
+      swift: false,
+      immediate: false,
+      swiftLockedNextTurn: false
+    };
+    syncActionEconomyFromSpent(doc);
+
+    doc.tactical.charge = false;
+    doc.tactical.shieldBlockActive = false;
+    doc.tactical.shieldBashed = false;
+    doc.tactical.fightingDefensively = false;
+    doc.tactical.totalDefense = false;
+    doc.tactical.abilityCooldowns = {};
+    doc.specialAttackCooldowns = {};
+    resetPowerUsesOnDoc(doc, ['perEncounter']);
+
+    let recoveredManeuvers = 0;
+    if (doc.tomeOfBattle && Array.isArray(doc.tomeOfBattle.readiedManeuvers)) {
+      doc.tomeOfBattle.readiedManeuvers.forEach((m) => {
+        if (m && m.expended) {
+          m.expended = false;
+          recoveredManeuvers++;
+        }
+      });
+    }
+
+    doc.lastModified = new Date().toISOString();
+    setStoreOutcome(stateObj, {
+      status: 'encounter_ended',
+      round: 1,
+      recoveredManeuvers,
+      actionEconomy: Object.assign({}, doc.actionEconomy)
+    });
     return doc;
   });
 
