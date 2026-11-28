@@ -158,11 +158,6 @@
     color: #ffffff;
     border-color: transparent;
   }
-  .calm-tb-nudge {
-    color: var(--calm-text);
-    background: var(--calm-accent-soft);
-    border-color: var(--calm-border-strong);
-  }
   .calm-portrait-btn {
     width: 34px;
     height: 34px;

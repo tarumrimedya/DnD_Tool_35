@@ -125,16 +125,12 @@
   }
 
   // ---------------------------------------------------------------------------
-  // 1. Topbar (Portrait, Identity, 4 Equal Lenses, Notes / Theme / Settings)
+  // 1. Topbar (Hub, 4 Equal Lenses, Notes / Theme / Settings)
   // ---------------------------------------------------------------------------
   function renderTopbar() {
     const bar = typeof document !== 'undefined' ? document.getElementById('calm-topbar') : null;
     if (!bar) return;
 
-    const doc = _getDoc();
-    const derived = _getDerived();
-    const raceStr = (doc && doc.race) ? String(doc.race).trim() : '';
-    const missingIdentity = !raceStr || !(doc && doc.deity) || !(doc && doc.alignment);
     const curTheme = root.Sheet && root.Sheet.theme ? root.Sheet.theme.get() : 'slate';
     const themeLabel = curTheme === 'obsidian' ? 'Obsidian' : (curTheme === 'midnight' ? 'Midnight' : 'Slate');
 
@@ -148,7 +144,6 @@
     bar.innerHTML = `
       <div class="calm-tb-left">
         <a href="/hub" class="calm-tb-btn" title="Return to Campaign Hub">≡ Hub</a>
-        <button type="button" class="calm-tb-btn ${missingIdentity ? 'calm-tb-nudge' : ''}" data-action="hud:open-profile-edit" data-profile-tab="identity" title="Edit Portrait, Race, Alignment &amp; Deity">${missingIdentity ? '✎ Complete Identity' : '✎ Identity'}</button>
       </div>
       <nav class="calm-lens-nav" role="tablist" aria-label="Sheet lenses">
         ${lenses.map(l => `
