@@ -27,6 +27,8 @@
   let _hpMode = 'damage';
   let _hpPopoverOpen = false;
   let _rightPinned = false;
+  let _rightTab = 'live';
+  let _openedViaDice = false;
   let _diceOpen = false;
   let _activeLens = 'play';
   let _booted = false;
@@ -148,9 +150,18 @@
     if (typeof document === 'undefined' || !document.documentElement) return;
     document.documentElement.dataset.calmLens = _activeLens;
     document.documentElement.dataset.calmRightPinned = _rightPinned ? '1' : '0';
+    document.documentElement.dataset.calmRightTab = _rightTab;
     document.documentElement.dataset.calmDiceOpen = _diceOpen ? '1' : '0';
+    if (!document.documentElement.style.getPropertyValue('--calm-dice-color')) {
+      try {
+        const dc = typeof localStorage !== 'undefined' ? (localStorage.getItem('dnd_dice_color') || '#851316') : '#851316';
+        document.documentElement.style.setProperty('--calm-dice-color', dc);
+      } catch (e) {}
+    }
     const diceFab = document.getElementById('calm-dice-fab');
     if (diceFab) diceFab.setAttribute('aria-expanded', _diceOpen ? 'true' : 'false');
+    const liveFab = document.getElementById('calm-live-fab');
+    if (liveFab) liveFab.setAttribute('aria-expanded', (_rightPinned && _rightTab === 'live') ? 'true' : 'false');
   }
 
   function _syncOwnership() {
@@ -183,7 +194,11 @@
       { id: 'build', icon: '🛠️', label: 'Build' }
     ];
 
-    const topbarHtml = `
+      const hasLiveResult = Boolean(root.Sheet && root.Sheet.results && typeof root.Sheet.results.getLast === 'function' && root.Sheet.results.getLast());
+      const isLiveActive = Boolean(_rightPinned && _rightTab === 'live');
+      const d20BtnSvg = '<svg class="calm-tb-dice-ico" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><polygon points="50,4 90,27 90,73 50,96 10,73 10,27" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="6" stroke-linejoin="round"/><polygon points="28,33 72,33 50,73" fill="currentColor" fill-opacity="0.32" stroke="currentColor" stroke-width="5" stroke-linejoin="round"/><line x1="28" y1="33" x2="50" y2="4" stroke="currentColor" stroke-width="4.5"/><line x1="72" y1="33" x2="50" y2="4" stroke="currentColor" stroke-width="4.5"/><text x="50" y="58" text-anchor="middle" fill="currentColor" font-size="22" font-weight="900" font-family="system-ui, sans-serif">20</text></svg>';
+
+      const topbarHtml = `
       <div class="calm-tb-left">
         <a href="/hub" class="calm-tb-btn" title="Return to Campaign Hub">≡ Hub</a>
       </div>
@@ -198,8 +213,11 @@
         `).join('')}
       </nav>
       <div class="calm-tb-right">
-        <button type="button" id="calm-dice-fab" class="calm-tb-btn calm-tb-dice${_diceOpen ? ' active' : ''}" data-action="calm:dice-toggle" aria-expanded="${_diceOpen ? 'true' : 'false'}" title="Open 3D Dice Tray &amp; Roll History"><svg class="calm-tb-dice-ico" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><polygon points="50,4 90,27 90,73 50,96 10,73 10,27" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="6" stroke-linejoin="round"/><polygon points="28,33 72,33 50,73" fill="currentColor" fill-opacity="0.32" stroke="currentColor" stroke-width="5" stroke-linejoin="round"/><line x1="28" y1="33" x2="50" y2="4" stroke="currentColor" stroke-width="4.5"/><line x1="72" y1="33" x2="50" y2="4" stroke="currentColor" stroke-width="4.5"/><text x="50" y="58" text-anchor="middle" fill="currentColor" font-size="22" font-weight="900" font-family="system-ui, sans-serif">20</text></svg><span>Dice</span></button>
+        <button type="button" id="calm-live-fab" class="calm-tb-btn calm-tb-live${isLiveActive ? ' active' : ''}" data-action="calm:live-toggle" aria-expanded="${isLiveActive ? 'true' : 'false'}" title="Toggle Live Results &amp; Active Buffs Dock">
+          <span>📊</span><span>Live</span>${hasLiveResult && !isLiveActive ? '<span class="calm-live-dot" aria-hidden="true"></span>' : ''}
+        </button>
         <button type="button" class="calm-tb-btn" data-action="hud:open-quest-notebook" title="Open Quest Logs &amp; Mindmap">📝 Notes</button>
+        <button type="button" id="calm-dice-fab" class="calm-tb-btn calm-tb-dice${_diceOpen ? ' active' : ''}" data-action="calm:dice-toggle" aria-expanded="${_diceOpen ? 'true' : 'false'}" title="Open 3D Dice Tray &amp; Roll History">${d20BtnSvg}<span>Dice</span></button>
         <button type="button" class="calm-tb-btn" data-action="calm:theme-menu" title="Switch Sheet Theme (${_escAttr(themeLabel)})">🎨 ${_escHtml(themeLabel)}</button>
         <button type="button" class="calm-tb-btn" data-action="hud:open-settings-modal" title="Settings &amp; Master DB">⚙️</button>
       </div>
@@ -516,6 +534,67 @@
     renderRightRail();
   }
 
+  function _renderResultCardHtml() {
+    const resApi = root.Sheet && root.Sheet.results ? root.Sheet.results : null;
+    const last = resApi && typeof resApi.getLast === 'function' ? resApi.getLast() : null;
+    const hist = resApi && typeof resApi.getHistory === 'function' ? resApi.getHistory().slice(1, 4) : [];
+    const kindIcons = { attack: '⚔️', aoo: '⚡', spell: '🔮', special: '🔥', sr: '✨', skill: '🎯', heal: '💚', buff: '✨', item: '🧪' };
+    if (!last) {
+      return `
+        <div class="calm-right-card calm-result-card">
+          <div class="calm-right-head">
+            <span class="calm-sec-label">Latest Resolution</span>
+          </div>
+          <div class="calm-buff-meta">Roll an attack, spell, save, or check to see live resolution here.</div>
+        </div>
+      `;
+    }
+    const icon = kindIcons[last.kind] || '⚔️';
+    const strikesHtml = Array.isArray(last.strikes) && last.strikes.length > 0
+      ? `<div class="calm-result-strikes">${last.strikes.map(s => `
+          <div class="calm-result-strike-row${s.isCrit ? ' crit' : ''}">
+            <div class="calm-result-strike-top">
+              <span class="calm-result-strike-lbl">${_escHtml(s.label)}</span>
+              <span class="calm-num calm-result-strike-nums">Atk ${_escHtml(_fmtSigned(s.totalAtk))} <span class="calm-sec-label">(d20:${_escHtml(s.d20)})</span> · <strong>${_escHtml(s.damage)}</strong></span>
+            </div>
+            ${Array.isArray(s.extraDetails) && s.extraDetails.length > 0 ? `<div class="calm-result-strike-extra">${_escHtml(s.extraDetails.join(', '))}</div>` : ''}
+          </div>
+        `).join('')}</div>`
+      : '';
+    const metaRowsHtml = Array.isArray(last.metaRows) && last.metaRows.length > 0
+      ? `<div class="calm-result-meta-grid">${last.metaRows.map(r => `
+          <span class="calm-result-meta-lbl">${_escHtml(r.label)}</span>
+          <span class="calm-result-meta-val calm-num">${_escHtml(r.value)}</span>
+        `).join('')}</div>`
+      : '';
+    const recentHtml = hist.length > 0
+      ? `<div class="calm-result-recent">
+          <div class="calm-sec-label">Recent</div>
+          ${hist.map(h => `<div class="calm-result-recent-row"><span>${_escHtml(kindIcons[h.kind] || '•')} ${_escHtml(h.title)}</span><strong class="calm-num">${_escHtml(h.total || h.summary)}</strong></div>`).join('')}
+        </div>`
+      : '';
+
+    return `
+      <div class="calm-right-card calm-result-card${last.isCrit ? ' is-crit' : ''}">
+        <div class="calm-right-head">
+          <span class="calm-sec-label">${icon} ${_escHtml(String(last.kind || 'roll').toUpperCase())}</span>
+          <div style="display:flex;align-items:center;gap:4px;">
+            ${last.isCrit ? '<span class="calm-crit-pill">CRIT</span>' : ''}
+            <button type="button" class="calm-btn-s" style="height:22px;padding:0 7px;" data-action="calm:clear-result" title="Dismiss result">Clear</button>
+          </div>
+        </div>
+        <div class="calm-result-title-row">
+          <span class="calm-result-title">${_escHtml(last.title)}</span>
+          ${last.total ? `<span class="calm-result-total calm-num">${_escHtml(last.total)}</span>` : ''}
+        </div>
+        ${metaRowsHtml}
+        ${strikesHtml}
+        ${!metaRowsHtml && !strikesHtml && last.breakdown ? `<div class="calm-result-breakdown">${_escHtml(last.breakdown)}</div>` : ''}
+        ${recentHtml}
+      </div>
+    `;
+  }
+
   function renderRightRail() {
     const rail = typeof document !== 'undefined' ? document.getElementById('calm-right-rail') : null;
     if (!rail) return;
@@ -526,6 +605,28 @@
       }
       return;
     }
+    const d20TabSvg = '<svg class="calm-tb-dice-ico" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><polygon points="50,4 90,27 90,73 50,96 10,73 10,27" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="6" stroke-linejoin="round"/><text x="50" y="58" text-anchor="middle" fill="currentColor" font-size="24" font-weight="900" font-family="system-ui, sans-serif">20</text></svg>';
+    const dockHeadHtml = `
+      <div class="calm-dock-head">
+        <div class="calm-dock-tabs" role="tablist" aria-label="Right Dock Mode">
+          <button type="button" role="tab" aria-selected="${_rightTab === 'live' ? 'true' : 'false'}" class="calm-dock-tab${_rightTab === 'live' ? ' active' : ''}" data-action="calm:right-tab" data-tab="live">📊 Live</button>
+          <button type="button" role="tab" aria-selected="${_rightTab === 'dice' ? 'true' : 'false'}" class="calm-dock-tab${_rightTab === 'dice' ? ' active' : ''}" data-action="calm:right-tab" data-tab="dice">${d20TabSvg} Dice</button>
+        </div>
+        <button type="button" class="calm-btn-s" style="height:24px; padding:0 8px;" data-action="calm:unpin-right" title="Close Right Dock">✕</button>
+      </div>
+    `;
+
+    if (_rightTab === 'dice') {
+      const railHtml = `
+        <div class="calm-right-card calm-dock-shell-card">
+          ${dockHeadHtml}
+          <div class="calm-buff-meta calm-dice-dock-hint">3D Dice &amp; Roll History active below.</div>
+        </div>
+      `;
+      _patchCachedEl(rail, 'rightRail', railHtml);
+      return;
+    }
+
     const { buffs, conditions } = _getActiveEffectsData();
     const condHtml = conditions.length > 0
       ? `<div class="calm-cond-list">${conditions.map(c => `<span class="calm-cond-chip">⚠ ${_escHtml(c)}</span>`).join('')}</div>`
@@ -548,13 +649,14 @@
       : '<div class="calm-buff-meta">No active buffs.</div>';
 
     const railHtml = `
+      <div class="calm-right-card calm-dock-shell-card">
+        ${dockHeadHtml}
+      </div>
+      ${_renderResultCardHtml()}
       <div class="calm-right-card">
         <div class="calm-right-head">
           <span class="calm-sec-label">Active Buffs &amp; Conditions</span>
-          <div style="display:flex; gap:4px;">
-            <button type="button" class="calm-btn-s" style="height:24px; padding:0 8px;" data-action="combat:open-add-buff">+ Buff</button>
-            <button type="button" class="calm-btn-s" style="height:24px; padding:0 8px;" data-action="calm:unpin-right" title="Close &amp; return to 2-Col">✕</button>
-          </div>
+          <button type="button" class="calm-btn-s" style="height:24px; padding:0 8px;" data-action="combat:open-add-buff">+ Buff</button>
         </div>
         ${condHtml}
         ${buffsHtml}
@@ -885,18 +987,63 @@
 
     root.Actions.register('calm:pin-right', () => {
       _rightPinned = true;
+      _rightTab = 'live';
+      _openedViaDice = false;
+      _diceOpen = false;
       _writePinPref(true);
       _syncDatasetFlags();
       _closePopover();
+      renderTopbar();
       renderSpine();
     });
 
     root.Actions.register('calm:unpin-right', () => {
       _rightPinned = false;
+      _diceOpen = false;
+      _openedViaDice = false;
       _writePinPref(false);
       _syncDatasetFlags();
       _closePopover();
+      renderTopbar();
       renderSpine();
+    });
+
+    root.Actions.register('calm:live-toggle', () => {
+      if (_rightPinned && _rightTab === 'live') {
+        _rightPinned = false;
+        _diceOpen = false;
+        _openedViaDice = false;
+        _writePinPref(false);
+      } else {
+        _rightPinned = true;
+        _rightTab = 'live';
+        _diceOpen = false;
+        _openedViaDice = false;
+        _writePinPref(true);
+      }
+      _syncDatasetFlags();
+      _closePopover();
+      renderTopbar();
+      renderRightRail();
+    });
+
+    root.Actions.register('calm:right-tab', (_el, data) => {
+      const nextTab = (data && data.tab === 'dice') ? 'dice' : 'live';
+      _rightPinned = true;
+      _rightTab = nextTab;
+      _diceOpen = nextTab === 'dice';
+      _openedViaDice = false;
+      _writePinPref(true);
+      _syncDatasetFlags();
+      renderTopbar();
+      renderRightRail();
+      if (_diceOpen) _syncDiceDrawerUI();
+    });
+
+    root.Actions.register('calm:clear-result', () => {
+      if (root.Sheet && root.Sheet.results && typeof root.Sheet.results.clear === 'function') {
+        root.Sheet.results.clear();
+      }
     });
 
     function _syncDiceDrawerUI() {
@@ -906,9 +1053,25 @@
     }
 
     root.Actions.register('calm:dice-toggle', () => {
-      _diceOpen = !_diceOpen;
+      if (_diceOpen) {
+        _diceOpen = false;
+        if (_openedViaDice) {
+          _rightPinned = false;
+          _openedViaDice = false;
+          _writePinPref(false);
+        } else {
+          _rightTab = 'live';
+        }
+      } else {
+        _openedViaDice = !_rightPinned;
+        _rightPinned = true;
+        _rightTab = 'dice';
+        _diceOpen = true;
+        _writePinPref(true);
+      }
       _syncDatasetFlags();
       renderTopbar();
+      renderRightRail();
       if (_diceOpen) _syncDiceDrawerUI();
     });
   }
@@ -959,6 +1122,24 @@
         }
       });
     }
+
+    if (root.Sheet && root.Sheet.bus && typeof root.Sheet.bus.on === 'function') {
+      root.Sheet.bus.on('result', () => {
+        if (!_isCalmDesktop()) return;
+        renderTopbar();
+        renderRightRail();
+      });
+    }
+
+    document.addEventListener('wheel', (ev) => {
+      const target = ev.target;
+      if (!target || target.id !== 'calm-hp-input') return;
+      ev.preventDefault();
+      const step = ev.deltaY < 0 ? 1 : -1;
+      const cur = parseInt(target.value, 10);
+      const next = Math.max(1, (Number.isFinite(cur) ? cur : 0) + step);
+      target.value = String(next);
+    }, { passive: false });
 
     document.addEventListener('click', (ev) => {
       const pop = document.getElementById('calm-popover');

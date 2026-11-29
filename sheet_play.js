@@ -454,6 +454,7 @@
           <button type="button" class="calm-next-round-btn" data-action="play:next-round" title="Advance to Next Round (resets actions &amp; 1-round modifiers)">
             <span>Next Round →</span>
           </button>
+          <button type="button" class="calm-utility-btn calm-layout-trigger" data-action="play:layout-menu" title="Customize Play card order &amp; widths">⚙️ Layout</button>
         </div>
         ${badges.length > 0 ? `
           <div class="calm-passive-pills">
@@ -562,26 +563,25 @@
         ? activeWepObj.modes
         : (Array.isArray(dbWep?.modes) ? dbWep.modes : []);
       const modesList = isLightWep ? rawModesList.filter(m => !isTwoHandMode(m)) : rawModesList;
-      if (modesList.length > 0) {
-        const curModeId = activeWepObj?.activeModeId || modesList[0]?.id;
-        activeWeaponModesHtml = `
-          <div class="calm-wep-modes">
-            ${modesList.map(m => {
-              const is2HDisabled = isTwoHandMode(m) && offHandOccupied;
-              const isModeActive = !is2HDisabled && m.id === curModeId;
-              return `
-                <button type="button"
-                  data-action="play:weapon-mode"
-                  data-mode-id="${_escAttr(m.id || '')}"
-                  ${is2HDisabled ? 'disabled title="Requires free off-hand (Shield or Off-Hand weapon active)"' : ''}
-                  class="calm-wep-mode-pill${isModeActive ? ' active' : ''}${is2HDisabled ? ' disabled' : ''}">
-                  ${_escHtml(m.name || m.label || m.id || 'Mode')}
-                </button>
-              `;
-            }).join('')}
-          </div>
-        `;
-      }
+      const curModeId = activeWepObj?.activeModeId || modesList[0]?.id;
+      activeWeaponModesHtml = `
+        <div class="calm-wep-modes">
+          ${modesList.map(m => {
+            const is2HDisabled = isTwoHandMode(m) && offHandOccupied;
+            const isModeActive = !is2HDisabled && m.id === curModeId;
+            return `
+              <button type="button"
+                data-action="play:weapon-mode"
+                data-mode-id="${_escAttr(m.id || '')}"
+                ${is2HDisabled ? 'disabled title="Requires free off-hand (Shield or Off-Hand weapon active)"' : ''}
+                class="calm-wep-mode-pill${isModeActive ? ' active' : ''}${is2HDisabled ? ' disabled' : ''}">
+                ${_escHtml(m.name || m.label || m.id || 'Mode')}
+              </button>
+            `;
+          }).join('')}
+          <button type="button" id="calm-btn-edit-sets" class="calm-tool-btn calm-wep-sets-btn" data-action="combat:toggle-weapon-sets-editor" title="Edit Main/Off-Hand weapon sets">⚙️ Sets</button>
+        </div>
+      `;
 
       const hand1Status = is1 ? 'Active' : 'Equip';
       const hand2Status = isTwoHandLocked ? '2H Locked' : (is2 ? (isCard2Shield ? 'Equipped' : (isTwfActive ? 'TWF Active' : 'Active')) : 'Equip');
@@ -711,6 +711,10 @@
       }).join('');
 
       const ceVal = Number(doc?.tactical?.combatExpertise) || 0;
+      const ceLimits = (root.DnD35Ruleset && typeof root.DnD35Ruleset.getTacticalLimits === 'function')
+        ? root.DnD35Ruleset.getTacticalLimits(doc)
+        : null;
+      const ceMax = Number(ceLimits?.combatExpertiseMax ?? (derived?.combat?.bab ?? doc?.effectiveBab ?? doc?.bab ?? 5)) || 5;
       const fdActive = Boolean(doc?.tactical?.fightingDefensively);
       const tdActive = Boolean(doc?.tactical?.totalDefense);
       const sbActive = Boolean(doc?.tactical?.shieldBlockActive);
@@ -725,7 +729,7 @@
           <div class="calm-pa-stepper${ceVal > 0 ? ' active' : ''}" title="Combat Expertise (-X Atk / +X Dodge AC)">
             <span class="calm-pa-lbl">Expertise</span>
             <button type="button" class="calm-step-btn" data-action="combat:combat-expertise" data-delta="-1" ${ceVal <= 0 ? 'disabled' : ''}>−</button>
-            <span class="calm-step-val calm-num">${_escHtml(ceVal)}</span>
+            <input type="number" class="calm-step-val calm-step-input calm-num" min="0" max="${_escAttr(ceMax)}" value="${_escAttr(ceVal)}" data-step-kind="combatExpertise" aria-label="Combat Expertise penalty" />
             <button type="button" class="calm-step-btn" data-action="combat:combat-expertise" data-delta="1">+</button>
           </div>
           <button type="button" class="calm-mod-chip${fdActive ? ' active' : ''}" data-action="combat:defense-mod-toggle" data-mod-id="fightingDefensively">
@@ -749,13 +753,14 @@
         <div class="calm-mods-section">
           <div class="calm-mods-head">
             <span class="calm-sec-label">Modifiers (Melee)</span>
+            <button type="button" class="calm-tool-btn calm-tool-btn-sm" data-action="combat:open-save-profile-modal" title="Save active modifiers as profile">💾 Save</button>
           </div>
           <div class="calm-mods-grid">
             ${paMax > 0 ? `
-              <div class="calm-pa-stepper${paVal > 0 ? ' active' : ''}" title="Power Attack (0–${_escAttr(paMax)})">
+              <div class="calm-pa-stepper${paVal > 0 ? ' active' : ''}" title="Power Attack (0–${_escAttr(paMax)}) · Click or scroll value">
                 <span class="calm-pa-lbl">Power Attack</span>
                 <button type="button" class="calm-step-btn" data-action="combat:power-attack" data-delta="-1" ${paVal <= 0 ? 'disabled' : ''}>−</button>
-                <span class="calm-step-val calm-num">${_escHtml(paVal)}</span>
+                <input type="number" class="calm-step-val calm-step-input calm-num" min="0" max="${_escAttr(paMax)}" value="${_escAttr(paVal)}" data-step-kind="powerAttack" aria-label="Power Attack penalty" />
                 <button type="button" class="calm-step-btn" data-action="combat:power-attack" data-delta="1" ${paVal >= paMax ? 'disabled' : ''}>+</button>
               </div>
             ` : ''}
@@ -776,6 +781,10 @@
         ...rangedMods.map(m => ({ id: m.id, name: m.name, meta: m.badge || m.bonusText || m.source || 'Active', active: Boolean(m.active) }))
       ];
       const ceValR = Number(doc?.tactical?.combatExpertise) || 0;
+      const tacLimitsR = (root.DnD35Ruleset && typeof root.DnD35Ruleset.getTacticalLimits === 'function')
+        ? root.DnD35Ruleset.getTacticalLimits(doc)
+        : null;
+      const ceMaxR = Number(tacLimitsR?.combatExpertiseMax ?? (derived?.combat?.bab ?? doc?.effectiveBab ?? doc?.bab ?? 5)) || 5;
       const fdActiveR = Boolean(doc?.tactical?.fightingDefensively);
       const tdActiveR = Boolean(doc?.tactical?.totalDefense);
       const sbActiveR = Boolean(doc?.tactical?.shieldBlockActive);
@@ -786,10 +795,18 @@
         ? (root.RuleEngine.getShieldBlockAllyBonus(doc)?.total || 0)
         : 0;
 
+      activeWeaponModesHtml = `
+        <div class="calm-wep-modes calm-wep-modes-ranged">
+          <span class="calm-sec-label">${_escHtml(doc?.activeWeapon || 'Ranged Weapon')}</span>
+          <button type="button" id="calm-btn-edit-sets" class="calm-tool-btn calm-wep-sets-btn" data-action="combat:toggle-weapon-sets-editor" title="Edit Ranged Weapon Sets">⚙️ Sets</button>
+        </div>
+      `;
+
       modsHtml = `
         <div class="calm-mods-section">
           <div class="calm-mods-head">
             <span class="calm-sec-label">Modifiers (Ranged)</span>
+            <button type="button" class="calm-tool-btn calm-tool-btn-sm" data-action="combat:open-save-profile-modal" title="Save active modifiers as profile">💾 Save</button>
           </div>
           <div class="calm-mods-grid">
             ${allRanged.map(rm => `
@@ -806,7 +823,7 @@
             <div class="calm-pa-stepper${ceValR > 0 ? ' active' : ''}" title="Combat Expertise (-X Atk / +X Dodge AC)">
               <span class="calm-pa-lbl">Expertise</span>
               <button type="button" class="calm-step-btn" data-action="combat:combat-expertise" data-delta="-1" ${ceValR <= 0 ? 'disabled' : ''}>−</button>
-              <span class="calm-step-val calm-num">${_escHtml(ceValR)}</span>
+              <input type="number" class="calm-step-val calm-step-input calm-num" min="0" max="${_escAttr(ceMaxR)}" value="${_escAttr(ceValR)}" data-step-kind="combatExpertise" aria-label="Combat Expertise penalty" />
               <button type="button" class="calm-step-btn" data-action="combat:combat-expertise" data-delta="1">+</button>
             </div>
             <button type="button" class="calm-mod-chip${fdActiveR ? ' active' : ''}" data-action="combat:defense-mod-toggle" data-mod-id="fightingDefensively">
@@ -912,6 +929,8 @@
 
     const isCollapsed = Boolean(_collapsed.offense);
     const collapsedSummary = `${isRanged ? 'Ranged' : 'Melee'} ${sequenceStr}${doc?.activeWeapon ? ' · ' + doc.activeWeapon : ''}`;
+    const isFirstCard = _getFirstVisibleCardId(doc) === 'offense';
+    const collapseBtnLabel = isFirstCard ? (isCollapsed ? 'Expand ▾' : 'Collapse ▴') : (isCollapsed ? '▾' : '▴');
 
     return `
       <section class="calm-play-card calm-section-offense">
@@ -927,23 +946,31 @@
             }
           </div>
           <div class="calm-card-tools">
-            ${!isCollapsed ? `
-              <button type="button" id="calm-btn-edit-sets" class="calm-tool-btn" data-action="combat:toggle-weapon-sets-editor" title="Edit Main/Off-Hand weapon sets">⚙️ Sets</button>
-              <button type="button" class="calm-tool-btn" data-action="combat:open-save-profile-modal" title="Save active modifiers as profile">💾</button>
+            ${isCollapsed ? `
+              <button type="button" class="calm-collapsed-cta calm-collapsed-cta-primary calm-rollable" data-action="combat:full-attack-roll" data-custom="false" ${isLocked ? 'disabled title="Blocked by Total Defense"' : 'title="Roll Full Attack"'}>⚔️ Full</button>
+              <button type="button" class="calm-collapsed-cta calm-rollable" data-action="combat:roll-aoo" ${isLocked ? 'disabled title="Blocked by Total Defense"' : 'title="Roll Attack of Opportunity"'}>AoO ${_escHtml(_fmtSigned(aooInfo.bonus))}</button>
             ` : ''}
-            <button type="button" class="calm-collapse-btn" data-action="play:toggle-section" data-section="offense" aria-expanded="${isCollapsed ? 'false' : 'true'}">${isCollapsed ? 'Expand ▾' : 'Collapse ▴'}</button>
+            <button type="button" class="calm-collapse-btn" data-action="play:toggle-section" data-section="offense" aria-expanded="${isCollapsed ? 'false' : 'true'}">${collapseBtnLabel}</button>
           </div>
         </div>
         ${isCollapsed ? '' : `
-        <!-- Attack Sequence & Crimson XL Full Attack CTA -->
+        <!-- Unified Attack Strip: Iterative Strikes + Equal Full Attack & AoO CTAs -->
         <div class="calm-atk-seq-box">
-          <div class="calm-atk-seq-readout">
-            <div class="calm-atk-seq-line">
-              <span class="calm-atk-seq-tag">${_escHtml(isRanged ? 'Ranged' : 'Melee')}</span>
-              <span class="calm-full-atk-seq calm-num">${_escHtml(isLocked ? 'Total Defense Active' : sequenceStr)}</span>
+          ${attackChain.length > 0 ? `
+            <div class="calm-play-iter-row">
+              ${attackChain.map((item, idx) => `
+                <button type="button"
+                  data-action="combat:attack-chain-roll"
+                  data-idx="${_escAttr(idx)}"
+                  class="calm-iter-btn calm-rollable${item.isOffHand ? ' offhand' : ''}"
+                  ${isLocked ? 'disabled' : ''}>
+                  <span class="calm-iter-lbl">${_escHtml(item.label)}</span>
+                  <span class="calm-iter-val calm-num">${_escHtml(_fmtSigned(item.bonus))}</span>
+                  <span class="calm-iter-hand">${_escHtml(item.handLabel || 'Std')}</span>
+                </button>
+              `).join('')}
             </div>
-            <div class="calm-full-atk-sub calm-num">${attackChain.length} ${attackChain.length === 1 ? 'Strike' : 'Strikes'}${doc?.activeWeapon ? ' · ' + _escHtml(doc.activeWeapon) : ''}</div>
-          </div>
+          ` : `<div class="calm-full-atk-sub calm-num">${_escHtml(isLocked ? 'Total Defense Active' : (doc?.activeWeapon || 'No Attacks'))}</div>`}
           <div class="calm-atk-cta-group">
             <button type="button"
               class="calm-play-full-atk calm-rollable${isLocked ? ' locked' : ''}"
@@ -958,25 +985,10 @@
               <span>AoO</span>
               <span class="calm-num">${_escHtml(_fmtSigned(aooInfo.bonus))}</span>
               ${aooSparkHtml}
+              <span class="calm-aoo-count calm-num" title="Attacks of Opportunity per round">×${_escHtml(aooInfo.maxAoO)}</span>
             </div>
           </div>
         </div>
-
-        ${attackChain.length > 0 ? `
-          <div class="calm-play-iter-row">
-            ${attackChain.map((item, idx) => `
-              <button type="button"
-                data-action="combat:attack-chain-roll"
-                data-idx="${_escAttr(idx)}"
-                class="calm-iter-btn calm-rollable${item.isOffHand ? ' offhand' : ''}"
-                ${isLocked ? 'disabled' : ''}>
-                <span class="calm-iter-lbl">${_escHtml(item.label)}</span>
-                <span class="calm-iter-val calm-num">${_escHtml(_fmtSigned(item.bonus))}</span>
-                <span class="calm-iter-hand">${_escHtml(item.handLabel || 'Std')}</span>
-              </button>
-            `).join('')}
-          </div>
-        ` : ''}
 
         ${activeWeaponModesHtml}
         ${wildShapeStripHtml}
@@ -1099,11 +1111,11 @@
     const dexMod = root.RuleEngine
       ? root.RuleEngine.getAbilityMod(derived?.abilities?.dex?.total ?? doc?.abilities?.dex ?? 10)
       : 0;
-    const maxAoO = Math.max(1, 1 + Math.max(0, dexMod));
+    const maxAoO = ruleFlags.allowFlatFootedAoO ? Math.max(1, 1 + Math.max(0, dexMod)) : 1;
     const sparkText = ruleFlags.allowFlatFootedAoO
       ? `Combat Reflexes: Can make Attacks of Opportunity while flat-footed (${maxAoO} AoO/round).`
       : '';
-    return { bonus, sparkText };
+    return { bonus, sparkText, maxAoO };
   }
 
   function _renderDrawersHtml(doc, derived) {
@@ -1163,15 +1175,16 @@
       `;
     }
 
+    if (!comp || !compHpMeta) {
+      return companionDrawerHtml ? `<div class="calm-drawers-stack">${companionDrawerHtml}</div>` : '';
+    }
+
     return `
-      <div class="calm-utility-bar" role="toolbar" aria-label="Play Quick Utilities">
-        ${comp && compHpMeta ? `
-          <button type="button" class="calm-utility-btn${_drawers.companion ? ' active' : ''}" data-action="play:toggle-drawer" data-drawer="companion" aria-expanded="${_drawers.companion ? 'true' : 'false'}">
-            <span>🐾 ${_escHtml(comp.name || 'Companion')}</span>
-            <span class="calm-utility-meta calm-num">${_escHtml(compHpMeta.curHp)}/${_escHtml(compHpMeta.maxHp)} ${_drawers.companion ? '▴' : '▾'}</span>
-          </button>
-        ` : ''}
-        <button type="button" class="calm-utility-btn calm-layout-trigger" data-action="play:layout-menu" title="Customize Play card order &amp; widths">⚙️ Layout</button>
+      <div class="calm-utility-bar" role="toolbar" aria-label="Companion Quick Bar">
+        <button type="button" class="calm-utility-btn${_drawers.companion ? ' active' : ''}" data-action="play:toggle-drawer" data-drawer="companion" aria-expanded="${_drawers.companion ? 'true' : 'false'}">
+          <span>🐾 ${_escHtml(comp.name || 'Companion')}</span>
+          <span class="calm-utility-meta calm-num">${_escHtml(compHpMeta.curHp)}/${_escHtml(compHpMeta.maxHp)} ${_drawers.companion ? '▴' : '▾'}</span>
+        </button>
       </div>
       ${companionDrawerHtml ? `<div class="calm-drawers-stack">${companionDrawerHtml}</div>` : ''}
     `;
@@ -1278,6 +1291,10 @@
 
         const srcShort = srcKey === 'prepared' ? 'Prep' : (srcKey === 'divine' ? (sp.isDomainSpell ? 'Dom' : 'Div') : '');
         const idxInAll = allSpells.indexOf(sp);
+        const spellRole = effCategoryFn ? effCategoryFn(sp) : 'spell_support';
+        const castRoleClass = spellRole === 'offense_spell'
+          ? ' calm-cast-offense'
+          : (spellRole === 'spell_control' ? ' calm-cast-control' : ' calm-cast-support');
 
         return `
           <div class="calm-play-row${isSelected ? ' selected' : ''}${isAlreadyCast ? ' spent' : ''}"
@@ -1295,7 +1312,7 @@
             </div>
             <span class="calm-row-tag">${_escHtml(_shortActionLabel(metaActionText))}</span>
             <button type="button"
-              class="calm-cast-btn calm-rollable"
+              class="calm-cast-btn${castRoleClass} calm-rollable"
               data-action="play:cast-spell"
               data-spell-name="${_escAttr(sp.name)}"
               data-source-key="${_escAttr(srcKey)}"
@@ -1369,8 +1386,8 @@
             <button type="button" class="calm-mini-toggle${isDefCast ? ' active' : ''}" data-action="combat:toggle-defensive-casting" title="Concentrate to avoid AoO (DC 15 + Spell Level)">
               🛡️ Def. Cast
             </button>
-            <button type="button" class="calm-mini-toggle calm-rollable" data-action="combat:roll-sr-check" title="Roll 1d20 + CL + Penetration vs Spell Resistance">
-              ⚡ SR <span class="calm-num">${_escHtml(_fmtSigned(srBonus))}</span>
+            <button type="button" class="calm-mini-toggle calm-rollable" data-action="combat:roll-sr-check" title="Roll 1d20 + CL + Spell Penetration to overcome target's Spell Resistance">
+              ⚡ vs SR <span class="calm-num">${_escHtml(_fmtSigned(srBonus))}</span>
             </button>
             <span class="calm-raw-meta-note">${_escHtml(rawMetaHint)}</span>
           </div>
@@ -1428,14 +1445,11 @@
                   class="calm-stance-pill${isCur ? ' active' : ''}"
                   data-action="play:select-stance"
                   data-stance-name="${_escAttr(isCur ? 'None' : st.name)}"
-                  title="${_escAttr(st.benefit || st.name)}">
+                  title="${_escAttr(isCur ? 'Active Stance — click to exit' : (st.benefit || st.name))}">
                   ${_escHtml(st.name)}
                 </button>
               `;
             }).join('')}
-            ${activeStanceName && activeStanceName !== 'None' ? `
-              <button type="button" class="calm-stance-pill" data-action="play:select-stance" data-stance-name="None" title="Exit active stance">Exit</button>
-            ` : ''}
           </div>
         ` : ''}
       </div>
@@ -1453,12 +1467,13 @@
           const blk = (m.effects || []).find(e => e && e.type === 'roll' && (!e.kind || e.kind === 'Damage'));
           const dice = blk?.dice || m.damageDice || '';
           const rawDesc = String(m.shortDescription || m.benefit || m.notes || '').trim();
-          const summary = [dice ? `+${dice}` : '', rawDesc ? (rawDesc.length > 52 ? rawDesc.slice(0, 49) + '…' : rawDesc) : '']
+          const hasLongDesc = rawDesc.length > 72;
+          const summary = [dice ? `+${dice}` : '', rawDesc ? (rawDesc.length > 160 ? rawDesc.slice(0, 157) + '…' : rawDesc) : '']
             .filter(Boolean).join(' · ') || disc;
 
           return `
-            <div class="calm-play-row calm-man-row${expended ? ' spent' : ''}">
-              <button type="button" class="calm-info-btn" data-action="play:maneuver-info" data-idx="${_escAttr(idx)}" title="Maneuver details">ⓘ</button>
+            <div class="calm-play-row calm-man-row${expended ? ' spent' : ''}${hasLongDesc ? '' : ' calm-man-no-info'}">
+              ${hasLongDesc ? `<button type="button" class="calm-info-btn" data-action="play:maneuver-info" data-idx="${_escAttr(idx)}" title="Maneuver details">ⓘ</button>` : '<span class="calm-info-spacer" aria-hidden="true"></span>'}
               <div class="calm-play-row-main">
                 <div class="calm-play-row-top">
                   <span class="calm-row-name">${_escHtml(m.name)}</span>
@@ -1471,8 +1486,9 @@
               <button type="button"
                 class="calm-cast-btn calm-rollable${expended ? ' recover' : ''}"
                 data-action="play:use-maneuver"
-                data-idx="${_escAttr(idx)}">
-                ${expended ? '↺ Recover' : 'Use'}
+                data-idx="${_escAttr(idx)}"
+                title="${expended ? 'Recover maneuver (class recovery action, Adaptive Style feat, or 5-min Short Rest)' : 'Execute maneuver'}">
+                ${expended ? '↺' : 'Use'}
               </button>
               <button type="button" class="calm-row-more" data-action="play:row-more" data-more-kind="maneuver" data-idx="${_escAttr(idx)}" title="Maneuver details">⋯</button>
             </div>
@@ -1487,7 +1503,10 @@
             <span class="calm-lvl-title">Readied Maneuvers</span>
             <span class="calm-lvl-dc calm-num">IL ${_escHtml(info.il || 1)} · ${_escHtml(readied.length)}/${_escHtml(info.maxReadied || 3)}</span>
           </div>
-          <button type="button" class="calm-tool-btn calm-tool-btn-sm" data-action="play:recover-maneuvers" title="Recover all expended maneuvers (Swift / Reset)">↺ Recover All</button>
+          <div class="calm-man-rec-tools">
+            <button type="button" class="calm-tool-btn calm-tool-btn-sm" data-action="play:maneuver-short-rest" title="Out of combat: 5-min Short Rest recovers all maneuvers">☕ Short Rest</button>
+            <button type="button" class="calm-tool-btn calm-tool-btn-sm" data-action="play:recover-maneuvers" title="In-combat manual recovery (Warblade / Swordsage / Adaptive Style feat)">↺</button>
+          </div>
         </div>
         <div class="calm-spell-rows">${readiedHtml}</div>
       </div>
@@ -1626,11 +1645,18 @@
     const manList = avail.readiedMans || [];
     const manReady = manList.filter(m => m && !m.expended).length;
     const isCol = Boolean(_collapsed.maneuvers);
+    const activeStance = String(doc?.activeStance || 'None').trim();
+    const hasStance = Boolean(activeStance && activeStance !== 'None');
+    const isFirst = _getFirstVisibleCardId(doc) === 'maneuvers';
+    const chev = isFirst ? (isCol ? 'Expand ▾' : 'Collapse ▴') : (isCol ? '▾' : '▴');
     return `
       <section class="calm-stacked-card calm-section-maneuvers" data-card-id="maneuvers">
         <button type="button" class="calm-section-head-btn" data-action="play:toggle-section" data-section="maneuvers" aria-expanded="${isCol ? 'false' : 'true'}">
           <span class="calm-card-title">🥋 Maneuvers</span>
-          <span class="calm-drawer-meta calm-num">${_escHtml(manReady)}/${_escHtml(manList.length)} · ${isCol ? '▾' : '▴'}</span>
+          <span class="calm-drawer-right-meta">
+            ${(isCol && hasStance) ? `<span class="calm-collapsed-stance-pill">🥋 ${_escHtml(activeStance)}</span>` : ''}
+            <span class="calm-drawer-meta calm-num">${_escHtml(manReady)}/${_escHtml(manList.length)} · ${chev}</span>
+          </span>
         </button>
         ${isCol ? '' : `<div class="calm-section-body">${_renderManeuversTabHtml(doc, avail)}</div>`}
       </section>
@@ -1651,11 +1677,13 @@
     });
     const spellCount = spellTotal > 0 ? `${spellRem}/${spellTotal}` : avail.allSpells.length;
     const isCol = Boolean(_collapsed.spells);
+    const isFirst = _getFirstVisibleCardId(doc) === 'spells';
+    const chev = isFirst ? (isCol ? 'Expand ▾' : 'Collapse ▴') : (isCol ? '▾' : '▴');
     return `
       <section class="calm-stacked-card calm-section-spells" data-card-id="spells">
         <button type="button" class="calm-section-head-btn" data-action="play:toggle-section" data-section="spells" aria-expanded="${isCol ? 'false' : 'true'}">
           <span class="calm-card-title">🔮 Spells</span>
-          <span class="calm-drawer-meta calm-num">${_escHtml(spellCount)} · ${isCol ? '▾' : '▴'}</span>
+          <span class="calm-drawer-meta calm-num">${_escHtml(spellCount)} · ${chev}</span>
         </button>
         ${isCol ? '' : `<div class="calm-section-body">${_renderSpellsTabHtml(doc, avail)}</div>`}
       </section>
@@ -1664,11 +1692,13 @@
 
   function _renderItemsCardHtml(doc) {
     const isCol = Boolean(_collapsed.items);
+    const isFirst = _getFirstVisibleCardId(doc) === 'items';
+    const chev = isFirst ? (isCol ? 'Expand ▾' : 'Collapse ▴') : (isCol ? '▾' : '▴');
     return `
       <section class="calm-stacked-card calm-section-items" data-card-id="items">
         <button type="button" class="calm-section-head-btn" data-action="play:toggle-section" data-section="items" aria-expanded="${isCol ? 'false' : 'true'}">
           <span class="calm-card-title">🧪 Items &amp; Resources</span>
-          <span class="calm-drawer-meta calm-num">${isCol ? '▾' : '▴'}</span>
+          <span class="calm-drawer-meta calm-num">${chev}</span>
         </button>
         ${isCol ? '' : `<div class="calm-section-body">${_renderItemsTabHtml(doc)}</div>`}
       </section>
@@ -1712,11 +1742,14 @@
       </div>
     `;
 
+    const isFirst = _getFirstVisibleCardId(doc) === 'skills';
+    const chev = isFirst ? (isCol ? 'Expand ▾' : 'Collapse ▴') : (isCol ? '▾' : '▴');
+
     return `
       <section class="calm-stacked-card calm-section-skills" data-card-id="skills">
         <button type="button" class="calm-section-head-btn" data-action="play:toggle-section" data-section="skills" aria-expanded="${isCol ? 'false' : 'true'}">
           <span class="calm-card-title">🎯 Pinned Skills</span>
-          <span class="calm-drawer-meta calm-num">${_escHtml(totalSkillCount)} Skills · ${isCol ? '▾' : '▴'}</span>
+          <span class="calm-drawer-meta calm-num">${_escHtml(totalSkillCount)} Skills · ${chev}</span>
         </button>
         ${isCol ? '' : `<div class="calm-section-body">${skillsBodyHtml}</div>`}
       </section>
@@ -1969,6 +2002,17 @@
       itemsSlot: document.getElementById('calm-play-items-slot'),
       skillsSlot: document.getElementById('calm-play-skills-slot')
     };
+  }
+
+  function _getVisibleCardIds(doc) {
+    const avail = _collectPowersAvailability(doc);
+    return ['offense', avail.hasManeuvers ? 'maneuvers' : null, avail.hasSpells ? 'spells' : null, 'items', 'skills'].filter(Boolean);
+  }
+
+  function _getFirstVisibleCardId(doc) {
+    const cfg = _getCardLayout(doc);
+    const vis = new Set(_getVisibleCardIds(doc));
+    return cfg.order.find(id => vis.has(id)) || 'offense';
   }
 
   function _applyCardLayout(doc, slots) {
@@ -2280,17 +2324,22 @@
       const rangeStr = _fn('formatSpellRangeExact') ? root.formatSpellRangeExact(spell.range || params.range || '', cl) : (spell.range || params.range || '');
       const desc = String(spell.description || spell.shortDescription || spell.benefit || spell.summary || 'No description available.');
 
-      const metaLine = [
-        spell.level !== undefined ? `Level ${spell.level}` : '',
-        params.school || spell.school || '',
-        rangeStr ? `Range: ${rangeStr}` : '',
-        spell.duration || spell.durationText ? `Duration: ${spell.duration || spell.durationText}` : '',
-        params.save && params.save !== 'None' ? `${params.save}${dc ? ` (DC ${dc})` : ''}` : ''
-      ].filter(Boolean).join(' · ');
+      const metaRows = [
+        spell.level !== undefined ? { label: 'Level', value: String(spell.level) } : null,
+        (params.school || spell.school) ? { label: 'School', value: String(params.school || spell.school) } : null,
+        (params.action || spell.castingTime) ? { label: 'Casting Time', value: String(params.action || spell.castingTime) } : null,
+        rangeStr ? { label: 'Range', value: String(rangeStr) } : null,
+        (spell.target || params.target) ? { label: 'Target', value: String(spell.target || params.target) } : null,
+        (spell.duration || spell.durationText) ? { label: 'Duration', value: String(spell.duration || spell.durationText) } : null,
+        (params.save && params.save !== 'None') ? { label: 'Saving Throw', value: `${params.save}${dc ? ` (DC ${dc})` : ''}` } : null,
+        params.sr ? { label: 'Spell Resist.', value: String(params.sr) } : null
+      ].filter(Boolean);
 
       const html = `
-        <div style="margin-bottom:6px; font-weight:600;">${_escHtml(metaLine)}</div>
-        <div style="max-height:170px; overflow-y:auto;">${_escHtml(desc)}</div>
+        <div class="calm-pop-meta-grid">
+          ${metaRows.map(r => `<span class="calm-pop-meta-lbl">${_escHtml(r.label)}</span><span class="calm-pop-meta-val">${_escHtml(r.value)}</span>`).join('')}
+        </div>
+        <div class="calm-pop-desc">${_escHtml(desc)}</div>
       `;
       _showPopover(el, `🔮 ${spell.name}`, html);
     }
@@ -2437,15 +2486,31 @@
       }
     });
 
+    root.Actions.register('play:maneuver-short-rest', () => {
+      if (typeof root.executeShortRest === 'function') {
+        root.executeShortRest(5);
+      } else if (typeof root.performRest === 'function') {
+        root.performRest();
+      }
+      scheduleRender({ dirty: ['turn', 'drawers', 'maneuvers'] });
+    });
+
     function _openManeuverInfoPopover(el, data, ev) {
       if (ev) ev.stopPropagation();
       const doc = _getDoc();
       const m = doc?.tomeOfBattle?.readiedManeuvers?.[Number(data && data.idx)];
       if (!m) return;
-      const meta = [m.discipline, m.level ? `Lv ${m.level}` : '', m.type, m.action].filter(Boolean).join(' · ');
+      const metaRows = [
+        m.discipline ? { label: 'Discipline', value: String(m.discipline) } : null,
+        m.level ? { label: 'Level', value: String(m.level) } : null,
+        m.type ? { label: 'Type', value: String(m.type) } : null,
+        m.action ? { label: 'Action', value: String(m.action) } : null
+      ].filter(Boolean);
       const body = `
-        <div style="margin-bottom:6px; font-weight:600;">${_escHtml(meta)}</div>
-        <div>${_escHtml(m.benefit || m.description || m.notes || 'Martial maneuver.')}</div>
+        <div class="calm-pop-meta-grid">
+          ${metaRows.map(r => `<span class="calm-pop-meta-lbl">${_escHtml(r.label)}</span><span class="calm-pop-meta-val">${_escHtml(r.value)}</span>`).join('')}
+        </div>
+        <div class="calm-pop-desc">${_escHtml(m.benefit || m.description || m.notes || 'Martial maneuver.')}</div>
       `;
       _showPopover(el, `🥋 ${m.name}`, body);
     }
@@ -2468,11 +2533,6 @@
         render([sec]);
       }
     });
-
-    function _getVisibleCardIds(doc) {
-      const avail = _collectPowersAvailability(doc);
-      return ['offense', avail.hasManeuvers ? 'maneuvers' : null, avail.hasSpells ? 'spells' : null, 'items', 'skills'].filter(Boolean);
-    }
 
     function _renderLayoutPopoverHtml(doc) {
       const cfg = _getCardLayout(doc);
@@ -2681,6 +2741,39 @@
           ev.target.click();
         }
       });
+
+      const _applyStepInputValue = (kind, rawVal) => {
+        if (!root.CharStore || typeof root.CharStore.dispatch !== 'function') return;
+        const parsed = parseInt(rawVal, 10);
+        const val = Number.isFinite(parsed) ? Math.max(0, parsed) : 0;
+        const type = kind === 'combatExpertise' ? 'combat/adjustCombatExpertise' : 'combat/adjustPowerAttack';
+        root.CharStore.dispatch({
+          type,
+          payload: { value: val },
+          meta: { label: `Set ${kind} (${val})`, cloudSync: false }
+        });
+        scheduleRender({ dirty: ['offense'] });
+      };
+
+      document.addEventListener('change', (ev) => {
+        const inp = ev.target && ev.target.closest ? ev.target.closest('#calm-play-root .calm-step-input') : null;
+        if (!inp) return;
+        _applyStepInputValue(inp.getAttribute('data-step-kind'), inp.value);
+      });
+
+      document.addEventListener('wheel', (ev) => {
+        const inp = ev.target && ev.target.closest ? ev.target.closest('#calm-play-root .calm-step-input') : null;
+        if (!inp) return;
+        ev.preventDefault();
+        const minV = Number(inp.min) || 0;
+        const maxV = inp.max !== '' ? Number(inp.max) : 99;
+        const cur = parseInt(inp.value, 10);
+        const step = ev.deltaY < 0 ? 1 : -1;
+        const next = Math.max(minV, Math.min(Number.isFinite(maxV) ? maxV : 99, (Number.isFinite(cur) ? cur : 0) + step));
+        if (next === cur) return;
+        inp.value = String(next);
+        _applyStepInputValue(inp.getAttribute('data-step-kind'), next);
+      }, { passive: false });
     }
 
     if (typeof window !== 'undefined') {

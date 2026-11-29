@@ -3310,40 +3310,65 @@
         }
       }
 
-      // Detailed Breakdown Container
+      // Detailed Breakdown Container (compact 2-column grid, zero stretched gaps)
+      const slotLabelText = `${UI.escapeHtml(spell.name)} (Level ${castData.finalLvl} ${sourceLabels[castData.slotSource] || ''} Slot)`.replace(/\s+\)/g, ')');
       const breakdownContainer = document.getElementById('result-breakdown-container');
       if (breakdownContainer) {
         breakdownContainer.innerHTML = `
-          <div class="bg-slate-900/90 border border-slate-800 rounded-lg p-3 text-xs space-y-2 font-mono">
-            <div class="flex items-center justify-between text-slate-300 border-b border-slate-800/80 pb-1.5">
-              <span>🔮 Spell & Slot Level:</span>
-              <span class="font-bold text-white">${UI.escapeHtml(spell.name)} (Level ${castData.finalLvl} ${sourceLabels[castData.slotSource] || ''} Slot)</span>
-            </div>
+          <div class="bg-slate-900/90 border border-slate-800 rounded-lg p-3 text-xs font-mono" style="display:grid;grid-template-columns:max-content minmax(0,1fr);gap:6px 12px;align-items:baseline;">
+            <span class="text-slate-400">🔮 Spell &amp; Slot Level:</span>
+            <span class="font-bold text-white">${slotLabelText}</span>
             ${(castData.isSizeModifier && castData.targetWeaponName) ? `
-            <div class="flex items-center justify-between text-purple-300 border-b border-slate-800/80 pb-1.5">
-              <span>🔮 Target Weapon & Damage Dice:</span>
-              <span class="font-bold text-amber-300">${castData.targetWeaponName}: ${castData.oldDice} ➔ ${castData.newDice} (+${castData.sizeSteps} Size)</span>
-            </div>` : ''}
+              <span class="text-purple-300">🔮 Target Weapon:</span>
+              <span class="font-bold text-amber-300">${UI.escapeHtml(castData.targetWeaponName)}: ${UI.escapeHtml(castData.oldDice)} ➔ ${UI.escapeHtml(castData.newDice)} (+${castData.sizeSteps} Size)</span>` : ''}
             ${castData.hasDamageDice ? `
-            <div class="flex items-center justify-between text-amber-300 border-b border-slate-800/80 pb-1.5">
-              <span>⚡ Damage / Effect Dice:</span>
-              <span class="font-bold">${castData.calcNotice}</span>
-            </div>` : ''}
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] text-slate-300">
-              <div><span class="text-slate-500">Range:</span> <span class="text-slate-200 font-semibold">${castData.rangeText}</span></div>
-              <div><span class="text-slate-500">Target:</span> <span class="text-slate-200 font-semibold">${castData.targetText}</span></div>
-              <div><span class="text-slate-500">Duration:</span> <span class="text-slate-200 font-semibold">${UI.escapeHtml(castData.durationText)}</span></div>
-              <div><span class="text-slate-500">Components:</span> <span class="text-slate-200 font-semibold">${castData.componentsText}</span></div>
-            </div>
-            <div class="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800/80 pt-1.5 text-[11px]">
-              ${castData.hasAtk ? `<span class="text-amber-300">⚔️ Attack Roll: <strong>Atk: +${castData.totalAtk}</strong> (d20:${castData.d20Atk}+${castData.atkBonus})</span>` : '<span class="text-slate-500">⚔️ Attack Roll: None (Auto-Hit)</span>'}
-              ${castData.hasSr ? `<span class="text-purple-300">✨ Spell Resistance (SR): <strong>SR: ${castData.totalSr}</strong> (d20:${castData.d20Sr}+CL:${castData.totalSrBonus})</span>` : '<span class="text-slate-500">✨ Spell Resistance (SR): No</span>'}
-            </div>
+              <span class="text-amber-300">⚡ Damage / Effect:</span>
+              <span class="font-bold text-amber-200">${UI.escapeHtml(castData.calcNotice)}</span>` : ''}
+            <span class="text-slate-400">📏 Range:</span>
+            <span class="text-slate-200 font-semibold">${UI.escapeHtml(castData.rangeText)}</span>
+            <span class="text-slate-400">🎯 Target:</span>
+            <span class="text-slate-200 font-semibold">${UI.escapeHtml(castData.targetText)}</span>
+            <span class="text-slate-400">⏳ Duration:</span>
+            <span class="text-slate-200 font-semibold">${UI.escapeHtml(castData.durationText)}</span>
+            <span class="text-slate-400">🧩 Components:</span>
+            <span class="text-slate-200 font-semibold">${UI.escapeHtml(castData.componentsText)}</span>
+            <span class="text-amber-300">⚔️ Attack Roll:</span>
+            <span>${castData.hasAtk ? `<strong>${castData.totalAtk >= 0 ? '+' : ''}${castData.totalAtk}</strong> (d20:${castData.d20Atk}${castData.atkBonus >= 0 ? '+' : ''}${castData.atkBonus})` : '<span class="text-slate-500">None (Auto-Hit)</span>'}</span>
+            <span class="text-purple-300">✨ Spell Resistance:</span>
+            <span>${castData.hasSr ? `<strong>SR ${castData.totalSr}</strong> (d20:${castData.d20Sr}+CL:${castData.totalSrBonus})` : '<span class="text-slate-500">No</span>'}</span>
           </div>
         `;
       }
 
-      card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      if (window.Sheet && window.Sheet.results && typeof window.Sheet.results.publish === 'function') {
+        const metaRows = [
+          { label: 'Slot', value: `Level ${castData.finalLvl} ${sourceLabels[castData.slotSource] || 'Spell'}`.trim() },
+          castData.isSizeModifier && castData.targetWeaponName ? { label: 'Weapon', value: `${castData.targetWeaponName}: ${castData.oldDice} -> ${castData.newDice}` } : null,
+          castData.hasDamageDice ? { label: 'Effect', value: castData.calcNotice } : null,
+          { label: 'Range', value: castData.rangeText },
+          { label: 'Target', value: castData.targetText },
+          { label: 'Duration', value: castData.durationText },
+          castData.hasAtk ? { label: 'Attack', value: `${castData.totalAtk >= 0 ? '+' : ''}${castData.totalAtk} (d20:${castData.d20Atk})` } : null,
+          castData.hasSr ? { label: 'SR Check', value: `SR ${castData.totalSr} (d20:${castData.d20Sr}+${castData.totalSrBonus})` } : null
+        ].filter(Boolean);
+        const totalBadge = (castData.isSizeModifier && castData.targetWeaponName)
+          ? `${castData.newDice}`
+          : (castData.hasDamageDice ? `${castData.finalDmg} ${castData.dmgType}` : `L${castData.finalLvl} Cast`);
+        window.Sheet.results.publish({
+          kind: 'spell',
+          title: `${spell.name}`,
+          summary: `${totalBadge} • ${castData.durationText}`,
+          total: totalBadge,
+          isCrit: Boolean(castData.isAtkCrit),
+          formula: castData.hasDamageDice ? (castData.calcNotice || '') : `Level ${castData.finalLvl}`,
+          breakdown: metaRows.map(r => `${r.label}: ${r.value}`).join(' • '),
+          metaRows
+        });
+      }
+
+      if (!_isCalmCombatOwned()) {
+        card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
     }
 
     function closeSpellWeaponTargetModal() {
@@ -14925,6 +14950,10 @@
         localStorage.setItem('dnd_dice_color', color);
       } catch (e) { reportError('char_combat:selectDiceColor', e); }
 
+      if (typeof document !== 'undefined' && document.documentElement) {
+        document.documentElement.style.setProperty('--calm-dice-color', color);
+      }
+
       if (window.Dice3D && typeof window.Dice3D.setDiceColor === 'function') {
         window.Dice3D.setDiceColor(color);
       }
@@ -15048,6 +15077,9 @@
           savedColor = localStorage.getItem('dnd_dice_color') || (window.Dice3D && typeof window.Dice3D.getDiceColor === 'function' ? window.Dice3D.getDiceColor() : '#851316');
         }
       } catch (e) { reportError('char_combat:initDiceColor', e); }
+      if (typeof document !== 'undefined' && document.documentElement) {
+        document.documentElement.style.setProperty('--calm-dice-color', savedColor);
+      }
       if (window.Dice3D && typeof window.Dice3D.setDiceColor === 'function') {
         window.Dice3D.setDiceColor(savedColor);
       }
