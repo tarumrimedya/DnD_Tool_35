@@ -18,10 +18,17 @@
 (function (root) {
   'use strict';
 
-  const STORAGE_POWERS_TAB = 'dnd35_calm_play_powers_tab';
   const STORAGE_DRAWERS_KEY = 'dnd35_calm_play_drawers';
   const STORAGE_COLLAPSED_KEY = 'dnd35_calm_play_collapsed';
-  const STORAGE_POWERS_LAYOUT_KEY = 'dnd35_calm_play_layout';
+  const STORAGE_CARD_LAYOUT_KEY = 'dnd35_calm_play_card_layout_v1';
+
+  const DEFAULT_CARD_ORDER = ['offense', 'maneuvers', 'spells', 'items'];
+  const CARD_META = {
+    offense: { icon: '⚔️', label: 'Offense' },
+    maneuvers: { icon: '🥋', label: 'Maneuvers' },
+    spells: { icon: '🔮', label: 'Spells' },
+    items: { icon: '🧪', label: 'Items & Resources' }
+  };
 
   const DISCIPLINE_CLASS = {
     'desert wind': 'desert-wind',
@@ -35,18 +42,18 @@
     'white raven': 'white-raven'
   };
 
-  let _powersTab = null; // 'spells' | 'maneuvers' | 'items'
-  let _powersLayout = 'stacked'; // 'stacked' (Option A) | 'tabbed' (Option B)
   let _spellRole = 'all'; // 'all' | 'offense_spell' | 'spell_control' | 'spell_support'
   let _spellSearch = '';
   let _drawers = { checks: false, skills: false, companion: false };
-  let _collapsed = { offense: false, spells: false, maneuvers: false, items: false, powers: false };
+  let _collapsed = { offense: false, maneuvers: false, spells: false, items: false };
   let _undoBanner = null; // { label, expiresAt, timerId }
   let _rafId = 0;
   let _booted = false;
   let _pendingTargetSpell = null; // { spell, cl, buffSpec, effType }
   let _pendingTargetState = { includeSelf: true, partnerIds: [] };
-  const _dirtySlots = new Set(['turn', 'offense', 'drawers', 'powers']);
+  let _layoutPopoverAnchor = null;
+  let _dragLayoutCardId = null;
+  const _dirtySlots = new Set(['turn', 'drawers', 'offense', 'maneuvers', 'spells', 'items']);
   let _spellMetaCache = new Map();
   let _spellMetaCacheVer = -1;
   let _atkChainCacheKey = '';
@@ -55,14 +62,6 @@
   // Load lightweight UI prefs
   (function loadPrefs() {
     try {
-      const savedTab = localStorage.getItem(STORAGE_POWERS_TAB);
-      if (savedTab === 'spells' || savedTab === 'maneuvers' || savedTab === 'items') {
-        _powersTab = savedTab;
-      }
-      const savedLayout = localStorage.getItem(STORAGE_POWERS_LAYOUT_KEY);
-      if (savedLayout === 'stacked' || savedLayout === 'tabbed') {
-        _powersLayout = savedLayout;
-      }
       const rawDrawers = localStorage.getItem(STORAGE_DRAWERS_KEY);
       if (rawDrawers) {
         const parsed = JSON.parse(rawDrawers);
@@ -80,10 +79,9 @@
         if (parsedCol && typeof parsedCol === 'object') {
           _collapsed = {
             offense: parsedCol.offense === true,
-            spells: parsedCol.spells === true,
             maneuvers: parsedCol.maneuvers === true,
-            items: parsedCol.items === true,
-            powers: parsedCol.powers === true
+            spells: parsedCol.spells === true,
+            items: parsedCol.items === true
           };
         }
       }
@@ -91,6 +89,61 @@
       if (typeof root.reportError === 'function') root.reportError('sheet_play:loadPrefs', err);
     }
   })();
+
+  function _getCharLayoutKey(doc) {
+    return String(doc?.id || doc?.name || 'default').trim() || 'default';
+  }
+
+  function _normalizeCardLayout(raw) {
+    const rawOrder = Array.isArray(raw && raw.order) ? raw.order : [];
+    const seen = new Set();
+    const order = [];
+    rawOrder.forEach(id => {
+      if (DEFAULT_CARD_ORDER.includes(id) && !seen.has(id)) {
+        seen.add(id);
+        order.push(id);
+      }
+    });
+    DEFAULT_CARD_ORDER.forEach(id => {
+      if (!seen.has(id)) {
+        seen.add(id);
+        order.push(id);
+      }
+    });
+    const rawSpans = (raw && raw.spans && typeof raw.spans === 'object') ? raw.spans : {};
+    const spans = {};
+    DEFAULT_CARD_ORDER.forEach(id => {
+      spans[id] = rawSpans[id] === 'half' ? 'half' : 'full';
+    });
+    return { order, spans };
+  }
+
+  function _getCardLayout(doc) {
+    try {
+      const raw = localStorage.getItem(STORAGE_CARD_LAYOUT_KEY);
+      if (raw) {
+        const map = JSON.parse(raw);
+        if (map && typeof map === 'object') {
+          return _normalizeCardLayout(map[_getCharLayoutKey(doc)]);
+        }
+      }
+    } catch (err) {
+      if (typeof root.reportError === 'function') root.reportError('sheet_play:getCardLayout', err);
+    }
+    return _normalizeCardLayout(null);
+  }
+
+  function _saveCardLayout(doc, cfg) {
+    try {
+      const raw = localStorage.getItem(STORAGE_CARD_LAYOUT_KEY);
+      const map = (raw ? JSON.parse(raw) : null) || {};
+      const nextMap = (map && typeof map === 'object') ? map : {};
+      nextMap[_getCharLayoutKey(doc)] = _normalizeCardLayout(cfg);
+      localStorage.setItem(STORAGE_CARD_LAYOUT_KEY, JSON.stringify(nextMap));
+    } catch (err) {
+      if (typeof root.reportError === 'function') root.reportError('sheet_play:saveCardLayout', err);
+    }
+  }
 
   function _saveDrawerPrefs() {
     try {
@@ -315,6 +368,7 @@
   }
 
   function _closePopover() {
+    _layoutPopoverAnchor = null;
     if (typeof document === 'undefined') return;
     const pop = document.getElementById('calm-play-popover');
     if (pop) pop.hidden = true;
@@ -327,16 +381,15 @@
     const roundNum = Math.max(1, Number(doc?.tactical?.round || doc?.encounterRound) || 1);
     const spent = (doc && doc.tactical && doc.tactical.spentActions) || {};
     const actions = [
-      { key: 'standard', short: 'Std', label: 'Standard', tone: 'emerald' },
-      { key: 'move', short: 'Mov', label: 'Move', tone: 'emerald' },
-      { key: 'swift', short: 'Swf', label: 'Swift', tone: 'purple' },
-      { key: 'immediate', short: 'Imm', label: 'Immediate', tone: 'rose' }
+      { key: 'standard', label: 'Standard', tone: 'emerald' },
+      { key: 'move', label: 'Move', tone: 'emerald' },
+      { key: 'swift', label: 'Swift', tone: 'purple' },
+      { key: 'immediate', label: 'Immediate', tone: 'rose' }
     ];
 
     const badges = [];
     if (root.RuleEngine && typeof root.RuleEngine.evaluateRuleFlags === 'function') {
       const flags = root.RuleEngine.evaluateRuleFlags(doc) || {};
-      if (flags.allowFlatFootedAoO) badges.push('⚡ Flat-Footed AoO');
       if (flags.disabledAtNegativeHp) badges.push('🛡️ Diehard (0 to -9)');
       if (flags.castInWildShape) badges.push('🐾 Natural Spell');
     }
@@ -376,7 +429,7 @@
                   aria-label="${_escAttr(a.label)}"
                   title="${_escAttr(a.label)}: ${isSpent ? 'Click to restore action' : 'Click to mark spent'}">
                   <span class="calm-act-dot" aria-hidden="true"></span>
-                  <span>${_escHtml(a.short)}</span>
+                  <span>${_escHtml(a.label)}</span>
                 </button>
               `;
             }).join('')}
@@ -481,24 +534,41 @@
       const isCard2Shield = Boolean(!mainIsDouble && s2Stats && s2Stats.isShield);
       const isTwfActive = Boolean(isDual && !isTwoHandLocked && (mainIsDouble || (s2Stats && !s2Stats.isShield && !s2Stats.isBuckler && card2WepName !== 'None')));
 
-      // Active weapon V3 modes[]
+      // Active weapon V3 modes[] (filtered by handedness & off-hand availability)
       const activeWepObj = (doc?.weapons || []).find(w => w && w.name === (doc.activeWeapon || s1.mainWeapon));
       const dbWep = typeof root.findMasterItem === 'function' ? root.findMasterItem(s1.mainWeapon) : null;
-      const modesList = (Array.isArray(activeWepObj?.modes) && activeWepObj.modes.length > 0)
+      const isLightWep = Boolean(
+        activeWepObj?.isLight ||
+        dbWep?.isLight ||
+        /light/i.test(String(activeWepObj?.handedness || dbWep?.handedness || activeWepObj?.category || dbWep?.category || ''))
+      );
+      const offHandOccupied = Boolean(
+        is2 && !isTwoHandLocked && card2WepName && card2WepName !== 'None' && !(s2Stats && s2Stats.isBuckler)
+      );
+      const isTwoHandMode = (m) => Boolean(
+        m && (/two[- ]?hand|2h/i.test(String(m.id || '') + ' ' + String(m.name || m.label || '')) || m.grip === '2-Hand')
+      );
+      const rawModesList = (Array.isArray(activeWepObj?.modes) && activeWepObj.modes.length > 0)
         ? activeWepObj.modes
         : (Array.isArray(dbWep?.modes) ? dbWep.modes : []);
+      const modesList = isLightWep ? rawModesList.filter(m => !isTwoHandMode(m)) : rawModesList;
       if (modesList.length > 0) {
         const curModeId = activeWepObj?.activeModeId || modesList[0]?.id;
         activeWeaponModesHtml = `
           <div class="calm-wep-modes">
-            ${modesList.map(m => `
-              <button type="button"
-                data-action="play:weapon-mode"
-                data-mode-id="${_escAttr(m.id || '')}"
-                class="calm-wep-mode-pill${m.id === curModeId ? ' active' : ''}">
-                ${_escHtml(m.name || m.label || m.id || 'Mode')}
-              </button>
-            `).join('')}
+            ${modesList.map(m => {
+              const is2HDisabled = isTwoHandMode(m) && offHandOccupied;
+              const isModeActive = !is2HDisabled && m.id === curModeId;
+              return `
+                <button type="button"
+                  data-action="play:weapon-mode"
+                  data-mode-id="${_escAttr(m.id || '')}"
+                  ${is2HDisabled ? 'disabled title="Requires free off-hand (Shield or Off-Hand weapon active)"' : ''}
+                  class="calm-wep-mode-pill${isModeActive ? ' active' : ''}${is2HDisabled ? ' disabled' : ''}">
+                  ${_escHtml(m.name || m.label || m.id || 'Mode')}
+                </button>
+              `;
+            }).join('')}
           </div>
         `;
       }
@@ -634,16 +704,16 @@
         <div class="calm-mods-section">
           <div class="calm-mods-head">
             <span class="calm-sec-label">Modifiers (Melee)</span>
+          </div>
+          <div class="calm-mods-grid">
             ${paMax > 0 ? `
-              <div class="calm-pa-stepper" title="Power Attack (0–${_escAttr(paMax)})">
+              <div class="calm-pa-stepper${paVal > 0 ? ' active' : ''}" title="Power Attack (0–${_escAttr(paMax)})">
                 <span class="calm-pa-lbl">Power Attack</span>
                 <button type="button" class="calm-step-btn" data-action="combat:power-attack" data-delta="-1" ${paVal <= 0 ? 'disabled' : ''}>−</button>
                 <span class="calm-step-val calm-num">${_escHtml(paVal)}</span>
                 <button type="button" class="calm-step-btn" data-action="combat:power-attack" data-delta="1" ${paVal >= paMax ? 'disabled' : ''}>+</button>
               </div>
             ` : ''}
-          </div>
-          <div class="calm-mods-grid">
             ${fixedHtml}${dynHtml}
           </div>
         </div>
@@ -914,6 +984,20 @@
       aooBonus = evalRes?.iteratives?.[0] || 0;
     }
 
+    const ruleFlags = (root.RuleEngine && typeof root.RuleEngine.evaluateRuleFlags === 'function')
+      ? (root.RuleEngine.evaluateRuleFlags(doc) || {})
+      : {};
+    const dexMod = root.RuleEngine
+      ? root.RuleEngine.getAbilityMod(derived?.abilities?.dex?.total ?? doc?.abilities?.dex ?? 10)
+      : 0;
+    const maxAoO = Math.max(1, 1 + Math.max(0, dexMod));
+    const aooSparkText = ruleFlags.allowFlatFootedAoO
+      ? `Combat Reflexes: Can make Attacks of Opportunity while flat-footed (${maxAoO} AoO/round).`
+      : '';
+    const aooSparkHtml = aooSparkText
+      ? `<button type="button" class="calm-spark" data-action="play:check-spark" data-check-name="Attack of Opportunity" data-spark-text="${_escAttr(aooSparkText)}" title="${_escAttr(aooSparkText)}">✦</button>`
+      : '';
+
     const combatChecks = _collectCombatChecks(doc, derived);
     const ceVal = Number(doc?.tactical?.combatExpertise) || 0;
     const fdActive = Boolean(doc?.tactical?.fightingDefensively);
@@ -930,10 +1014,13 @@
 
     const checksBodyHtml = `
       <div class="calm-checks-grid">
-        <button type="button" class="calm-check-btn calm-rollable" data-action="combat:roll-aoo" title="Roll Attack of Opportunity">
-          <span class="calm-check-name">Attack of Opportunity</span>
+        <div role="button" tabindex="0" class="calm-check-btn calm-rollable" data-action="combat:roll-aoo" title="Roll Attack of Opportunity">
+          <span class="calm-check-name">
+            <span>Attack of Opportunity</span>
+            ${aooSparkHtml}
+          </span>
           <span class="calm-check-val calm-num">${_escHtml(_fmtSigned(aooBonus))}</span>
-        </button>
+        </div>
         ${combatChecks.map(ck => `
           <div role="button" tabindex="0"
             class="calm-check-btn calm-rollable"
@@ -1067,7 +1154,7 @@
 
     const openDrawersHtml = [
       _drawers.checks ? `
-        <section class="calm-play-drawer open">
+        <section class="calm-play-drawer calm-section-reactions open">
           <button type="button" class="calm-drawer-head" data-action="play:toggle-drawer" data-drawer="checks" aria-expanded="true">
             <span class="calm-drawer-title">🛡️ Combat Checks &amp; Reactions</span>
             <span class="calm-drawer-meta calm-num">${_escHtml(checksSummary)} ▴</span>
@@ -1103,13 +1190,14 @@
             <span class="calm-utility-meta calm-num">${_escHtml(compHpMeta.curHp)}/${_escHtml(compHpMeta.maxHp)} ${_drawers.companion ? '▴' : '▾'}</span>
           </button>
         ` : ''}
+        <button type="button" class="calm-utility-btn calm-layout-trigger" data-action="play:layout-menu" title="Customize Play card order &amp; widths">⚙️ Layout</button>
       </div>
       ${openDrawersHtml ? `<div class="calm-drawers-stack">${openDrawersHtml}</div>` : ''}
     `;
   }
 
   // ---------------------------------------------------------------------------
-  // Section 3: Powers Resource Rail (Spells, Maneuvers & Stances, Items)
+  // Section 3: Independent Power & Resource Cards (Spells, Maneuvers, Items)
   // ---------------------------------------------------------------------------
   function _collectPowersAvailability(doc) {
     const allSpells = _fn('getAllCharacterCombatSpells') ? root.getAllCharacterCombatSpells() : [];
@@ -1125,18 +1213,6 @@
     const hasManeuvers = readiedMans.length > 0 || knownMans.length > 0 || stances.length > 0;
 
     return { allSpells, sources, hasSpells, readiedMans, stances, hasManeuvers };
-  }
-
-  function _resolveActivePowersTab(avail) {
-    const valid = [];
-    if (avail.hasSpells) valid.push('spells');
-    if (avail.hasManeuvers) valid.push('maneuvers');
-    valid.push('items');
-
-    if (!_powersTab || !valid.includes(_powersTab)) {
-      _powersTab = valid[0];
-    }
-    return { active: _powersTab, valid };
   }
 
   function _buildSpellListInnerHtml(doc, avail) {
@@ -1564,9 +1640,24 @@
     return `<div class="calm-items-pane">${activatedHtml}${dailyHtml}${consHtml}${e6Html}</div>`;
   }
 
-  function _renderPowersRailHtml(doc, avail) {
-    const tabMeta = _resolveActivePowersTab(avail);
+  function _renderManeuversCardHtml(doc, avail) {
+    if (!avail || !avail.hasManeuvers) return '';
+    const manList = avail.readiedMans || [];
+    const manReady = manList.filter(m => m && !m.expended).length;
+    const isCol = Boolean(_collapsed.maneuvers);
+    return `
+      <section class="calm-stacked-card calm-section-maneuvers" data-card-id="maneuvers">
+        <button type="button" class="calm-section-head-btn" data-action="play:toggle-section" data-section="maneuvers" aria-expanded="${isCol ? 'false' : 'true'}">
+          <span class="calm-card-title">🥋 Maneuvers</span>
+          <span class="calm-drawer-meta calm-num">${_escHtml(manReady)}/${_escHtml(manList.length)} · ${isCol ? '▾' : '▴'}</span>
+        </button>
+        ${isCol ? '' : `<div class="calm-section-body">${_renderManeuversTabHtml(doc, avail)}</div>`}
+      </section>
+    `;
+  }
 
+  function _renderSpellsCardHtml(doc, avail) {
+    if (!avail || !avail.hasSpells) return '';
     let spellTotal = 0;
     let spellRem = 0;
     (avail.sources || []).forEach(src => {
@@ -1577,93 +1668,28 @@
         spellRem += Math.max(0, d - u);
       });
     });
-    const spellPct = spellTotal > 0 ? Math.round((spellRem / spellTotal) * 100) : (avail.allSpells.length > 0 ? 100 : 0);
     const spellCount = spellTotal > 0 ? `${spellRem}/${spellTotal}` : avail.allSpells.length;
-
-    const manList = avail.readiedMans || [];
-    const manReady = manList.filter(m => m && !m.expended).length;
-    const manPct = manList.length > 0 ? Math.round((manReady / manList.length) * 100) : 0;
-    const manCount = `${manReady}/${manList.length}`;
-
-    const hasAnyItems = Boolean(
-      (Array.isArray(doc?.gearPool) && doc.gearPool.length > 0) ||
-      (doc?.bodySlots && Object.values(doc.bodySlots).some(Boolean))
-    );
-    const itemsPct = hasAnyItems ? 100 : 0;
-
-    const tabs = [
-      avail.hasSpells ? { id: 'spells', icon: '🔮', label: 'Spells', count: spellCount, pct: spellPct } : null,
-      avail.hasManeuvers ? { id: 'maneuvers', icon: '🥋', label: 'Maneuvers', count: manCount, pct: manPct } : null,
-      { id: 'items', icon: '🧪', label: 'Items', count: null, pct: itemsPct }
-    ].filter(Boolean);
-
-    const modeBarHtml = `
-      <div class="calm-powers-mode-bar">
-        <span class="calm-sec-label">Powers &amp; Resources</span>
-        <div class="calm-powers-mode-acts">
-          <div class="calm-layout-seg" role="group" aria-label="Powers Layout Mode">
-            <button type="button" class="calm-layout-btn${_powersLayout === 'stacked' ? ' active' : ''}" data-action="play:powers-layout" data-layout="stacked">Stacked</button>
-            <button type="button" class="calm-layout-btn${_powersLayout === 'tabbed' ? ' active' : ''}" data-action="play:powers-layout" data-layout="tabbed">Tabbed</button>
-          </div>
-          ${_powersLayout === 'tabbed' ? `
-            <button type="button" class="calm-collapse-btn" data-action="play:toggle-section" data-section="powers" aria-expanded="${_collapsed.powers ? 'false' : 'true'}">${_collapsed.powers ? 'Expand ▾' : 'Collapse ▴'}</button>
-          ` : ''}
-        </div>
-      </div>
-    `;
-
-    if (_powersLayout === 'stacked') {
-      const renderPane = (id) => {
-        if (id === 'spells') return _renderSpellsTabHtml(doc, avail);
-        if (id === 'maneuvers') return _renderManeuversTabHtml(doc, avail);
-        return _renderItemsTabHtml(doc);
-      };
-      const cardsHtml = tabs.map(t => {
-        const isCol = Boolean(_collapsed[t.id]);
-        return `
-          <section class="calm-stacked-card calm-section-${_escAttr(t.id)}" data-powers-section="${_escAttr(t.id)}">
-            <button type="button" class="calm-section-head-btn" data-action="play:toggle-section" data-section="${_escAttr(t.id)}" aria-expanded="${isCol ? 'false' : 'true'}">
-              <span class="calm-card-title">${t.icon} ${_escHtml(t.label)}</span>
-              <span class="calm-drawer-meta calm-num">${t.count !== null ? `${_escHtml(t.count)} · ` : ''}${isCol ? '▾' : '▴'}</span>
-            </button>
-            ${isCol ? '' : `<div class="calm-section-body">${renderPane(t.id)}</div>`}
-          </section>
-        `;
-      }).join('');
-      return `${modeBarHtml}<div class="calm-stacked-stack">${cardsHtml}</div>`;
-    }
-
-    let bodyHtml = '';
-    if (!_collapsed.powers) {
-      if (tabMeta.active === 'spells') bodyHtml = _renderSpellsTabHtml(doc, avail);
-      else if (tabMeta.active === 'maneuvers') bodyHtml = _renderManeuversTabHtml(doc, avail);
-      else bodyHtml = _renderItemsTabHtml(doc);
-    }
-
+    const isCol = Boolean(_collapsed.spells);
     return `
-      ${modeBarHtml}
-      <section class="calm-play-card calm-play-powers calm-section-${_escAttr(tabMeta.active)}">
-        <div class="calm-powers-tabs" role="tablist" aria-label="Powers &amp; Resources">
-          ${tabs.map(t => `
-            <button type="button"
-              role="tab"
-              aria-selected="${tabMeta.active === t.id ? 'true' : 'false'}"
-              class="calm-powers-tab${tabMeta.active === t.id ? ' active' : ''}"
-              data-action="play:powers-tab"
-              data-tab="${_escAttr(t.id)}">
-              <span>${t.icon} ${_escHtml(t.label)}</span>
-              ${t.count !== null ? `<span class="calm-powers-count calm-num">${_escHtml(t.count)}</span>` : ''}
-              <span class="calm-rail-meter" aria-hidden="true">
-                <span class="calm-rail-meter-fill" style="width:${_escAttr(t.pct)}%"></span>
-              </span>
-            </button>
-          `).join('')}
-        </div>
-        ${_collapsed.powers ? '' : `
-          <div class="calm-powers-body">
-            ${bodyHtml}
-          </div>
-        `}
+      <section class="calm-stacked-card calm-section-spells" data-card-id="spells">
+        <button type="button" class="calm-section-head-btn" data-action="play:toggle-section" data-section="spells" aria-expanded="${isCol ? 'false' : 'true'}">
+          <span class="calm-card-title">🔮 Spells</span>
+          <span class="calm-drawer-meta calm-num">${_escHtml(spellCount)} · ${isCol ? '▾' : '▴'}</span>
+        </button>
+        ${isCol ? '' : `<div class="calm-section-body">${_renderSpellsTabHtml(doc, avail)}</div>`}
+      </section>
+    `;
+  }
+
+  function _renderItemsCardHtml(doc) {
+    const isCol = Boolean(_collapsed.items);
+    return `
+      <section class="calm-stacked-card calm-section-items" data-card-id="items">
+        <button type="button" class="calm-section-head-btn" data-action="play:toggle-section" data-section="items" aria-expanded="${isCol ? 'false' : 'true'}">
+          <span class="calm-card-title">🧪 Items &amp; Resources</span>
+          <span class="calm-drawer-meta calm-num">${isCol ? '▾' : '▴'}</span>
+        </button>
+        ${isCol ? '' : `<div class="calm-section-body">${_renderItemsTabHtml(doc)}</div>`}
       </section>
     `;
   }
@@ -1878,32 +1904,64 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Render Entry & Granular 4-Slot Mounting
+  // Render Entry & Granular Card Slots + Per-Character Ordered Grid
   // ---------------------------------------------------------------------------
   function _ensurePlayShell(mount) {
     let turnSlot = document.getElementById('calm-play-turn-slot');
-    let offenseSlot = document.getElementById('calm-play-offense-slot');
     let drawersSlot = document.getElementById('calm-play-drawers-slot');
-    let powersSlot = document.getElementById('calm-play-powers-slot');
-    if (turnSlot && offenseSlot && drawersSlot && powersSlot) {
-      return { turnSlot, offenseSlot, drawersSlot, powersSlot };
+    let cardsGrid = document.getElementById('calm-play-cards-grid');
+    let offenseSlot = document.getElementById('calm-play-offense-slot');
+    let maneuversSlot = document.getElementById('calm-play-maneuvers-slot');
+    let spellsSlot = document.getElementById('calm-play-spells-slot');
+    let itemsSlot = document.getElementById('calm-play-items-slot');
+    if (turnSlot && drawersSlot && cardsGrid && offenseSlot && maneuversSlot && spellsSlot && itemsSlot) {
+      return { turnSlot, drawersSlot, cardsGrid, offenseSlot, maneuversSlot, spellsSlot, itemsSlot };
     }
     mount.innerHTML = `
       <div id="calm-play-turn-slot"></div>
-      <div id="calm-play-offense-slot"></div>
-      <div id="calm-play-powers-slot"></div>
       <div id="calm-play-drawers-slot"></div>
+      <div id="calm-play-cards-grid" class="calm-play-cards-grid">
+        <div id="calm-play-offense-slot" class="calm-card-slot" data-card-id="offense"></div>
+        <div id="calm-play-maneuvers-slot" class="calm-card-slot" data-card-id="maneuvers"></div>
+        <div id="calm-play-spells-slot" class="calm-card-slot" data-card-id="spells"></div>
+        <div id="calm-play-items-slot" class="calm-card-slot" data-card-id="items"></div>
+      </div>
     `;
-    _dirtySlots.add('turn');
-    _dirtySlots.add('offense');
-    _dirtySlots.add('drawers');
-    _dirtySlots.add('powers');
+    ['turn', 'drawers', 'offense', 'maneuvers', 'spells', 'items'].forEach(s => _dirtySlots.add(s));
     return {
       turnSlot: document.getElementById('calm-play-turn-slot'),
-      offenseSlot: document.getElementById('calm-play-offense-slot'),
       drawersSlot: document.getElementById('calm-play-drawers-slot'),
-      powersSlot: document.getElementById('calm-play-powers-slot')
+      cardsGrid: document.getElementById('calm-play-cards-grid'),
+      offenseSlot: document.getElementById('calm-play-offense-slot'),
+      maneuversSlot: document.getElementById('calm-play-maneuvers-slot'),
+      spellsSlot: document.getElementById('calm-play-spells-slot'),
+      itemsSlot: document.getElementById('calm-play-items-slot')
     };
+  }
+
+  function _applyCardLayout(doc, slots) {
+    if (!slots || !slots.cardsGrid) return;
+    const cfg = _getCardLayout(doc);
+    const slotById = {
+      offense: slots.offenseSlot,
+      maneuvers: slots.maneuversSlot,
+      spells: slots.spellsSlot,
+      items: slots.itemsSlot
+    };
+    const currentIds = Array.from(slots.cardsGrid.children).map(el => el.getAttribute('data-card-id'));
+    const orderDiffers = currentIds.length !== cfg.order.length || cfg.order.some((id, idx) => currentIds[idx] !== id);
+    cfg.order.forEach((id, idx) => {
+      const el = slotById[id];
+      if (!el) return;
+      const isHalf = cfg.spans[id] === 'half';
+      el.classList.toggle('calm-span-half', isHalf);
+      el.classList.toggle('calm-span-full', !isHalf);
+      el.style.order = String(idx);
+      el.hidden = !el.innerHTML.trim();
+      if (orderDiffers) {
+        slots.cardsGrid.appendChild(el);
+      }
+    });
   }
 
   function render(onlySlots) {
@@ -1912,10 +1970,7 @@
     if (!mount) return;
     if (!_syncOwnership()) {
       mount.innerHTML = '';
-      _dirtySlots.add('turn');
-      _dirtySlots.add('offense');
-      _dirtySlots.add('drawers');
-      _dirtySlots.add('powers');
+      ['turn', 'drawers', 'offense', 'maneuvers', 'spells', 'items'].forEach(s => _dirtySlots.add(s));
       _closePopover();
       return;
     }
@@ -1929,28 +1984,30 @@
       ? new Set(onlySlots)
       : new Set(_dirtySlots);
     if (targetSet.size === 0) {
-      targetSet.add('turn');
-      targetSet.add('offense');
-      targetSet.add('drawers');
-      targetSet.add('powers');
+      ['turn', 'drawers', 'offense', 'maneuvers', 'spells', 'items'].forEach(s => targetSet.add(s));
     }
+
+    const needAvail = targetSet.has('maneuvers') || targetSet.has('spells');
+    const avail = needAvail ? _collectPowersAvailability(doc) : null;
 
     if (targetSet.has('turn') && slots.turnSlot) {
       slots.turnSlot.innerHTML = _renderTurnBarHtml(doc, derived);
     }
-    if (targetSet.has('offense') && slots.offenseSlot) {
-      slots.offenseSlot.innerHTML = _renderOffenseCardHtml(doc, derived);
-    }
     if (targetSet.has('drawers') && slots.drawersSlot) {
       slots.drawersSlot.innerHTML = _renderDrawersHtml(doc, derived);
     }
-    if (targetSet.has('powers') && slots.powersSlot) {
+    if (targetSet.has('offense') && slots.offenseSlot) {
+      slots.offenseSlot.innerHTML = _renderOffenseCardHtml(doc, derived);
+    }
+    if (targetSet.has('maneuvers') && slots.maneuversSlot) {
+      slots.maneuversSlot.innerHTML = _renderManeuversCardHtml(doc, avail);
+    }
+    if (targetSet.has('spells') && slots.spellsSlot) {
       const activeEl = document.activeElement;
       const preserveSearch = Boolean(activeEl && activeEl.id === 'calm-play-spell-search');
       const selStart = preserveSearch ? activeEl.selectionStart : null;
       const selEnd = preserveSearch ? activeEl.selectionEnd : null;
-      const avail = _collectPowersAvailability(doc);
-      slots.powersSlot.innerHTML = _renderPowersRailHtml(doc, avail);
+      slots.spellsSlot.innerHTML = _renderSpellsCardHtml(doc, avail);
       if (preserveSearch) {
         const nextSearch = document.getElementById('calm-play-spell-search');
         if (nextSearch) {
@@ -1961,7 +2018,11 @@
         }
       }
     }
+    if (targetSet.has('items') && slots.itemsSlot) {
+      slots.itemsSlot.innerHTML = _renderItemsCardHtml(doc);
+    }
 
+    _applyCardLayout(doc, slots);
     targetSet.forEach(s => _dirtySlots.delete(s));
   }
 
@@ -1969,10 +2030,7 @@
     if (opts && Array.isArray(opts.dirty) && opts.dirty.length > 0) {
       opts.dirty.forEach(s => _dirtySlots.add(s));
     } else {
-      _dirtySlots.add('turn');
-      _dirtySlots.add('offense');
-      _dirtySlots.add('drawers');
-      _dirtySlots.add('powers');
+      ['turn', 'drawers', 'offense', 'maneuvers', 'spells', 'items'].forEach(s => _dirtySlots.add(s));
     }
     if (_rafId) return;
     const raf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : (fn => setTimeout(fn, 0));
@@ -2086,7 +2144,8 @@
       scheduleRender();
     });
 
-    root.Actions.register('play:weapon-mode', (_el, data) => {
+    root.Actions.register('play:weapon-mode', (el, data) => {
+      if (el && el.disabled) return;
       if (data && data.modeId && typeof root.selectActiveWeaponMode === 'function') {
         root.selectActiveWeaponMode(data.modeId);
         scheduleRender({ dirty: ['offense'] });
@@ -2146,24 +2205,13 @@
       }
     });
 
-    root.Actions.register('play:powers-tab', (_el, data) => {
-      const next = data && data.tab;
-      if (next === 'spells' || next === 'maneuvers' || next === 'items') {
-        _powersTab = next;
-        try { localStorage.setItem(STORAGE_POWERS_TAB, next); } catch (err) {
-          if (typeof root.reportError === 'function') root.reportError('sheet_play:tabPref', err);
-        }
-        render(['powers']);
-      }
-    });
-
     root.Actions.register('play:spell-role', (_el, data) => {
       const role = (data && data.role) || 'all';
       _spellRole = role;
       if (role !== 'all' && typeof root.switchCombatSpellCategory === 'function') {
         root.switchCombatSpellCategory(role);
       }
-      render(['powers']);
+      render(['spells']);
     });
 
     root.Actions.register('play:spell-search', (el) => {
@@ -2178,7 +2226,7 @@
     root.Actions.register('play:select-spell', (_el, data) => {
       if (data && data.spellName && typeof root.selectCombatSpellDirect === 'function') {
         root.selectCombatSpellDirect(data.spellName, data.sourceKey || 'spontaneous');
-        scheduleRender({ dirty: ['powers'] });
+        scheduleRender({ dirty: ['spells'] });
       }
     });
 
@@ -2334,7 +2382,7 @@
     root.Actions.register('play:select-stance', (_el, data) => {
       if (data && data.stanceName !== undefined && typeof root.selectStanceDirectly === 'function') {
         root.selectStanceDirectly(escape(data.stanceName));
-        scheduleRender({ dirty: ['turn', 'offense', 'powers'] });
+        scheduleRender({ dirty: ['turn', 'offense', 'maneuvers'] });
       }
     });
 
@@ -2342,14 +2390,14 @@
       const idx = Number(data && data.idx);
       if (!Number.isNaN(idx) && typeof root.useOrRecoverManeuver === 'function') {
         root.useOrRecoverManeuver(idx);
-        scheduleRender({ dirty: ['turn', 'drawers', 'powers'] });
+        scheduleRender({ dirty: ['turn', 'drawers', 'maneuvers'] });
       }
     });
 
     root.Actions.register('play:recover-maneuvers', () => {
       if (typeof root.recoverAllManeuvers === 'function') {
         root.recoverAllManeuvers();
-        scheduleRender({ dirty: ['turn', 'drawers', 'powers'] });
+        scheduleRender({ dirty: ['turn', 'drawers', 'maneuvers'] });
       }
     });
 
@@ -2378,22 +2426,107 @@
 
     root.Actions.register('play:toggle-section', (_el, data) => {
       const sec = data && data.section;
-      if (sec === 'offense' || sec === 'spells' || sec === 'maneuvers' || sec === 'items' || sec === 'powers') {
+      if (sec === 'offense' || sec === 'maneuvers' || sec === 'spells' || sec === 'items') {
         _collapsed[sec] = !_collapsed[sec];
         _saveCollapsedPrefs();
-        render([sec === 'offense' ? 'offense' : 'powers']);
+        render([sec]);
       }
     });
 
-    root.Actions.register('play:powers-layout', (_el, data) => {
-      const lay = data && data.layout;
-      if (lay === 'stacked' || lay === 'tabbed') {
-        _powersLayout = lay;
-        try { localStorage.setItem(STORAGE_POWERS_LAYOUT_KEY, lay); } catch (err) {
-          if (typeof root.reportError === 'function') root.reportError('sheet_play:layoutPref', err);
-        }
-        render(['powers']);
-      }
+    function _getVisibleCardIds(doc) {
+      const avail = _collectPowersAvailability(doc);
+      return ['offense', avail.hasManeuvers ? 'maneuvers' : null, avail.hasSpells ? 'spells' : null, 'items'].filter(Boolean);
+    }
+
+    function _renderLayoutPopoverHtml(doc) {
+      const cfg = _getCardLayout(doc);
+      const visibleSet = new Set(_getVisibleCardIds(doc));
+      const visibleOrder = cfg.order.filter(id => visibleSet.has(id));
+      return `
+        <div class="calm-layout-list">
+          ${visibleOrder.map((id, idx) => {
+            const meta = CARD_META[id] || { icon: '▫️', label: id };
+            const span = cfg.spans[id] === 'half' ? 'half' : 'full';
+            return `
+              <div class="calm-layout-row" draggable="true" data-layout-card-id="${_escAttr(id)}">
+                <span class="calm-layout-handle" aria-hidden="true" title="Drag to reorder">⋮⋮</span>
+                <span class="calm-layout-label">${meta.icon} ${_escHtml(meta.label)}</span>
+                <div class="calm-layout-move-group">
+                  <button type="button" class="calm-layout-move-btn" data-action="play:layout-move" data-card-id="${_escAttr(id)}" data-dir="-1" ${idx === 0 ? 'disabled' : ''} title="Move up">↑</button>
+                  <button type="button" class="calm-layout-move-btn" data-action="play:layout-move" data-card-id="${_escAttr(id)}" data-dir="1" ${idx === visibleOrder.length - 1 ? 'disabled' : ''} title="Move down">↓</button>
+                </div>
+                <div class="calm-layout-span-seg" role="group" aria-label="${_escAttr(meta.label)} width">
+                  <button type="button" class="calm-layout-span-btn${span === 'full' ? ' active' : ''}" data-action="play:layout-span" data-card-id="${_escAttr(id)}" data-span="full">Full</button>
+                  <button type="button" class="calm-layout-span-btn${span === 'half' ? ' active' : ''}" data-action="play:layout-span" data-card-id="${_escAttr(id)}" data-span="half">Half</button>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+        <div class="calm-layout-footer">
+          <button type="button" class="calm-tool-btn" data-action="play:layout-reset">↺ Reset Default</button>
+        </div>
+      `;
+    }
+
+    function _refreshOpenLayoutPopover(doc, anchorEl) {
+      const anchor = anchorEl || _layoutPopoverAnchor || document.querySelector('[data-action="play:layout-menu"]');
+      if (!anchor) return;
+      _layoutPopoverAnchor = anchor;
+      _showPopover(anchor, '⚙️ Play Layout', _renderLayoutPopoverHtml(doc));
+    }
+
+    root.Actions.register('play:layout-menu', (el, _data, ev) => {
+      if (ev) ev.stopPropagation();
+      const doc = _getDoc();
+      if (!doc) return;
+      _refreshOpenLayoutPopover(doc, el);
+    });
+
+    root.Actions.register('play:layout-move', (_el, data) => {
+      const doc = _getDoc();
+      const cardId = data && data.cardId;
+      const dir = Number(data && data.dir) || 0;
+      if (!doc || !cardId || !dir) return;
+      const cfg = _getCardLayout(doc);
+      const visible = _getVisibleCardIds(doc);
+      const visOrder = cfg.order.filter(id => visible.includes(id));
+      const pos = visOrder.indexOf(cardId);
+      const nextPos = pos + (dir < 0 ? -1 : 1);
+      if (pos < 0 || nextPos < 0 || nextPos >= visOrder.length) return;
+      const swapId = visOrder[nextPos];
+      const iA = cfg.order.indexOf(cardId);
+      const iB = cfg.order.indexOf(swapId);
+      if (iA < 0 || iB < 0) return;
+      const tmp = cfg.order[iA];
+      cfg.order[iA] = cfg.order[iB];
+      cfg.order[iB] = tmp;
+      _saveCardLayout(doc, cfg);
+      const mount = document.getElementById('calm-play-root');
+      if (mount) _applyCardLayout(doc, _ensurePlayShell(mount));
+      _refreshOpenLayoutPopover(doc, null);
+    });
+
+    root.Actions.register('play:layout-span', (_el, data) => {
+      const doc = _getDoc();
+      const cardId = data && data.cardId;
+      const span = (data && data.span) === 'half' ? 'half' : 'full';
+      if (!doc || !DEFAULT_CARD_ORDER.includes(cardId)) return;
+      const cfg = _getCardLayout(doc);
+      cfg.spans[cardId] = span;
+      _saveCardLayout(doc, cfg);
+      const mount = document.getElementById('calm-play-root');
+      if (mount) _applyCardLayout(doc, _ensurePlayShell(mount));
+      _refreshOpenLayoutPopover(doc, null);
+    });
+
+    root.Actions.register('play:layout-reset', () => {
+      const doc = _getDoc();
+      if (!doc) return;
+      _saveCardLayout(doc, _normalizeCardLayout(null));
+      const mount = document.getElementById('calm-play-root');
+      if (mount) _applyCardLayout(doc, _ensurePlayShell(mount));
+      _refreshOpenLayoutPopover(doc, null);
     });
 
     root.Actions.register('play:check-spark', (el, data, ev) => {
@@ -2424,15 +2557,20 @@
             return;
           }
           if (sl.length === 1 && sl[0] === 'combat') {
-            scheduleRender({ dirty: ['turn', 'offense', 'drawers'] });
+            scheduleRender({ dirty: ['turn', 'drawers', 'offense'] });
             return;
           }
-          const dirty = [];
-          if (sl.some(s => s === 'combat' || s === 'hp' || s === 'effects')) dirty.push('turn');
-          if (sl.some(s => s === 'combat' || s === 'abilities' || s === 'inventory' || s === 'effects')) dirty.push('offense', 'drawers');
-          if (sl.some(s => s === 'spells' || s === 'abilities' || s === 'inventory' || s === 'effects')) dirty.push('powers');
-          if (sl.includes('defense') && !dirty.includes('drawers')) dirty.push('drawers');
-          scheduleRender({ dirty: dirty.length > 0 ? dirty : undefined });
+          const dirty = new Set();
+          if (sl.some(s => s === 'combat' || s === 'hp' || s === 'effects')) dirty.add('turn');
+          if (sl.some(s => s === 'combat' || s === 'abilities' || s === 'inventory' || s === 'effects')) {
+            dirty.add('offense');
+            dirty.add('drawers');
+            dirty.add('maneuvers');
+          }
+          if (sl.some(s => s === 'spells' || s === 'abilities' || s === 'effects')) dirty.add('spells');
+          if (sl.some(s => s === 'inventory' || s === 'abilities' || s === 'effects')) dirty.add('items');
+          if (sl.includes('defense')) dirty.add('drawers');
+          scheduleRender({ dirty: dirty.size > 0 ? Array.from(dirty) : undefined });
         }
       });
     }
@@ -2442,9 +2580,60 @@
         const pop = document.getElementById('calm-play-popover');
         if (!pop || pop.hidden) return;
         if (ev.target.closest('#calm-play-popover')) return;
-        if (ev.target.closest('.calm-round-btn') || ev.target.closest('[data-action="play:mod-info"]') || ev.target.closest('[data-action="play:spell-info"]') || ev.target.closest('[data-action="play:maneuver-info"]') || ev.target.closest('[data-action="play:row-more"]') || ev.target.closest('[data-action="play:check-spark"]') || ev.target.closest('[data-action="play:cast-spell"]')) return;
+        if (ev.target.closest('.calm-round-btn') || ev.target.closest('[data-action="play:mod-info"]') || ev.target.closest('[data-action="play:spell-info"]') || ev.target.closest('[data-action="play:maneuver-info"]') || ev.target.closest('[data-action="play:row-more"]') || ev.target.closest('[data-action="play:check-spark"]') || ev.target.closest('[data-action="play:cast-spell"]') || ev.target.closest('[data-action="play:layout-menu"]')) return;
         _closePopover();
       });
+
+      const popEl = document.getElementById('calm-play-popover');
+      if (popEl) {
+        popEl.addEventListener('dragstart', (ev) => {
+          const row = ev.target && ev.target.closest ? ev.target.closest('[data-layout-card-id]') : null;
+          if (!row) return;
+          _dragLayoutCardId = row.getAttribute('data-layout-card-id');
+          row.classList.add('dragging');
+          if (ev.dataTransfer) {
+            ev.dataTransfer.effectAllowed = 'move';
+            ev.dataTransfer.setData('text/plain', _dragLayoutCardId || '');
+          }
+        });
+        popEl.addEventListener('dragend', () => {
+          _dragLayoutCardId = null;
+          popEl.querySelectorAll('.calm-layout-row').forEach(r => r.classList.remove('dragging', 'drag-over'));
+        });
+        popEl.addEventListener('dragover', (ev) => {
+          const row = ev.target && ev.target.closest ? ev.target.closest('[data-layout-card-id]') : null;
+          if (!row || !_dragLayoutCardId) return;
+          ev.preventDefault();
+          if (ev.dataTransfer) ev.dataTransfer.dropEffect = 'move';
+          popEl.querySelectorAll('.calm-layout-row.drag-over').forEach(r => { if (r !== row) r.classList.remove('drag-over'); });
+          row.classList.add('drag-over');
+        });
+        popEl.addEventListener('dragleave', (ev) => {
+          const row = ev.target && ev.target.closest ? ev.target.closest('[data-layout-card-id]') : null;
+          if (row) row.classList.remove('drag-over');
+        });
+        popEl.addEventListener('drop', (ev) => {
+          const row = ev.target && ev.target.closest ? ev.target.closest('[data-layout-card-id]') : null;
+          const targetId = row ? row.getAttribute('data-layout-card-id') : null;
+          if (!row || !targetId || !_dragLayoutCardId || targetId === _dragLayoutCardId) return;
+          ev.preventDefault();
+          const doc = _getDoc();
+          if (!doc) return;
+          const cfg = _getCardLayout(doc);
+          const fromIdx = cfg.order.indexOf(_dragLayoutCardId);
+          const toIdx = cfg.order.indexOf(targetId);
+          if (fromIdx >= 0 && toIdx >= 0) {
+            const [moved] = cfg.order.splice(fromIdx, 1);
+            cfg.order.splice(toIdx, 0, moved);
+            _saveCardLayout(doc, cfg);
+            const mount = document.getElementById('calm-play-root');
+            if (mount) _applyCardLayout(doc, _ensurePlayShell(mount));
+            _dragLayoutCardId = null;
+            const anchor = _layoutPopoverAnchor || document.querySelector('[data-action="play:layout-menu"]');
+            if (anchor) _showPopover(anchor, '⚙️ Play Layout', _renderLayoutPopoverHtml(doc));
+          }
+        });
+      }
 
       document.addEventListener('keydown', (ev) => {
         if (ev.key === 'Escape') {

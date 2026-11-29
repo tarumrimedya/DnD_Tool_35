@@ -1303,14 +1303,15 @@
     border-color: var(--calm-accent);
   }
   .calm-action-chips {
-    display: grid;
-    grid-template-columns: repeat(4, 72px);
-    gap: 6px;
+    display: flex;
+    align-items: center;
     justify-content: center;
+    gap: 6px;
+    flex-wrap: nowrap;
   }
   .calm-act-chip {
     height: 32px;
-    padding: 0 6px;
+    padding: 0 10px;
     border-radius: 7px;
     border: 1px solid var(--calm-border);
     background: var(--calm-inset);
@@ -1324,6 +1325,10 @@
     cursor: pointer;
     white-space: nowrap;
     transition: opacity 120ms ease, border-color 120ms ease;
+  }
+  html[data-sheet-shell="calm"][data-calm-right-pinned="1"] .calm-act-chip {
+    padding: 0 7px;
+    font-size: 10.5px;
   }
   .calm-act-chip:hover {
     border-color: var(--calm-border-strong);
@@ -1679,6 +1684,11 @@
     border-color: var(--calm-accent);
     color: var(--calm-text);
   }
+  .calm-wep-mode-pill:disabled,
+  .calm-wep-mode-pill.disabled {
+    opacity: 0.42;
+    cursor: not-allowed;
+  }
 
   /* Hand / Weapon / TWF Cards */
   .calm-play-hand-grid {
@@ -1860,10 +1870,18 @@
     background: var(--calm-inset);
     border: 1px solid var(--calm-border);
   }
+  .calm-pa-stepper.active {
+    background: var(--calm-crimson-soft);
+    border-color: color-mix(in srgb, var(--calm-crimson) 45%, transparent);
+  }
   .calm-pa-lbl {
     font-size: 11px;
     font-weight: 600;
     color: var(--calm-text-secondary);
+  }
+  .calm-pa-stepper.active .calm-pa-lbl,
+  .calm-pa-stepper.active .calm-step-val {
+    color: #fecdd3;
   }
   .calm-step-btn {
     width: 18px;
@@ -1996,9 +2014,12 @@
     border-top: 1px solid var(--calm-border);
   }
   .calm-special-list {
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .calm-card-slot.calm-span-half .calm-special-list {
+    grid-template-columns: 1fr;
   }
   .calm-special-row {
     display: flex;
@@ -2086,18 +2107,27 @@
     color: var(--calm-text-secondary);
   }
 
-  /* Semantic 2px Top Hairlines & Collapsible Play Sections */
-  .calm-section-offense {
-    border-top: 2px solid color-mix(in srgb, var(--calm-crimson) 65%, transparent);
+  /* Semantic 3px Left Accent Stripes & Collapsible Play Sections */
+  .calm-layout-trigger {
+    margin-left: auto;
   }
-  .calm-section-spells {
-    border-top: 2px solid color-mix(in srgb, var(--calm-violet) 65%, transparent);
+  .calm-play-cards-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    align-items: start;
   }
-  .calm-section-maneuvers {
-    border-top: 2px solid color-mix(in srgb, var(--calm-crimson) 65%, transparent);
+  .calm-card-slot {
+    min-width: 0;
   }
-  .calm-section-items {
-    border-top: 2px solid color-mix(in srgb, var(--calm-emerald) 65%, transparent);
+  .calm-card-slot.calm-span-full {
+    grid-column: 1 / -1;
+  }
+  .calm-card-slot.calm-span-half {
+    grid-column: span 1;
+  }
+  .calm-card-slot[hidden] {
+    display: none;
   }
   .calm-collapse-btn {
     height: 24px;
@@ -2125,50 +2155,6 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-  }
-  .calm-powers-mode-bar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    margin-bottom: 8px;
-  }
-  .calm-powers-mode-acts {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-  .calm-layout-seg {
-    display: inline-grid;
-    grid-template-columns: repeat(2, 1fr);
-    padding: 2px;
-    gap: 2px;
-    border-radius: 6px;
-    background: var(--calm-inset);
-    border: 1px solid var(--calm-border);
-  }
-  .calm-layout-btn {
-    height: 24px;
-    padding: 0 9px;
-    border-radius: 4px;
-    font-size: 11px;
-    font-weight: 700;
-    color: var(--calm-text-secondary);
-    cursor: pointer;
-    white-space: nowrap;
-  }
-  .calm-layout-btn:hover {
-    color: var(--calm-text);
-  }
-  .calm-layout-btn.active {
-    background: var(--calm-elevated);
-    color: var(--calm-text);
-    box-shadow: inset 0 0 0 1px var(--calm-border-strong);
-  }
-  .calm-stacked-stack {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
   }
   .calm-stacked-card {
     background: var(--calm-surface);
@@ -2209,6 +2195,117 @@
     border-radius: var(--calm-card-radius);
     box-shadow: var(--calm-shadow-sm);
     overflow: hidden;
+  }
+
+  /* Uniform 3px Left Semantic Borders (after base card rules) */
+  .calm-play-card.calm-section-offense,
+  .calm-stacked-card.calm-section-offense {
+    border-left: 3px solid color-mix(in srgb, var(--calm-crimson) 75%, transparent);
+  }
+  .calm-stacked-card.calm-section-maneuvers {
+    border-left: 3px solid color-mix(in srgb, var(--calm-cyan) 75%, transparent);
+  }
+  .calm-stacked-card.calm-section-spells {
+    border-left: 3px solid color-mix(in srgb, var(--calm-violet) 75%, transparent);
+  }
+  .calm-stacked-card.calm-section-items {
+    border-left: 3px solid color-mix(in srgb, var(--calm-emerald) 75%, transparent);
+  }
+  .calm-play-drawer.calm-section-reactions {
+    border-left: 3px solid color-mix(in srgb, var(--calm-accent) 75%, transparent);
+  }
+
+  /* Layout Popover Controls */
+  .calm-layout-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .calm-layout-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 8px;
+    border-radius: 7px;
+    background: var(--calm-inset);
+    border: 1px solid var(--calm-border);
+  }
+  .calm-layout-row.dragging {
+    opacity: 0.5;
+  }
+  .calm-layout-row.drag-over {
+    border-color: var(--calm-accent);
+    background: var(--calm-accent-soft);
+  }
+  .calm-layout-handle {
+    cursor: grab;
+    color: var(--calm-text-muted);
+    font-size: 12px;
+    user-select: none;
+  }
+  .calm-layout-label {
+    flex: 1;
+    min-width: 0;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--calm-text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .calm-layout-move-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+  }
+  .calm-layout-move-btn {
+    width: 22px;
+    height: 22px;
+    border-radius: 4px;
+    background: var(--calm-surface);
+    border: 1px solid var(--calm-border);
+    color: var(--calm-text-secondary);
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .calm-layout-move-btn:hover:not(:disabled) {
+    color: var(--calm-text);
+    border-color: var(--calm-border-strong);
+  }
+  .calm-layout-move-btn:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+  }
+  .calm-layout-span-seg {
+    display: inline-grid;
+    grid-template-columns: repeat(2, 1fr);
+    padding: 2px;
+    gap: 2px;
+    border-radius: 5px;
+    background: var(--calm-surface);
+    border: 1px solid var(--calm-border);
+  }
+  .calm-layout-span-btn {
+    height: 20px;
+    padding: 0 7px;
+    border-radius: 4px;
+    font-size: 10.5px;
+    font-weight: 700;
+    color: var(--calm-text-secondary);
+    cursor: pointer;
+  }
+  .calm-layout-span-btn.active {
+    background: var(--calm-elevated);
+    color: var(--calm-text);
+    box-shadow: inset 0 0 0 1px var(--calm-border-strong);
+  }
+  .calm-layout-footer {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 8px;
+    padding-top: 6px;
+    border-top: 1px solid var(--calm-border);
   }
   .calm-drawer-head {
     width: 100%;
@@ -2912,6 +3009,14 @@
     flex-direction: column;
     gap: 5px;
   }
+  .calm-items-pane .calm-spell-rows {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .calm-card-slot.calm-span-half .calm-items-pane .calm-spell-rows {
+    grid-template-columns: 1fr;
+  }
   .calm-empty-note {
     padding: 12px;
     border-radius: 7px;
@@ -2980,5 +3085,31 @@
 @media (min-width: 1024px) and (max-width: 1119px) {
   html[data-sheet-shell="calm"] #calm-topbar {
     grid-template-columns: minmax(72px, 1fr) auto minmax(0, 1fr);
+  }
+}
+
+@media (min-width: 1024px) and (max-width: 1180px) {
+  html[data-sheet-shell="calm"] .calm-special-list,
+  html[data-sheet-shell="calm"] .calm-items-pane .calm-spell-rows {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (min-width: 1024px) and (max-width: 1359px) {
+  html[data-sheet-shell="calm"] .calm-card-slot.calm-span-half {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (min-width: 1024px) and (max-width: 1400px) {
+  html[data-sheet-shell="calm"][data-calm-right-pinned="1"] .calm-special-list,
+  html[data-sheet-shell="calm"][data-calm-right-pinned="1"] .calm-items-pane .calm-spell-rows {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (min-width: 1024px) and (max-width: 1599px) {
+  html[data-sheet-shell="calm"][data-calm-right-pinned="1"] .calm-card-slot.calm-span-half {
+    grid-column: 1 / -1;
   }
 }
