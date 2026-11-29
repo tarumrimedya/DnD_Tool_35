@@ -1406,16 +1406,21 @@
         meta: { label: isFullHeal ? 'Long Rest (Full Recovery)' : 'Long Rest (8h Natural Healing)' }
       });
       const out = (typeof CharStore.getLastOutcome === 'function' ? CharStore.getLastOutcome() : null) || {};
+      const isCalmOwned = Boolean(typeof window !== 'undefined' && window.Sheet && window.Sheet.regions && window.Sheet.regions.owns('combat'));
       if (typeof renderActionEconomy === 'function') {
         renderActionEconomy();
       }
-      if (typeof renderHUD === 'function') {
-        try { renderHUD({ skipRecompute: true }); } catch (e) { console.warn('renderHUD immediate rest error:', e); }
+      if (!isCalmOwned) {
+        if (typeof renderHUD === 'function') {
+          try { renderHUD({ skipRecompute: true }); } catch (e) { console.warn('renderHUD immediate rest error:', e); }
+        }
+        try { updateRoundDisplays(); } catch (e) { console.warn('updateRoundDisplays error in rest:', e); }
+        try { if (typeof renderManeuvers === 'function') renderManeuvers(); } catch (e) { console.warn('renderManeuvers error in rest:', e); }
+        try { if (typeof renderSpellSlots === 'function') renderSpellSlots(); } catch (e) { console.warn('renderSpellSlots error in rest:', e); }
+        try { renderAll({ skipRecompute: true }); } catch (e) { console.warn('renderAll error in rest:', e); }
+      } else {
+        try { renderAll({ allTabs: false, skipRecompute: true }); } catch (e) { console.warn('renderAll error in rest:', e); }
       }
-      try { updateRoundDisplays(); } catch (e) { console.warn('updateRoundDisplays error in rest:', e); }
-      try { if (typeof renderManeuvers === 'function') renderManeuvers(); } catch (e) { console.warn('renderManeuvers error in rest:', e); }
-      try { if (typeof renderSpellSlots === 'function') renderSpellSlots(); } catch (e) { console.warn('renderSpellSlots error in rest:', e); }
-      try { renderAll({ skipRecompute: true }); } catch (e) { console.warn('renderAll error in rest:', e); }
 
       const maxHp = Number(out.maxHp ?? character.hp?.max) || (Number(character.level || 1) * 10) || 10;
       const curHp = Number(out.currentHp ?? character.hp?.current) || maxHp;
@@ -1426,7 +1431,14 @@
       const hasRingOfSustenance = Boolean(out.hasRingOfSustenance);
 
       const details = [];
-      details.push(isFullHeal ? `Full HP (${curHp}/${maxHp})` : `+${hpGain} HP Natural Healing (${curHp}/${maxHp})`);
+      if (isFullHeal) {
+        details.push(`Full HP (${curHp}/${maxHp})`);
+      } else if (hpGain === 0 && curHp >= maxHp) {
+        const naturalRate = Math.max(1, Number(character.level) || 1);
+        details.push(`HP Already Full (${curHp}/${maxHp} · RAW: +${naturalRate} HP/night)`);
+      } else {
+        details.push(`+${hpGain} HP Natural Healing (${curHp}/${maxHp})`);
+      }
       const totalReadyLong = (character.tomeOfBattle?.readiedManeuvers || []).filter(m => !m.expended).length;
       details.push(`All spells and ${totalReadyLong} maneuvers readied`);
       if (refreshedDailyItems > 0 || refreshedDailyFeats > 0) details.push(`${refreshedDailyItems + refreshedDailyFeats} Daily Item/Feat charges refreshed`);
@@ -1494,15 +1506,20 @@
         meta: { label: `Short Rest (${minutes} min)` }
       });
       const out = (typeof CharStore.getLastOutcome === 'function' ? CharStore.getLastOutcome() : null) || {};
+      const isCalmOwned = Boolean(typeof window !== 'undefined' && window.Sheet && window.Sheet.regions && window.Sheet.regions.owns('combat'));
       if (typeof renderActionEconomy === 'function') {
         renderActionEconomy();
       }
-      if (typeof renderHUD === 'function') {
-        try { renderHUD({ skipRecompute: true }); } catch (e) { console.warn('renderHUD immediate short rest error:', e); }
+      if (!isCalmOwned) {
+        if (typeof renderHUD === 'function') {
+          try { renderHUD({ skipRecompute: true }); } catch (e) { console.warn('renderHUD immediate short rest error:', e); }
+        }
+        try { updateRoundDisplays(); } catch (e) { console.warn('updateRoundDisplays error in short rest:', e); }
+        try { if (typeof renderManeuvers === 'function') renderManeuvers(); } catch (e) { console.warn('renderManeuvers error in short rest:', e); }
+        try { renderAll({ skipRecompute: true }); } catch (e) { console.warn('renderAll error in short rest:', e); }
+      } else {
+        try { renderAll({ allTabs: false, skipRecompute: true }); } catch (e) { console.warn('renderAll error in short rest:', e); }
       }
-      try { updateRoundDisplays(); } catch (e) { console.warn('updateRoundDisplays error in short rest:', e); }
-      try { if (typeof renderManeuvers === 'function') renderManeuvers(); } catch (e) { console.warn('renderManeuvers error in short rest:', e); }
-      try { renderAll({ skipRecompute: true }); } catch (e) { console.warn('renderAll error in short rest:', e); }
 
       const refreshedManeuvers = Number(out.refreshedManeuvers) || 0;
       const reReadiedCount = Number(out.reReadiedCount) || 0;
@@ -7751,7 +7768,9 @@
         label: `Weapon Mode: ${wep.name}`,
         meta: { label: `Weapon Mode: ${wep.name}`, cloudSync: false }
       });
-      recalculateOffense();
+      if (!(typeof window !== 'undefined' && window.Sheet && window.Sheet.regions && window.Sheet.regions.owns('combat'))) {
+        recalculateOffense();
+      }
     }
 
     // ====================================================
@@ -8317,33 +8336,92 @@
         if (out && out.max !== undefined) remMax = out.max;
       }
 
+      if (typeof consumeActionEconomy === 'function') {
+        consumeActionEconomy(opt.action || item.action || 'standard', `${item.name}${opt.label ? ' (' + opt.label + ')' : ''}`);
+      }
+
       if (opt.dice) {
-        rollSpellOrManeuverFormula(opt.dice, `${item.name} (${opt.label})`, { name: item.name, effectType: opt.effectType || 'heal' });
+        if ((opt.effectType || 'heal') === 'heal' && typeof parseAndRollDiceFormula === 'function') {
+          const parsedHeal = parseAndRollDiceFormula(opt.dice);
+          if (parsedHeal) {
+            const healAmt = Math.max(0, Number(parsedHeal.grandTotal) || 0);
+            if (healAmt > 0 && typeof CharStore !== 'undefined' && typeof CharStore.dispatch === 'function') {
+              CharStore.dispatch({
+                type: 'hud/adjustHp',
+                payload: { mode: 'heal', amount: healAmt },
+                meta: { label: `${item.name} Heal (+${healAmt})`, cloudSync: false }
+              });
+            }
+            const diceSummary = parsedHeal.diceGroups.map(g => `${g.notation}: [${g.rolls.join(', ')}]`).join(' + ');
+            const breakdownStr = `${diceSummary || opt.dice} = +${healAmt} HP • Remaining: ${remCur}/${remMax} ${dc.unit || 'charges'}.`;
+            if (typeof addDiceHistoryEntry === 'function') {
+              addDiceHistoryEntry({
+                icon: '💚',
+                title: `${item.name} (${opt.label || 'Heal'})`,
+                formula: opt.dice,
+                breakdown: breakdownStr,
+                total: `+${healAmt} HP`
+              });
+            } else if (typeof showDiceTopToast === 'function') {
+              showDiceTopToast({
+                icon: '💚',
+                title: `${item.name} (${opt.label || 'Heal'})`,
+                breakdown: breakdownStr,
+                total: `+${healAmt} HP`
+              });
+            }
+            if (window.Sheet && window.Sheet.results && typeof window.Sheet.results.publish === 'function') {
+              window.Sheet.results.publish({
+                kind: 'heal',
+                title: `${item.name} (${opt.label || 'Heal'})`,
+                summary: `+${healAmt} HP`,
+                total: `+${healAmt} HP`,
+                formula: opt.dice,
+                breakdown: breakdownStr
+              });
+            }
+          } else {
+            rollSpellOrManeuverFormula(opt.dice, `${item.name} (${opt.label})`, { name: item.name, effectType: opt.effectType || 'heal' });
+          }
+        } else {
+          rollSpellOrManeuverFormula(opt.dice, `${item.name} (${opt.label})`, { name: item.name, effectType: opt.effectType || 'heal' });
+        }
       } else if (opt.type === 'haste') {
+        const bd = `Haste active for 1 round (+1 Attack, +1 Dodge AC, +30 ft Speed, +1 extra attack on Full Attack). Remaining: ${remCur}/${remMax} Rounds.`;
         showDiceTopToast({
           icon: '🏃',
           title: 'Boots of Speed Active!',
-          breakdown: `Haste active for 1 round (+1 Attack, +1 Dodge AC, +30 ft Speed, +1 extra attack on Full Attack). Remaining: ${remCur}/${remMax} Rounds.`,
+          breakdown: bd,
           total: '+1 Rd Haste'
         });
+        if (window.Sheet && window.Sheet.results && typeof window.Sheet.results.publish === 'function') {
+          window.Sheet.results.publish({ kind: 'buff', title: 'Boots of Speed Active!', summary: '+1 Rd Haste', total: '+1 Rd', breakdown: bd });
+        }
       } else if (opt.type === 'buff' && opt.buffName) {
+        const bd = `Applied to active buffs for 1 round. Remaining: ${remCur}/${remMax} ${dc.unit || 'charges'}.`;
         showDiceTopToast({
           icon: '⚡',
           title: `${opt.buffName} Active!`,
-          breakdown: `Applied to active buffs for 1 round. Remaining: ${remCur}/${remMax} ${dc.unit || 'charges'}.`,
+          breakdown: bd,
           total: 'Active'
         });
+        if (window.Sheet && window.Sheet.results && typeof window.Sheet.results.publish === 'function') {
+          window.Sheet.results.publish({ kind: 'buff', title: `${opt.buffName} Active!`, summary: '1 Rd Buff', total: 'Active', breakdown: bd });
+        }
       } else {
+        const bd = `${opt.label || opt.note || 'Spent 1 charge'}. Remaining: ${remCur}/${remMax} ${dc.unit || 'charges'}.`;
         showDiceTopToast({
           icon: '⚡',
           title: `Used ${item.name}!`,
-          breakdown: `${opt.label || opt.note || 'Spent 1 charge'}. Remaining: ${remCur}/${remMax} ${dc.unit || 'charges'}.`,
+          breakdown: bd,
           total: `${remCur}/${remMax}`
         });
+        if (window.Sheet && window.Sheet.results && typeof window.Sheet.results.publish === 'function') {
+          window.Sheet.results.publish({ kind: 'item', title: `Used ${item.name}`, summary: `${remCur}/${remMax}`, total: `${remCur}/${remMax}`, breakdown: bd });
+        }
       }
 
       renderAll({ skipRecompute: true });
-      renderAll();
     }
 
     function renderConsumables(containerOverride, sheetOverride) {

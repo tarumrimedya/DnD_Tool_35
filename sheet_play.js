@@ -1823,7 +1823,7 @@
       });
     }
 
-    if (typeof root.renderAll === 'function') root.renderAll();
+    if (typeof root.renderAll === 'function') root.renderAll({ skipRecompute: true });
     else scheduleRender();
     return { mm, finalLvl };
   }
@@ -2174,10 +2174,10 @@
       _undoBanner = null;
       if (root.CharStore && typeof root.CharStore.undo === 'function') {
         root.CharStore.undo();
+      } else {
+        scheduleRender();
       }
       if (typeof root.updateActionEconomyUI === 'function') root.updateActionEconomyUI();
-      if (typeof root.renderAll === 'function') root.renderAll({ skipRecompute: true });
-      scheduleRender();
     });
 
     root.Actions.register('play:weapon-mode', (el, data) => {
@@ -2244,8 +2244,8 @@
     root.Actions.register('play:spell-role', (_el, data) => {
       const role = (data && data.role) || 'all';
       _spellRole = role;
-      if (role !== 'all' && typeof root.switchCombatSpellCategory === 'function') {
-        root.switchCombatSpellCategory(role);
+      if (role !== 'all') {
+        root.currentActiveCombatSpellCategory = role;
       }
       render(['spells']);
     });

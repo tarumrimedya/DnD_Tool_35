@@ -3967,6 +3967,14 @@ const RuleEngine = {
       if (b && typeof b === 'object' && Boolean(b.active)) addEntry(b, 'Buff', 'buffs');
     });
 
+    // Active Tome of Battle Stance (V3 effects[] such as Punishing Stance -2 AC / +1d6 damage)
+    const activeStanceName = String(ch.tomeOfBattle?.activeStance || ch.activeStance || '').trim();
+    if (activeStanceName && activeStanceName.toLowerCase() !== 'none') {
+      const stancesKnown = Array.isArray(ch.tomeOfBattle?.stancesKnown) ? ch.tomeOfBattle.stancesKnown : [];
+      const knownHit = stancesKnown.find(s => s && String(s.name || '').trim().toLowerCase() === activeStanceName.toLowerCase());
+      addEntry(knownHit || activeStanceName, 'Stance', 'activeStance');
+    }
+
     // Collect active 5-subsystem entries (shaped Soulmelds, bound Vestiges, active Powers/Mysteries/Utterances)
     const soulmeldList = Array.isArray(ch.incarnum?.soulmelds) ? ch.incarnum.soulmelds : (Array.isArray(ch.soulmelds) ? ch.soulmelds : []);
     const vestigeList = Array.isArray(ch.pactMagic?.vestiges) ? ch.pactMagic.vestiges : (Array.isArray(ch.pact?.vestiges) ? ch.pact.vestiges : (Array.isArray(ch.vestiges) ? ch.vestiges : []));
@@ -11440,7 +11448,7 @@ const RuleEngine = {
         if (s.name) processedLegoSourceNames.add(String(s.name).toLowerCase().trim());
       }
     });
-    const validExtraLegoSources = new Set(['legoEntries', 'classFeatures', 'soulmelds', 'vestiges', 'powers', 'mysteries', 'utterances', 'race', 'familiarMasterBonus']);
+    const validExtraLegoSources = new Set(['legoEntries', 'classFeatures', 'soulmelds', 'vestiges', 'powers', 'mysteries', 'utterances', 'race', 'familiarMasterBonus', 'activeStance']);
     (legoEval.entries || []).forEach(le => {
       if (!le) return;
       if (!validExtraLegoSources.has(le._legoSource) && le._autoUnlocked !== true) {
@@ -11474,7 +11482,7 @@ const RuleEngine = {
         leToApply = this.evaluateV3Entry(Object.assign({}, le, { _v3Evaluated: false, modifiers: [] }), leCtx);
       }
       const isRaceLego = le._legoSource === 'race';
-      const isBuffOrSubsysLego = ['powers', 'soulmelds', 'vestiges', 'mysteries', 'utterances', 'buffs', 'activeLegoBuffs'].includes(le._legoSource);
+      const isBuffOrSubsysLego = ['powers', 'soulmelds', 'vestiges', 'mysteries', 'utterances', 'buffs', 'activeLegoBuffs', 'activeStance'].includes(le._legoSource);
       const legoCategory = isRaceLego ? 'race' : (isBuffOrSubsysLego ? 'buff' : 'feat');
       if (Array.isArray(leToApply.modifiers) && leToApply.modifiers.length > 0) {
         applyV2Modifiers(
@@ -13175,7 +13183,7 @@ const RuleEngine = {
       if (e.id) seenWepEntryIds.add(String(e.id).toLowerCase());
       if (e.name) seenWepEntryNames.add(String(e.name).toLowerCase().trim());
     });
-    const legoWepSources = new Set(['classFeatures', 'legoEntries', 'race', 'domain']);
+    const legoWepSources = new Set(['classFeatures', 'legoEntries', 'race', 'domain', 'activeStance']);
     const legoWepEntries = [];
     const evalLegoList = Array.isArray(character.legoEvaluation?.entries)
       ? character.legoEvaluation.entries

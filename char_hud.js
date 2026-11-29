@@ -1109,6 +1109,51 @@
       if (window.SrdCompendium && typeof window.SrdCompendium.syncCharacterBootSnapshots === 'function') {
         try { window.SrdCompendium.syncCharacterBootSnapshots(character); } catch (_) {}
       }
+      // Phase P6 (#13): Persist lightweight derived companionSummary snapshot (HP stays live on companions[i].currentHp)
+      try {
+        const rawComps = Array.isArray(character.companions) && character.companions.length > 0
+          ? character.companions
+          : (character.activeCompanion ? [character.activeCompanion] : []);
+        if (rawComps.length > 0 && window.RuleEngine && typeof window.RuleEngine.calculateCompanionStats === 'function') {
+          character.companionSummary = rawComps.filter(c => c && c.baseMonsterId).map(c => {
+            const st = window.RuleEngine.calculateCompanionStats(character, c);
+            if (!st) return null;
+            return {
+              id: c.id || '',
+              name: c.name || st.baseName || 'Companion',
+              baseName: st.baseName || '',
+              type: c.type || st.type || 'companion',
+              totalHd: Number(st.totalHd) || 1,
+              size: st.size || 'Medium',
+              maxHp: Number(st.hp?.max) || 10,
+              acTotal: Number(st.ac?.total) || 10,
+              acTouch: Number(st.ac?.touch) || 10,
+              acFlatFooted: Number(st.ac?.flatFooted) || 10,
+              saves: {
+                fort: Number(st.saves?.fort) || 0,
+                ref: Number(st.saves?.ref) || 0,
+                will: Number(st.saves?.will) || 0
+              },
+              speedLand: Number(st.speed?.land) || 30,
+              bab: Number(st.bab) || 0,
+              initBonus: Number(st.abilityMods?.dex) || 0,
+              attacks: Array.isArray(st.attacks) ? st.attacks.map(a => ({
+                name: a.name,
+                count: Number(a.count) || 1,
+                attackBonus: Number(a.attackBonus) || 0,
+                damageDice: a.damageDice || '1d4',
+                damageBonus: Number(a.damageBonus) || 0,
+                formattedAttack: a.formattedAttack || '+0',
+                formattedDamage: a.formattedDamage || '1d4'
+              })) : []
+            };
+          }).filter(Boolean);
+        } else {
+          character.companionSummary = [];
+        }
+      } catch (compSumErr) {
+        console.warn('companionSummary snapshot warning:', compSumErr);
+      }
       try {
         localStorage.setItem('dnd35_character', JSON.stringify(character));
       } catch (e) {
@@ -1269,48 +1314,6 @@
       }
       if (triggerCloudSync || !character.lastModified) {
         character.lastModified = new Date().toISOString();
-      }
-      // Phase P6 (#13): Persist lightweight derived companionSummary snapshot (HP stays live on companions[i].currentHp)
-      try {
-        const rawComps = Array.isArray(character.companions) && character.companions.length > 0
-          ? character.companions
-          : (character.companion && character.companion.baseMonsterId ? [character.companion] : []);
-        const derivedComps = window.CharStore?.getSheet?.()?.companions?.list;
-        if (rawComps.length > 0) {
-          character.companionSummary = rawComps.map(rc => {
-            const st = (Array.isArray(derivedComps) ? derivedComps.find(d => d && (d.id === rc.id || d.baseMonsterId === rc.baseMonsterId)) : null)
-              || (typeof RuleEngine !== 'undefined' && typeof RuleEngine.calculateCompanionStats === 'function' ? RuleEngine.calculateCompanionStats(character, rc) : null);
-            if (!st) return null;
-            return {
-              id: st.id || rc.id || `${rc.entityKind || rc.type || 'animal_companion'}:${rc.baseMonsterId}`,
-              baseMonsterId: rc.baseMonsterId,
-              name: st.customName || rc.name || st.baseName || 'Companion',
-              baseName: st.baseName || 'Creature',
-              entityKind: st.entityKind || st.type || rc.entityKind || rc.type || 'animal_companion',
-              size: st.size || 'Medium',
-              totalHd: Number(st.totalHd) || 1,
-              maxHp: Number(st.hp?.max) || 10,
-              ac: { total: Number(st.ac?.total) || 10, touch: Number(st.ac?.touch) || 10, flatFooted: Number(st.ac?.flatFooted) || 10 },
-              saves: { fort: Number(st.saves?.fort) || 0, ref: Number(st.saves?.ref) || 0, will: Number(st.saves?.will) || 0 },
-              speedLand: Number(st.speed?.land) || 30,
-              bab: Number(st.bab) || 0,
-              initBonus: Number(st.abilityMods?.dex) || 0,
-              attacks: Array.isArray(st.attacks) ? st.attacks.map(a => ({
-                name: a.name,
-                count: Number(a.count) || 1,
-                attackBonus: Number(a.attackBonus) || 0,
-                damageDice: a.damageDice || '1d4',
-                damageBonus: Number(a.damageBonus) || 0,
-                formattedAttack: a.formattedAttack || '+0',
-                formattedDamage: a.formattedDamage || '1d4'
-              })) : []
-            };
-          }).filter(Boolean);
-        } else {
-          character.companionSummary = [];
-        }
-      } catch (compSumErr) {
-        console.warn('companionSummary snapshot warning:', compSumErr);
       }
       try { hpLiveAfterSave(triggerCloudSync); } catch (e) { console.warn('Live Hit Points send notice:', e); }
 
@@ -3202,7 +3205,7 @@
               } catch (e) { console.error('renderConditionWarningBanner error:', e); }
             }
             if (window.Sheet.play && typeof window.Sheet.play.scheduleRender === 'function') {
-              window.Sheet.play.scheduleRender({ dirty: ['turn', 'offense', 'drawers', 'powers'] });
+              window.Sheet.play.scheduleRender({ dirty: ['turn', 'offense', 'drawers', 'maneuvers', 'spells', 'items', 'skills'] });
             }
             break;
           }
@@ -3300,8 +3303,8 @@
         },
         () => {
           if (!character) return;
-          if (typeof renderAbilities === 'function') renderAbilities();
-          if (typeof renderCombatSkillsCard === 'function') renderCombatSkillsCard();
+          if (!(window.Sheet && window.Sheet.regions && window.Sheet.regions.owns('abilities')) && typeof renderAbilities === 'function') renderAbilities();
+          if (!(window.Sheet && window.Sheet.regions && window.Sheet.regions.owns('combat')) && typeof renderCombatSkillsCard === 'function') renderCombatSkillsCard();
         }
       );
     }
@@ -10083,7 +10086,9 @@ function renderManualStatsPanel() {
       evaluated.absorbedTemp = mode === 'damage' ? Math.max(0, prevTemp - nextTemp) : 0;
 
       // Surgical <1ms HUD patch: HP changes never alter weapons, skills, spells, or inventory — do NOT re-dirty all tabs!
-      try { renderHUD({ skipRecompute: true }); } catch (e) { console.error('renderHUD error:', e); }
+      if (!(window.Sheet && window.Sheet.regions && window.Sheet.regions.owns('hud'))) {
+        try { renderHUD({ skipRecompute: true }); } catch (e) { console.error('renderHUD error:', e); }
+      }
       if (window.Sheet && window.Sheet.bus && typeof window.Sheet.bus.emit === 'function') {
         window.Sheet.bus.emit(['hp'], { source: 'hpAdjust' });
       }
@@ -10653,10 +10658,10 @@ function renderManualStatsPanel() {
         }
 
         if (profileBtn) profileBtn.classList.remove('hidden');
-        ensureWeaponSetsData();
-        applyWeaponSetsConfiguration({ skipEnsure: true, patchOptions: { defense: false, offense: false, ranged: true } });
-        if (typeof populateRangedWeaponAndAmmoUI === 'function') populateRangedWeaponAndAmmoUI();
         if (!(window.Sheet && window.Sheet.regions && window.Sheet.regions.owns('combat'))) {
+          ensureWeaponSetsData();
+          applyWeaponSetsConfiguration({ skipEnsure: true, patchOptions: { defense: false, offense: false, ranged: true } });
+          if (typeof populateRangedWeaponAndAmmoUI === 'function') populateRangedWeaponAndAmmoUI();
           if (typeof renderCombatPins === 'function') renderCombatPins('offense_ranged');
           if (typeof recalculateOffense === 'function') recalculateOffense();
         }

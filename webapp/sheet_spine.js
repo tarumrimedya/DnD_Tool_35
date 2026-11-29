@@ -828,9 +828,12 @@
         const delta = _hpMode === 'damage' ? -val : val;
         root.CharStore.dispatch({
           type: 'companion/adjustHp',
-          payload: { id: _activeEntityId, delta },
-          meta: { label: `Companion ${_hpMode === 'damage' ? 'Damage' : 'Heal'} (${val})` }
+          payload: { compId: _activeEntityId, delta },
+          meta: { label: `Companion ${_hpMode === 'damage' ? 'Damage' : 'Heal'} (${val})`, cloudSync: false }
         });
+        if (root.Sheet && root.Sheet.bus && typeof root.Sheet.bus.emit === 'function') {
+          root.Sheet.bus.emit(['hp', 'combat'], { source: 'spine:companionHp' });
+        }
         if (typeof root.showToast === 'function') root.showToast(`Companion ${_hpMode === 'damage' ? '-' : '+'}${val} HP (Ctrl+Z to Undo)`, 'info');
       } else if (typeof root.applyHpModalAdjustment === 'function') {
         root.applyHpModalAdjustment(_hpMode, val, _hpMode === 'damage' ? 'Damage' : 'Healing');

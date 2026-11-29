@@ -528,6 +528,9 @@
         root.masterDb = _state.doc.customDb;
       }
       this.notifyRegions();
+      if (typeof root !== 'undefined' && root.Sheet && root.Sheet.bus && typeof root.Sheet.bus.emit === 'function') {
+        root.Sheet.bus.emit(['*'], { source: 'char_store:recompute', doc: _state.doc, derived: sheetView });
+      }
       return sheetView;
     },
 
@@ -782,8 +785,9 @@
           if (typeof root.saveStateToStorage === 'function') {
             root.saveStateToStorage(true);
           }
+          const isCalm = Boolean(root.document && root.document.body && root.document.body.dataset && root.document.body.dataset.sheetMode === 'calm');
           if (typeof root.renderAll === 'function') {
-            root.renderAll({ allTabs: true, skipRecompute: true });
+            root.renderAll({ allTabs: !isCalm, skipRecompute: true });
           }
           if (typeof root.showDiceTopToast === 'function') {
             const arrow = directionLabel === 'Undo' ? '↩' : '↪';
@@ -982,7 +986,10 @@
         const isActionOnly = (type === 'combat/toggleAction' || type === 'combat/consumeAction' || type === 'combat/resetActions');
         const ATTACK_ONLY_MODS = new Set(['flanking', 'higherGround', 'pointBlankShot', 'rapidShot', 'manyshot', 'targetInMelee', 'coverPenalty']);
         const isAttackOnlyTactical = (
-          (type === 'combat/toggleTacticalMod' && action && action.payload && ATTACK_ONLY_MODS.has(action.payload.key)) ||
+          (type === 'combat/toggleTacticalMod' && action && action.payload && (
+            ATTACK_ONLY_MODS.has(action.payload.key) ||
+            (action.payload.globalIdx !== undefined && action.payload.globalIdx !== null)
+          )) ||
           (type === 'combat/adjustPowerAttack' && !prevTotalDefense && !Boolean(_state.doc && _state.doc.tactical && _state.doc.tactical.heedlessCharge))
         );
         if ((isActionOnly || isAttackOnlyTactical) && _state.sheet) {
@@ -1023,7 +1030,10 @@
             spellsByLevelView: sv.spellsByLevelView,
             maneuversView: sv.maneuversView
           };
-          if (typeof _emitChange === 'function') _emitChange();
+          this.notifyRegions();
+          if (typeof root !== 'undefined' && root.Sheet && root.Sheet.bus && typeof root.Sheet.bus.emit === 'function') {
+            root.Sheet.bus.emit(['spells', 'maneuvers'], { source: 'char_store:lightSpell', doc: _state.doc, derived: _state.sheet });
+          }
         } else {
           this.recompute(meta.tactical);
         }

@@ -4,6 +4,10 @@
     // ====================================================
     // 🔮 SPELLCASTING COCKPIT
     // ====================================================
+    function _isCalmCombatOwned() {
+      return Boolean(typeof window !== 'undefined' && window.Sheet && window.Sheet.regions && window.Sheet.regions.owns('combat'));
+    }
+
     window.currentActiveCombatSpellCategory = 'offense_spell';
 
     function classifySpellRole(spell) {
@@ -1077,9 +1081,11 @@
         }
       }
 
-      if (!baseCl && typeof getCasterInfo === 'function') {
-        const cCl = Number(getCasterInfo()?.cl);
-        if (cCl > 0) baseCl = cCl;
+      if (!baseCl) {
+        const sCl = typeof getCasterInfo === 'function' ? (Number(getCasterInfo()?.cl) || 0) : 0;
+        const pCl = typeof getPreparedCasterInfo === 'function' ? (Number(getPreparedCasterInfo()?.cl) || 0) : 0;
+        const dCl = typeof getDivineCasterInfo === 'function' ? (Number(getDivineCasterInfo()?.cl) || 0) : 0;
+        baseCl = Math.max(sCl, pCl, dCl);
       }
 
       if (!baseCl) {
@@ -2168,8 +2174,17 @@
       hideSpellHoverTooltip();
       const select = document.getElementById('combat-active-spell-select');
       if (select) select.value = spellName;
-      renderCombatCategorySpells();
-      recalculateCombatSpell();
+      if (!_isCalmCombatOwned()) {
+        renderCombatCategorySpells();
+        recalculateCombatSpell();
+      } else {
+        if (window.Sheet && window.Sheet.bus && typeof window.Sheet.bus.emit === 'function') {
+          window.Sheet.bus.emit(['spells'], { source: 'combat:selectSpell' });
+        }
+        if (window.Sheet && window.Sheet.play && typeof window.Sheet.play.scheduleRender === 'function') {
+          window.Sheet.play.scheduleRender({ dirty: ['spells'] });
+        }
+      }
     }
 
     function populateCombatSpells() {
@@ -2444,9 +2459,18 @@
             return;
           }
         }
-        renderSpellTacticalModifiers();
-        renderCombatCategorySpells();
-        recalculateCombatSpell();
+        if (!_isCalmCombatOwned()) {
+          renderSpellTacticalModifiers();
+          renderCombatCategorySpells();
+          recalculateCombatSpell();
+        } else {
+          if (window.Sheet && window.Sheet.bus && typeof window.Sheet.bus.emit === 'function') {
+            window.Sheet.bus.emit(['spells'], { source: 'combat:metamagicMod' });
+          }
+          if (window.Sheet && window.Sheet.play && typeof window.Sheet.play.scheduleRender === 'function') {
+            window.Sheet.play.scheduleRender({ dirty: ['spells'] });
+          }
+        }
         return;
       }
 
@@ -2475,8 +2499,17 @@
       }
 
       saveStateToStorage(false);
-      renderSpellTacticalModifiers();
-      recalculateCombatSpell();
+      if (!_isCalmCombatOwned()) {
+        renderSpellTacticalModifiers();
+        recalculateCombatSpell();
+      } else {
+        if (window.Sheet && window.Sheet.bus && typeof window.Sheet.bus.emit === 'function') {
+          window.Sheet.bus.emit(['spells'], { source: 'combat:spellMod' });
+        }
+        if (window.Sheet && window.Sheet.play && typeof window.Sheet.play.scheduleRender === 'function') {
+          window.Sheet.play.scheduleRender({ dirty: ['spells'] });
+        }
+      }
     }
 
     function adjustArmedHeightenLevel(modId, delta, event) {
@@ -3985,7 +4018,11 @@
     }
 
     function rollSpellResistanceCheck() {
-      const cl = Number(character.casterLevel) || (character.classes ? Object.values(character.classes)[0]?.level : 1) || 1;
+      const selSpell = typeof getSelectedCombatSpell === 'function' ? getSelectedCombatSpell() : null;
+      const clEval = typeof getEffectiveSpellCasterLevel === 'function'
+        ? getEffectiveSpellCasterLevel(selSpell)
+        : (Number(character.casterLevel) || Number(character.level) || 1);
+      const cl = Math.max(1, Number(clEval) || 1);
       const srBonusFromFeats = getDerivedSpellPenetrationBonus();
       const totalBonus = cl + srBonusFromFeats;
       const d20 = Math.floor(Math.random() * 20) + 1;
@@ -3995,12 +4032,6 @@
       const breakdownStr = srBonusFromFeats > 0 ? `d20:${d20} + CL:${cl} + Feat:${srBonusFromFeats} = ${totalCheck}` : `d20:${d20} + CL:${cl} = ${totalCheck}`;
 
       const onComplete = () => {
-        showDiceTopToast({
-          icon: '🔮',
-          title: 'Spell Resistance (SR) Check',
-          breakdown: breakdownStr,
-          total: `SR Check: ${totalCheck}`
-        });
         if (typeof addDiceHistoryEntry === 'function') {
           addDiceHistoryEntry({
             icon: '🔮',
@@ -4009,6 +4040,24 @@
             breakdown: breakdownStr,
             total: `${totalCheck}`,
             isCrit: d20 === 20
+          });
+        } else if (typeof showDiceTopToast === 'function') {
+          showDiceTopToast({
+            icon: '🔮',
+            title: 'Spell Resistance (SR) Check',
+            breakdown: breakdownStr,
+            total: `SR Check: ${totalCheck}`
+          });
+        }
+        if (window.Sheet && window.Sheet.results && typeof window.Sheet.results.publish === 'function') {
+          window.Sheet.results.publish({
+            kind: 'sr',
+            title: 'Spell Resistance (SR) Check',
+            summary: `SR ${totalCheck}`,
+            total: String(totalCheck),
+            isCrit: d20 === 20,
+            formula: formulaStr,
+            breakdown: breakdownStr
           });
         }
       };
@@ -4994,11 +5043,11 @@
         if (typeof showDiceTopToast === 'function') {
           showDiceTopToast({ icon: '⚠️', title: 'No Charges Left', breakdown: `${ab.name} has no charges/uses remaining.`, total: '0 left' }, { stack: true });
         }
-        renderWeaponSetsUI();
+        if (!_isCalmCombatOwned()) renderWeaponSetsUI();
         return;
       }
       if (typeof updateActionEconomyUI === 'function') updateActionEconomyUI();
-      renderWeaponSetsUI();
+      if (!_isCalmCombatOwned()) renderWeaponSetsUI();
       const usesNote = ab.usesMax ? `${Math.max(0, (ab.usesLeft || 0) - 1)}/${ab.usesMax} left` : '';
       // Slotless attached-spell (SLA / Psi-like) cast flow: reuse existing touch attack & Save DC pipelines (zero slot accounting)
       let slaTouchNote = '';
@@ -5034,6 +5083,13 @@
           const healRolls = parsedHeal.diceGroups.map(g => `${g.notation}: [${g.rolls.join(', ')}]`).join(' • ');
           const healMod = parsedHeal.modifiers.reduce((a, b) => a + b, 0);
           healNote = `${healRolls}${healMod ? ` ${healMod >= 0 ? '+' : ''}${healMod}` : ''} Healing`;
+          if (healTotal > 0 && window.CharStore && typeof window.CharStore.dispatch === 'function') {
+            window.CharStore.dispatch({
+              type: 'hud/adjustHp',
+              payload: { mode: 'heal', amount: healTotal },
+              meta: { label: `${ab.name} Heal (+${healTotal})`, cloudSync: false }
+            });
+          }
         }
       }
       const fullBreakdown = [healNote, breakdown].filter(Boolean).join(' • ');
@@ -5041,11 +5097,20 @@
       const actionBadge = isAttachedSpell ? 'Cast' : 'Used';
       if (typeof addDiceHistoryEntry === 'function') {
         addDiceHistoryEntry(healTotal !== null
-          ? { title: `${icon} ${ab.name} (Healing)`, formula: ab.healFormula, total: healTotal, breakdown: fullBreakdown }
-          : { title: `${icon} ${ab.name}${isAttachedSpell ? ' (SLA)' : ''}`, formula: actionBadge, total: actionBadge, breakdown: fullBreakdown });
-      }
-      if (typeof showDiceTopToast === 'function') {
+          ? { icon, title: `${ab.name} (Healing)`, formula: ab.healFormula, total: healTotal, breakdown: fullBreakdown }
+          : { icon, title: `${ab.name}${isAttachedSpell ? ' (SLA)' : ''}`, formula: actionBadge, total: actionBadge, breakdown: fullBreakdown });
+      } else if (typeof showDiceTopToast === 'function') {
         showDiceTopToast({ icon, title: ab.name, breakdown: fullBreakdown, total: healTotal !== null ? `${healTotal} HP` : actionBadge }, { stack: true });
+      }
+      if (window.Sheet && window.Sheet.results && typeof window.Sheet.results.publish === 'function') {
+        window.Sheet.results.publish({
+          kind: healTotal !== null ? 'heal' : 'utility',
+          title: `${ab.name}${isAttachedSpell ? ' (SLA)' : ''}`,
+          summary: healTotal !== null ? `+${healTotal} HP` : actionBadge,
+          total: healTotal !== null ? `${healTotal} HP` : actionBadge,
+          formula: healTotal !== null ? ab.healFormula : actionBadge,
+          breakdown: fullBreakdown
+        });
       }
     }
 
@@ -5167,7 +5232,7 @@
             total: out.status === 'on_cooldown' ? `${out.roundsLeft || 1} left` : '0 left'
           }, { stack: true });
         }
-        renderWeaponSetsUI();
+        if (!_isCalmCombatOwned()) renderWeaponSetsUI();
         return;
       }
       if (typeof updateActionEconomyUI === 'function') updateActionEconomyUI();
@@ -5179,7 +5244,7 @@
           total: 'Extra Action'
         }, { stack: true, toastId: 'action-economy-overuse-toast' });
       }
-      renderWeaponSetsUI();
+      if (!_isCalmCombatOwned()) renderWeaponSetsUI();
 
       const dice3dList = [];
       parsedDmg.diceGroups.forEach(g => {
@@ -5209,24 +5274,36 @@
       if (atkD20 !== null) dice3dList.unshift({ type: 'd20', value: atkD20 });
       if (dice3dList.length > 6) dice3dList.length = 6;
 
+      const isSpecialCrit = atkD20 === 20;
       const onDone = () => {
         if (typeof addDiceHistoryEntry === 'function') {
           addDiceHistoryEntry({
-            title: `🔥 ${ab.name} (${dmgType})`,
+            icon: '🔥',
+            title: `${ab.name} (${dmgType})`,
             formula: dmgFormula,
             breakdown: fullBreakdown,
             total: parsedDmg.grandTotal,
-            isCrit: false,
+            isCrit: isSpecialCrit,
             critDamage: null,
             critInfo: [atkNote, dcNote, rechargeNote].filter(Boolean).join(' • ')
           });
-        }
-        if (typeof showDiceTopToast === 'function') {
+        } else if (typeof showDiceTopToast === 'function') {
           showDiceTopToast({
             icon: '🔥',
             title: `${ab.name} — ${dmgFormula} ${dmgType}`,
             breakdown: fullBreakdown,
             total: `${parsedDmg.grandTotal} ${dmgType}`
+          });
+        }
+        if (window.Sheet && window.Sheet.results && typeof window.Sheet.results.publish === 'function') {
+          window.Sheet.results.publish({
+            kind: 'special',
+            title: `${ab.name} (${dmgType})`,
+            summary: `${parsedDmg.grandTotal} ${dmgType}`,
+            total: String(parsedDmg.grandTotal),
+            isCrit: isSpecialCrit,
+            formula: dmgFormula,
+            breakdown: fullBreakdown
           });
         }
       };
@@ -5296,7 +5373,7 @@
         payload: { abilityKey },
         meta: { label: `Reset Cooldown: ${abilityKey}`, cloudSync: false }
       });
-      renderWeaponSetsUI();
+      if (!_isCalmCombatOwned()) renderWeaponSetsUI();
     }
     window.resetSpecialAttackCooldown = resetSpecialAttackCooldown;
 
@@ -5733,14 +5810,17 @@
       const offSelect = document.getElementById('active-offhand-select');
       if (offSelect) offSelect.value = character.activeOffHand;
 
-      if (typeof renderOffHandSelector === 'function') renderOffHandSelector();
+      if (!_isCalmCombatOwned() && typeof renderOffHandSelector === 'function') renderOffHandSelector();
       if (typeof patchCockpitDOM === 'function') {
         patchCockpitDOM(options.patchOptions || {});
-      } else {
+      } else if (!_isCalmCombatOwned()) {
         renderWeaponSetsUI();
         recalculateOffense();
         if (typeof renderOffenseModifiersGrid === 'function') renderOffenseModifiersGrid();
         renderHUD({ skipRecompute: true });
+      }
+      if (_isCalmCombatOwned() && window.Sheet && window.Sheet.bus && typeof window.Sheet.bus.emit === 'function') {
+        window.Sheet.bus.emit(['combat'], { source: 'combat:weaponSets' });
       }
     }
 
@@ -7478,8 +7558,17 @@
       if (!arrowSel) return;
       if (!character.tactical) character.tactical = {};
       character.tactical.selectedArrow = arrowSel.value;
-      updateRangedArrowDescription();
-      recalculateOffense();
+      if (!_isCalmCombatOwned()) {
+        updateRangedArrowDescription();
+        recalculateOffense();
+      } else {
+        if (window.Sheet && window.Sheet.bus && typeof window.Sheet.bus.emit === 'function') {
+          window.Sheet.bus.emit(['combat'], { source: 'combat:ammo' });
+        }
+        if (window.Sheet && window.Sheet.play && typeof window.Sheet.play.scheduleRender === 'function') {
+          window.Sheet.play.scheduleRender({ dirty: ['offense'] });
+        }
+      }
       saveStateToStorage(false);
     }
 
@@ -7646,8 +7735,7 @@
           label: `Toggle Mode: ${modeId}`,
           meta: { label: `Toggle Mode: ${modeId}`, cloudSync: false }
         });
-        patchCockpitDOM();
-        renderRangedModifiersGrid();
+        patchCockpitDOM({ defense: true, offense: true, ranged: true });
         return;
       }
       if (modKey.startsWith('pin_')) {
@@ -7668,10 +7756,19 @@
       } else {
         character.tactical[modKey] = !character.tactical[modKey];
       }
-      renderRangedModifiersGrid();
-      recalculateOffense();
-      if (typeof renderWeaponSetsUI === 'function') {
-        try { renderWeaponSetsUI(); } catch (e) { reportError('char_combat:onRangedModifierToggle', e); }
+      if (!_isCalmCombatOwned()) {
+        renderRangedModifiersGrid();
+        recalculateOffense();
+        if (typeof renderWeaponSetsUI === 'function') {
+          try { renderWeaponSetsUI(); } catch (e) { reportError('char_combat:onRangedModifierToggle', e); }
+        }
+      } else {
+        if (window.Sheet && window.Sheet.bus && typeof window.Sheet.bus.emit === 'function') {
+          window.Sheet.bus.emit(['combat'], { source: 'combat:rangedMod' });
+        }
+        if (window.Sheet && window.Sheet.play && typeof window.Sheet.play.scheduleRender === 'function') {
+          window.Sheet.play.scheduleRender({ dirty: ['offense'] });
+        }
       }
       if (!usedStore) saveStateToStorage(false);
     }
@@ -7784,8 +7881,17 @@
       if (!character.tactical) character.tactical = {};
       character.tactical.defensiveCastingActive = !character.tactical.defensiveCastingActive;
       saveStateToStorage(false);
-      renderSpellTacticalModifiers();
-      if (typeof recalculateCombatSpell === 'function') recalculateCombatSpell();
+      if (!_isCalmCombatOwned()) {
+        renderSpellTacticalModifiers();
+        if (typeof recalculateCombatSpell === 'function') recalculateCombatSpell();
+      } else {
+        if (window.Sheet && window.Sheet.bus && typeof window.Sheet.bus.emit === 'function') {
+          window.Sheet.bus.emit(['spells'], { source: 'combat:defCast' });
+        }
+        if (window.Sheet && window.Sheet.play && typeof window.Sheet.play.scheduleRender === 'function') {
+          window.Sheet.play.scheduleRender({ dirty: ['spells'] });
+        }
+      }
     }
 
     function getMeleeDynamicModifiers() {
@@ -9039,6 +9145,7 @@
       const chain = computeCombatAttackChain(character);
       const item = chain[targetIdx] || chain[0];
       if (!item) return;
+      if (item.weapon && item.weapon.isShieldBash) markShieldBashed();
 
       if (typeof consumeActionEconomy === 'function') {
         consumeActionEconomy('standard', item.weapon?.name || item.label || 'Single Attack');
@@ -9088,6 +9195,7 @@
         chargeMult,
         weaponRollSum,
         flatDmg: (evalResult.chargeFlatDamage || evalResult.netFlatDamage) * mult,
+        evalResult,
         breakdown: []
       }];
 
@@ -9200,6 +9308,7 @@
           chargeMult,
           weaponRollSum,
           flatDmg: (evalResult.chargeFlatDamage || evalResult.netFlatDamage) * mult,
+          evalResult,
           breakdown: []
         });
       });
@@ -9219,34 +9328,43 @@
       }
     }
 
-    function renderAttackResults(attackPlans, evalResult, activeMods, maneuverCrit) {
+    function renderAttackResults(attackPlans, evalResult, activeMods, maneuverCrit, opts = {}) {
       const card = document.getElementById('attack-results-card');
-      if (!card) return;
-      card.classList.remove('hidden');
+      const summaryGrid = document.getElementById('result-summary-grid');
+      if (card) {
+        card.classList.remove('hidden');
+        const iconEl = document.getElementById('result-card-icon');
+        if (iconEl) iconEl.textContent = opts.icon || '⚔️';
+        const titleEl = document.getElementById('result-card-title');
+        if (titleEl) titleEl.textContent = opts.title || 'Attack Resolution';
+        const subEl = document.getElementById('result-card-subtitle');
+        if (subEl) subEl.textContent = 'Result card stays open until dismissed.';
+        const grandLabel = document.getElementById('result-grand-total-label');
+        if (grandLabel) grandLabel.textContent = opts.grandLabel || 'Total Potential Damage:';
+        if (summaryGrid) summaryGrid.innerHTML = '';
+      }
 
-      const iconEl = document.getElementById('result-card-icon');
-      if (iconEl) iconEl.textContent = '⚔️';
-      const titleEl = document.getElementById('result-card-title');
-      if (titleEl) titleEl.textContent = 'Attack Resolution';
-      const subEl = document.getElementById('result-card-subtitle');
-      if (subEl) subEl.textContent = 'Result card stays open until dismissed.';
-      const grandLabel = document.getElementById('result-grand-total-label');
-      if (grandLabel) grandLabel.textContent = 'Total Potential Damage:';
+      const activeList = Array.isArray(activeMods) ? activeMods : [];
+      const activeModKeys = new Set(activeList.map(m => String(m?.name || '').toLowerCase().trim()).filter(Boolean));
+      const hasSneakRider = activeList.some(m => {
+        const n = String(m?.name || '').toLowerCase();
+        return n.includes('sneak') || n.includes('skirmish');
+      });
+      const precisionRule = character.houseRules?.precisionDamageRule || 'once_per_turn';
 
       let grandTotalDmg = 0;
-      const summaryGrid = document.getElementById('result-summary-grid');
-      if (summaryGrid) summaryGrid.innerHTML = '';
+      const strikeSummaries = [];
 
-      attackPlans.forEach(atk => {
+      attackPlans.forEach((atk, planIdx) => {
         let extraDiceSum = 0;
         const extraDetails = [];
+        const atkEval = atk.evalResult || evalResult || null;
 
-        activeMods.forEach(mod => {
+        activeList.forEach(mod => {
           const rollBlk = getRiderRollBlock(mod);
           if (rollBlk.dice) {
             const isPrecision = (mod.name || '').toLowerCase().includes('sneak') || (mod.name || '').toLowerCase().includes('skirmish') || (rollBlk.dmgType || '').toLowerCase().includes('precision') || (mod.tags && mod.tags.includes('precision'));
-            const precisionRule = character.houseRules?.precisionDamageRule || 'once_per_turn';
-            if (isPrecision && precisionRule === 'once_per_turn' && atk.idx > 1) {
+            if (isPrecision && precisionRule === 'once_per_turn' && planIdx > 0) {
               return;
             }
 
@@ -9268,12 +9386,20 @@
 
         // Engine-derived Weapon Extra, Toggled Situational Riders & Critical-Only Riders (e.g. Flaming Burst, conditional onCritOnly)
         const engineExtraParts = [
-          ...(Array.isArray(atk.evalResult?.extraDamageParts) ? atk.evalResult.extraDamageParts : []),
-          ...(Array.isArray(atk.evalResult?.activeSituationalDamageParts) ? atk.evalResult.activeSituationalDamageParts : []),
-          ...(atk.isCrit && Array.isArray(atk.evalResult?.critOnlyDamageParts) ? atk.evalResult.critOnlyDamageParts : [])
+          ...(Array.isArray(atkEval?.extraDamageParts) ? atkEval.extraDamageParts : []),
+          ...(Array.isArray(atkEval?.activeSituationalDamageParts) ? atkEval.activeSituationalDamageParts : []),
+          ...(atk.isCrit && Array.isArray(atkEval?.critOnlyDamageParts) ? atkEval.critOnlyDamageParts : [])
         ];
         engineExtraParts.forEach(ep => {
           if (!ep || !ep.dice) return;
+          const srcLow = String(ep.source || '').toLowerCase().trim();
+          const epIsPrecision = Boolean(ep.isPrecision || ep.entryId === 'cab-sneak-attack' || /precision|sneak|skirmish|sudden/i.test(`${ep.source || ''} ${ep.type || ''} ${ep.condition || ''}`));
+          if ((srcLow && activeModKeys.has(srcLow)) || (ep.entryId === 'cab-sneak-attack' && hasSneakRider)) {
+            return;
+          }
+          if (epIsPrecision && precisionRule === 'once_per_turn' && planIdx > 0) {
+            return;
+          }
           const eMatch = String(ep.dice).match(/(\d+)d(\d+)/i);
           if (eMatch) {
             const multFactor = (atk.isCrit && ep.multiplyOnCrit && !ep.onCritOnly) ? Math.max(1, Number(atk.mult) || 1) : 1;
@@ -9292,6 +9418,17 @@
 
         const totalAttackDmg = atk.weaponRollSum + atk.flatDmg + extraDiceSum;
         grandTotalDmg += totalAttackDmg;
+        strikeSummaries.push({
+          idx: atk.idx,
+          label: atk.label || `Strike ${atk.idx}`,
+          d20: atk.d20,
+          totalAtk: atk.totalAtk,
+          isCrit: Boolean(atk.isCrit),
+          isThreat: Boolean(atk.isThreat),
+          damage: totalAttackDmg,
+          weaponDmg: atk.weaponRollSum + atk.flatDmg,
+          extraDetails: extraDetails.slice()
+        });
 
         if (summaryGrid) {
           const div = document.createElement('div');
@@ -9329,19 +9466,41 @@
         }
       });
 
-      const grandTotalEl = document.getElementById('result-grand-total-damage');
-      if (grandTotalEl) grandTotalEl.textContent = grandTotalDmg + ' HP';
-      card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      if (card) {
+        const grandTotalEl = document.getElementById('result-grand-total-damage');
+        if (grandTotalEl) grandTotalEl.textContent = grandTotalDmg + ' HP';
+        if (!_isCalmCombatOwned()) {
+          card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+      }
+
+      const rollTitle = opts.rollTitle || (attackPlans.length === 1 ? (attackPlans[0].label || 'Attack Roll') : 'Full Attack Resolution');
+      const rollFormula = attackPlans.map(a => `${a.idx}. Atk: ${a.totalAtk}`).join(' | ');
+      const rollBreakdown = strikeSummaries.map(s => `${s.idx}. Atk ${s.totalAtk >= 0 ? '+' : ''}${s.totalAtk} (d20:${s.d20}${s.isCrit ? ' CRIT' : ''}) -> ${s.damage} Dmg${s.extraDetails.length ? ` [${s.extraDetails.join(', ')}]` : ''}`).join(' • ');
+      const anyCrit = attackPlans.some(a => a.isCrit);
 
       // Add to dice history and trigger top toast notification
       addDiceHistoryEntry({
-        icon: '⚔️',
-        title: 'Full Attack Resolution',
-        formula: attackPlans.map(a => `${a.idx}. Atk: ${a.totalAtk}`).join(' | '),
-        breakdown: attackPlans.map(a => `${a.idx}. Atk: ${a.totalAtk} (d20:${a.d20}${a.isCrit ? ' ⚡' : ''})`).join(' • '),
+        icon: opts.icon || '⚔️',
+        title: rollTitle,
+        formula: rollFormula,
+        breakdown: rollBreakdown,
         total: `${grandTotalDmg} Damage`,
-        isCrit: attackPlans.some(a => a.isCrit)
+        isCrit: anyCrit
       });
+
+      if (window.Sheet && window.Sheet.results && typeof window.Sheet.results.publish === 'function') {
+        window.Sheet.results.publish({
+          kind: opts.kind || 'attack',
+          title: rollTitle,
+          summary: `${grandTotalDmg} HP Damage`,
+          total: `${grandTotalDmg} Dmg`,
+          isCrit: anyCrit,
+          formula: rollFormula,
+          breakdown: rollBreakdown,
+          strikes: strikeSummaries
+        });
+      }
     }
 
     function dismissAttackResult() {
@@ -10916,54 +11075,81 @@
         findWeaponEverywhere(wepName) ||
         { name: 'Unarmed Strike', dice: '1d3', critMin: 20, critMult: 2, dmgType: 'Bludgeoning', isLight: true, category: 'Unarmed' };
       if (!wep) return;
-      const d20 = Math.floor(Math.random() * 20) + 1;
+      if (wep.isShieldBash) markShieldBashed();
+
+      const tacticalOpts = (typeof RuleEngine !== 'undefined' && typeof RuleEngine.tacticalOptionsFromDoc === 'function')
+        ? RuleEngine.tacticalOptionsFromDoc(character)
+        : {
+          powerAttack: Number(character.tactical?.powerAttack) || 0,
+          flanking: Boolean(character.tactical?.flanking)
+        };
+      const riderWepKey = typeof getRiderWeaponKey === 'function' ? getRiderWeaponKey(wep, wep.name, false) : wep.name;
       const evalResult = RuleEngine.evaluateWeaponAttack(character, wep, {
+        ...tacticalOpts,
         grip: character.tactical?.weaponSets?.set1?.grip || '1-Hand',
-        powerAttack: Number(character.tactical?.powerAttack) || 0,
-        flanking: Boolean(character.tactical?.flanking)
+        activeStance: character.activeStance || 'None',
+        activeRiders: typeof getSessionActiveRiders === 'function' ? getSessionActiveRiders(riderWepKey) : []
       });
+
+      const { noCritConfirm, maneuverCrit } = typeof getCombatHouseRules === 'function'
+        ? getCombatHouseRules(character)
+        : { noCritConfirm: false, maneuverCrit: false };
+      const activeMods = (character.tacticalRiders || []).filter(m => m && m.active);
       const firstAtk = evalResult.iteratives?.[0] || 0;
-      const totalAtk = d20 + firstAtk;
+      const d20 = Math.floor(Math.random() * 20) + 1;
+      const isThreat = d20 >= (Number(evalResult.critMin) || 20);
+      const isCrit = isThreat && noCritConfirm;
+      const mult = isCrit ? (Number(evalResult.critMult) || 2) : 1;
 
       // Damage roll
       let diceSides = 6;
       let diceCount = 1;
-      const match = evalResult.baseDice.match(/(\d+)d(\d+)/i);
+      const match = String(evalResult.baseDice || wep.dice || '1d6').match(/(\d+)d(\d+)/i);
       if (match) {
         diceCount = parseInt(match[1]) || 1;
         diceSides = parseInt(match[2]) || 6;
       }
       let dmgRollSum = 0;
       const rolls = [];
-      for (let i = 0; i < diceCount; i++) {
+      for (let i = 0; i < diceCount * mult; i++) {
         const r = Math.floor(Math.random() * diceSides) + 1;
         rolls.push(r);
         dmgRollSum += r;
       }
-      const totalDmg = dmgRollSum + evalResult.netFlatDamage;
+      const flatDmg = (Number(evalResult.netFlatDamage) || 0) * mult;
+      const attackPlans = [{
+        idx: 1,
+        label: `AoO: ${wep.name}`,
+        hand: 'main',
+        badgeColor: 'amber',
+        d20,
+        bonus: firstAtk,
+        totalAtk: d20 + firstAtk,
+        isThreat,
+        isCrit,
+        mult,
+        chargeMult: 1,
+        weaponRollSum: dmgRollSum,
+        flatDmg,
+        evalResult,
+        breakdown: []
+      }];
 
       const diceList = [{ type: 'd20', value: d20 }];
       rolls.forEach(r => diceList.push({ type: 'd' + diceSides, value: r }));
 
       const finalizeAoO = () => {
-        showDiceTopToast({
-          icon: '⚔️',
+        renderAttackResults(attackPlans, evalResult, activeMods, maneuverCrit, {
           title: `Attack of Opportunity (AoO): ${wep.name}`,
-          breakdown: `Atk: ${totalAtk} (d20:${d20}) • Damage: ${totalDmg} (${evalResult.baseDice}[${rolls.join('+')}]+${evalResult.netFlatDamage})`,
-          total: `${totalDmg} HP Damage`
-        });
-        addDiceHistoryEntry({
-          icon: '⚔️',
-          title: `Attack of Opportunity: ${wep.name}`,
-          formula: `d20+${firstAtk} & ${evalResult.baseDice}+${evalResult.netFlatDamage}`,
-          breakdown: `Atk: ${totalAtk} (d20:${d20}) • Dmg: ${totalDmg}`,
-          total: `${totalDmg} Damage`
+          rollTitle: `Attack of Opportunity: ${wep.name}`,
+          kind: 'aoo',
+          icon: '⚡'
         });
       };
 
       if (window.Dice3D && typeof Dice3D.roll === 'function') {
         try {
-          Dice3D.roll(diceList, finalizeAoO);
+          Dice3D.roll(diceList.slice(0, 6), finalizeAoO);
         } catch (e) { finalizeAoO(); }
       } else {
         finalizeAoO();
@@ -11115,19 +11301,26 @@
       const formulaSign = bonus >= 0 ? `+${bonus}` : `${bonus}`;
 
       const finalizeSkill = () => {
-        showDiceTopToast({
-          icon: '🎯',
-          title: `${skillName} Check`,
-          breakdown: `Roll: d20 (${d20}) ${signStr} = ${total}`,
-          total: `${total}`
-        });
+        const breakdownStr = `d20 (${d20}) ${signStr} = ${total}`;
         addDiceHistoryEntry({
           icon: '🎯',
-          title: `${skillName} Roll`,
+          title: `${skillName} Check`,
           formula: `d20${formulaSign}`,
-          breakdown: `d20 (${d20}) ${signStr} = ${total}`,
-          total: `${total}`
+          breakdown: breakdownStr,
+          total: `${total}`,
+          isCrit: d20 === 20
         });
+        if (window.Sheet && window.Sheet.results && typeof window.Sheet.results.publish === 'function') {
+          window.Sheet.results.publish({
+            kind: 'skill',
+            title: `${skillName} Check`,
+            summary: `${total}`,
+            total: String(total),
+            isCrit: d20 === 20,
+            formula: `d20${formulaSign}`,
+            breakdown: breakdownStr
+          });
+        }
       };
 
       if (window.Dice3D && typeof Dice3D.roll === 'function') {
@@ -11642,14 +11835,46 @@
       const af = getCombatActiveFormView();
       if (!af || !af.active || !Array.isArray(af.naturalAttacks) || !af.naturalAttacks[atkIdx]) return;
       const atk = af.naturalAttacks[atkIdx];
+      const atkBonus = Number(atk.attackBonus) || 0;
       const d20 = Math.floor(Math.random() * 20) + 1;
-      const totalAtk = d20 + (Number(atk.attackBonus) || 0);
+      const totalAtk = d20 + atkBonus;
       const dmgRes = (typeof RuleEngine !== 'undefined' && typeof RuleEngine.rollDiceFormula === 'function')
         ? RuleEngine.rollDiceFormula(atk.damageFormula || '1d4')
         : { total: Math.max(1, Number(atk.damageBonus) || 1) };
-      const msg = `🐾 ${af.name} — ${atk.name}: Attack ${totalAtk} (d20:${d20} ${atk.attackBonus >= 0 ? '+' : ''}${atk.attackBonus}) | Damage: ${dmgRes.total} (${atk.damageFormula} ${atk.dmgType || ''})`;
-      if (typeof showToast === 'function') showToast(msg, 'info');
-      if (typeof appendToCombatLog === 'function') appendToCombatLog(msg);
+      const msg = `${af.name} — ${atk.name}: Atk ${totalAtk >= 0 ? '+' : ''}${totalAtk} (d20:${d20} ${atkBonus >= 0 ? '+' : ''}${atkBonus}) • Dmg ${dmgRes.total} (${atk.damageFormula || '1d4'} ${atk.dmgType || ''})`.trim();
+      const finishWildRoll = () => {
+        if (typeof addDiceHistoryEntry === 'function') {
+          addDiceHistoryEntry({
+            icon: '🐾',
+            title: `${af.name}: ${atk.name}`,
+            formula: `1d20${atkBonus >= 0 ? '+' : ''}${atkBonus} & ${atk.damageFormula || '1d4'}`,
+            breakdown: msg,
+            total: `${dmgRes.total} Dmg`,
+            isCrit: d20 === 20
+          });
+        } else if (typeof showToast === 'function') {
+          showToast(msg, 'info');
+        }
+        if (typeof appendToCombatLog === 'function') appendToCombatLog(msg);
+        if (window.Sheet && window.Sheet.results && typeof window.Sheet.results.publish === 'function') {
+          window.Sheet.results.publish({
+            kind: 'attack',
+            title: `${af.name} — ${atk.name}`,
+            summary: `Atk ${totalAtk >= 0 ? '+' : ''}${totalAtk} • ${dmgRes.total} Dmg`,
+            total: `${dmgRes.total} Dmg`,
+            isCrit: d20 === 20,
+            formula: `1d20${atkBonus >= 0 ? '+' : ''}${atkBonus} & ${atk.damageFormula || '1d4'}`,
+            breakdown: msg
+          });
+        }
+      };
+      if (window.Dice3D && typeof Dice3D.roll === 'function') {
+        try {
+          Dice3D.roll([{ type: 'd20', value: d20 }], finishWildRoll);
+        } catch (e) { finishWildRoll(); }
+      } else {
+        finishWildRoll();
+      }
     }
 
     function renderCockpitCompanionCard() {
@@ -11871,13 +12096,15 @@
       if (!character || !activeComp) return;
       const stats = getActiveCombatCompanionStats();
       const maxHp = stats ? stats.hp.max : 20;
+      let dispatched = false;
       if (window.CharStore && typeof window.CharStore.dispatch === 'function') {
         if (!window.CharStore.getDoc()) window.CharStore._syncExternalCharacterRef(character);
         window.CharStore.dispatch({
           type: 'companion/adjustHp',
           payload: { compId: activeComp.id, delta, maxHp },
-          meta: { label: `Companion HP (${delta >= 0 ? '+' : ''}${delta})` }
+          meta: { label: `Companion HP (${delta >= 0 ? '+' : ''}${delta})`, cloudSync: false }
         });
+        dispatched = true;
       } else {
         const cur = activeComp.currentHp !== undefined ? activeComp.currentHp : maxHp;
         activeComp.currentHp = Math.max(0, Math.min(maxHp, cur + delta));
@@ -11885,13 +12112,17 @@
       const out = window.CharStore?.getLastOutcome?.();
       const next = out?.currentHp ?? activeComp.currentHp ?? maxHp;
 
-      saveStateToStorage(false);
-      renderCockpitCompanionCard();
-      if (typeof renderCoreFeatsAndSpecialAbilities === 'function') {
-        renderCoreFeatsAndSpecialAbilities();
-      }
-      if (typeof renderCompanionGearView === 'function') {
-        renderCompanionGearView();
+      if (!dispatched) saveStateToStorage(false);
+      if (!_isCalmCombatOwned()) {
+        renderCockpitCompanionCard();
+        if (typeof renderCoreFeatsAndSpecialAbilities === 'function') {
+          renderCoreFeatsAndSpecialAbilities();
+        }
+        if (typeof renderCompanionGearView === 'function') {
+          renderCompanionGearView();
+        }
+      } else if (window.Sheet && window.Sheet.bus && typeof window.Sheet.bus.emit === 'function') {
+        window.Sheet.bus.emit(['hp', 'combat'], { source: 'combat:companionHp' });
       }
 
       showDiceTopToast({
@@ -13113,8 +13344,10 @@
         newProf.summary = buildProfileSummary(pa, fl, ch, hg, activeMods);
       } else {
         const t = character.tactical || {};
+        const pbsActive = Boolean(t.pointBlankShot ?? t.pointBlank);
         const rangedMods = {
-          pointBlank: !!t.pointBlank,
+          pointBlankShot: pbsActive,
+          pointBlank: pbsActive,
           rapidShot: !!t.rapidShot,
           manyshot: !!t.manyshot,
           preciseShot: !!t.preciseShot,
@@ -13124,7 +13357,7 @@
         newProf.rangedMods = rangedMods;
         newProf.tacticalRiders = activeMods.map(m => m.name);
         const rangedParts = [];
-        if (t.pointBlank) rangedParts.push('Point Blank (+1/+1)');
+        if (pbsActive) rangedParts.push('Point Blank (+1/+1)');
         if (t.rapidShot) rangedParts.push('Rapid Shot');
         if (t.manyshot) rangedParts.push('Manyshot');
         if (t.preciseShot) rangedParts.push('Precise Shot');
@@ -13136,7 +13369,10 @@
       character.tactical.savedProfiles.push(newProf);
       saveStateToStorage(true);
       closeSaveProfileModal();
-      renderSavedProfiles();
+      if (!_isCalmCombatOwned()) renderSavedProfiles();
+      if (window.Sheet && window.Sheet.play && typeof window.Sheet.play.scheduleRender === 'function') {
+        window.Sheet.play.scheduleRender({ dirty: ['offense'] });
+      }
 
       showDiceTopToast({
         icon: '💾',
@@ -13168,18 +13404,57 @@
         const paInput = document.getElementById('power-attack-val');
         if (paInput) paInput.value = Number(character.tactical?.powerAttack) || 0;
 
+        if (!character.tactical) character.tactical = {};
+        if (prof.flanking !== undefined) {
+          CharStore.dispatch({
+            type: 'combat/toggleTacticalMod',
+            payload: { key: 'flanking', value: Boolean(prof.flanking) },
+            meta: { label: 'Profile: Flanking', cloudSync: false }
+          });
+        }
+        if (prof.charge !== undefined) {
+          CharStore.dispatch({
+            type: 'combat/toggleTacticalMod',
+            payload: { key: 'charge', value: Boolean(prof.charge) },
+            meta: { label: 'Profile: Charge', cloudSync: false }
+          });
+        }
+        if (prof.higherGround !== undefined) {
+          CharStore.dispatch({
+            type: 'combat/toggleTacticalMod',
+            payload: { key: 'higherGround', value: Boolean(prof.higherGround) },
+            meta: { label: 'Profile: Higher Ground', cloudSync: false }
+          });
+        }
+
         (character.tacticalRiders || []).forEach(m => {
           m.active = (prof.tacticalRiders || []).includes(m.name);
         });
 
-        recalculateOffense();
-        renderOffenseModifiersGrid();
+        if (!_isCalmCombatOwned()) {
+          recalculateOffense();
+          renderOffenseModifiersGrid();
+        }
       } else {
         if (!character.tactical) character.tactical = {};
         const rm = prof.rangedMods || {};
-        character.tactical.pointBlank = !!rm.pointBlank;
-        character.tactical.rapidShot = !!rm.rapidShot;
-        character.tactical.manyshot = !!rm.manyshot;
+        const pbsVal = Boolean(rm.pointBlankShot ?? rm.pointBlank);
+        CharStore.dispatch({
+          type: 'combat/toggleTacticalMod',
+          payload: { key: 'pointBlankShot', value: pbsVal },
+          meta: { label: 'Profile: Point Blank Shot', cloudSync: false }
+        });
+        CharStore.dispatch({
+          type: 'combat/toggleTacticalMod',
+          payload: { key: 'rapidShot', value: Boolean(rm.rapidShot) },
+          meta: { label: 'Profile: Rapid Shot', cloudSync: false }
+        });
+        CharStore.dispatch({
+          type: 'combat/toggleTacticalMod',
+          payload: { key: 'manyshot', value: Boolean(rm.manyshot) },
+          meta: { label: 'Profile: Manyshot', cloudSync: false }
+        });
+        character.tactical.pointBlank = pbsVal;
         character.tactical.preciseShot = !!rm.preciseShot;
         character.tactical.farShot = !!rm.farShot;
 
@@ -13187,11 +13462,22 @@
           m.active = (prof.tacticalRiders || []).includes(m.name);
         });
 
-        if (typeof renderRangedModifiersGrid === 'function') renderRangedModifiersGrid();
-        recalculateOffense();
+        if (!_isCalmCombatOwned()) {
+          if (typeof renderRangedModifiersGrid === 'function') renderRangedModifiersGrid();
+          recalculateOffense();
+        }
       }
 
-      renderSavedProfiles();
+      if (!_isCalmCombatOwned()) {
+        renderSavedProfiles();
+      } else {
+        if (window.Sheet && window.Sheet.bus && typeof window.Sheet.bus.emit === 'function') {
+          window.Sheet.bus.emit(['combat'], { source: 'combat:applyProfile' });
+        }
+        if (window.Sheet && window.Sheet.play && typeof window.Sheet.play.scheduleRender === 'function') {
+          window.Sheet.play.scheduleRender({ dirty: ['offense'] });
+        }
+      }
 
       showDiceTopToast({
         icon: isRanged ? '🏹' : '⚔️',
@@ -13209,7 +13495,10 @@
       if (!character.tactical?.savedProfiles) return;
       character.tactical.savedProfiles = character.tactical.savedProfiles.filter(p => p.id !== profId);
       saveStateToStorage(true);
-      renderSavedProfiles();
+      if (!_isCalmCombatOwned()) renderSavedProfiles();
+      if (window.Sheet && window.Sheet.play && typeof window.Sheet.play.scheduleRender === 'function') {
+        window.Sheet.play.scheduleRender({ dirty: ['offense'] });
+      }
       showDiceTopToast({
         icon: '🗑️',
         title: 'Profile Deleted',
@@ -15522,22 +15811,37 @@
       const d20 = Math.floor(Math.random() * 20) + 1;
       const total = d20 + totalMod;
       const formulaStr = `1d20 ${totalMod >= 0 ? '+' : '-'}${Math.abs(totalMod)}`;
+      const titleLbl = /combat|maneuver|initiative|check/i.test(String(subtitle || ''))
+        ? `${skillName} Check`
+        : `${skillName} Skill Check`;
+      const breakdownStr = `1d20 [${d20}] ${totalMod >= 0 ? '+' : '-'} ${Math.abs(totalMod)}${subtitle ? ` (${subtitle})` : ''}`;
 
       const showResult = () => {
         addDiceHistoryEntry({
           icon: getD20IconSvg('w-5 h-5 text-amber-400'),
-          title: `${skillName} Skill Check`,
+          title: titleLbl,
           formula: formulaStr,
-          breakdown: `1d20 [${d20}] ${totalMod >= 0 ? '+' : '-'} ${Math.abs(totalMod)}${subtitle ? ` (${subtitle})` : ''}`,
+          breakdown: breakdownStr,
           total: total,
           isCrit: d20 === 20
         });
+        if (window.Sheet && window.Sheet.results && typeof window.Sheet.results.publish === 'function') {
+          window.Sheet.results.publish({
+            kind: 'skill',
+            title: titleLbl,
+            summary: `${total}`,
+            total: String(total),
+            isCrit: d20 === 20,
+            formula: formulaStr,
+            breakdown: breakdownStr
+          });
+        }
       };
 
       if (window.Dice3D && typeof Dice3D.roll === 'function') {
         showDiceTopToast({
           icon: getD20IconSvg('w-6 h-6 text-amber-400'),
-          title: `${skillName} Skill Check`,
+          title: titleLbl,
           breakdown: `Rolling dice... [${formulaStr}]`,
           total: '...'
         }, { toastId: 'dice-roll-active-toast', autoDismiss: false });

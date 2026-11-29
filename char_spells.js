@@ -5664,7 +5664,17 @@
           total: effectType === 'heal' ? `+${flatVal}` : (unitLabel ? `${flatVal} ${unitLabel}` : flatVal),
           actions
         }, { replaceId: 'dice-roll-active-toast' });
-        return;
+        if (window.Sheet && window.Sheet.results && typeof window.Sheet.results.publish === 'function') {
+          window.Sheet.results.publish({
+            kind: effectType === 'heal' ? 'heal' : 'spell',
+            title: title || 'Spell Effect',
+            summary: effectType === 'heal' ? `+${flatVal} HP` : `${flatVal}${unitLabel ? ' ' + unitLabel : ''}`,
+            total: String(flatVal),
+            formula: `${flatVal}`,
+            breakdown: `Fixed Effect: ${flatVal}`
+          });
+        }
+        return flatVal;
       }
 
       const match = clean.match(/^(\d+)d(\d+)(?:\s*([+-])\s*(\d+))?$/i);
@@ -5744,6 +5754,16 @@
           total: effectType === 'heal' ? `+${grandTotal}` : (unitLabel ? `${grandTotal} ${unitLabel}` : grandTotal),
           actions
         }, { replaceId: 'dice-roll-active-toast' });
+        if (window.Sheet && window.Sheet.results && typeof window.Sheet.results.publish === 'function') {
+          window.Sheet.results.publish({
+            kind: effectType === 'heal' ? 'heal' : 'spell',
+            title: title || 'Dice Roll',
+            summary: effectType === 'heal' ? `+${grandTotal} HP` : `${grandTotal}${unitLabel ? ' ' + unitLabel : ''}`,
+            total: String(grandTotal),
+            formula: clean,
+            breakdown: breakdownStr
+          });
+        }
       };
 
       if (window.Dice3D && typeof Dice3D.roll === 'function' && dice3dList.length > 0) {
@@ -6272,20 +6292,66 @@
         const blk = (m.effects || []).find(e => e && e.type === 'roll' && (!e.kind || e.kind === 'Damage'));
         return blk?.dice || (blk?.count && blk?.die ? `${blk.count}${blk.die}` : null) || m.damageDice || findDiceExpression(m.notes || m.benefit);
       })();
+      const isCalmOwned = Boolean(typeof window !== 'undefined' && window.Sheet && window.Sheet.regions && window.Sheet.regions.owns('combat'));
+
+      // Strike maneuvers execute through the active weapon attack chain (rolling weapon attack + weapon damage + strike bonus & expending atomically).
+      const isStrike = !wasExpended && /strike/i.test(String(m.type || ''));
+      if (isStrike && typeof rollAttackChainItemByIndex === 'function' && typeof computeCombatAttackChain === 'function') {
+        if (character.tactical?.totalDefense) {
+          rollAttackChainItemByIndex(0);
+          return;
+        }
+        const chain = computeCombatAttackChain(character);
+        if (Array.isArray(chain) && chain.length > 0) {
+          if (!Array.isArray(character.tacticalRiders)) character.tacticalRiders = [];
+          const mLow = String(mName || '').toLowerCase();
+          let rider = character.tacticalRiders.find(r => r && r.source === 'Maneuver' && String(r.name || '').toLowerCase() === mLow);
+          let pushedTemp = false;
+          if (!rider) {
+            rider = {
+              id: `maneuver-strike-${idx}`,
+              name: mName,
+              source: 'Maneuver',
+              active: true,
+              _tempStrike: true,
+              dice: dmgExpr || '',
+              dmgType: 'Strike',
+              effects: dmgExpr ? [{ type: 'roll', kind: 'Damage', dice: dmgExpr }] : []
+            };
+            character.tacticalRiders.push(rider);
+            pushedTemp = true;
+          } else {
+            rider.active = true;
+          }
+          try {
+            rollAttackChainItemByIndex(0);
+          } finally {
+            if (pushedTemp) {
+              character.tacticalRiders = character.tacticalRiders.filter(r => r && !r._tempStrike);
+            }
+          }
+          return;
+        }
+      }
+
       if (typeof CharStore !== 'undefined' && typeof CharStore.dispatch === 'function') {
         CharStore.dispatch({
           type: 'spells/expendOrRecoverManeuver',
           payload: { slotIdx: idx, index: idx, name: mName, mode: wasExpended ? 'recover' : 'expend' },
-          meta: { label: wasExpended ? `Recover Maneuver (${mName})` : `Execute Maneuver (${mName})` }
+          meta: {
+            label: wasExpended ? `Recover Maneuver (${mName})` : `Execute Maneuver (${mName})`,
+            lightSpellRecompute: true,
+            cloudSync: false
+          }
         });
         const out = CharStore.getLastOutcome();
         if (!out || out.status === 'not_found') return;
       } else {
         m.expended = !wasExpended;
-        saveStateToStorage();
+        saveStateToStorage(false);
       }
       if (wasExpended) {
-        renderManeuvers();
+        if (!isCalmOwned) renderManeuvers();
         showDiceTopToast({
           icon: '🔄',
           title: mName,
@@ -6294,7 +6360,7 @@
         });
       } else {
         if (typeof consumeActionEconomy === 'function') consumeActionEconomy(m, mName);
-        renderManeuvers();
+        if (!isCalmOwned) renderManeuvers();
         if (dmgExpr) {
           rollSpellOrManeuverFormula(dmgExpr, `${mName} (Maneuver Executed)`, m);
         } else {
@@ -6367,15 +6433,17 @@
         CharStore.dispatch({
           type: 'spells/expendOrRecoverManeuver',
           payload: { recoverAll: true, mode: 'recoverAll' },
-          meta: { label: 'Recover All Maneuvers' }
+          meta: { label: 'Recover All Maneuvers', lightSpellRecompute: true, cloudSync: false }
         });
       } else {
         (character?.tomeOfBattle?.readiedManeuvers || []).forEach(m => m.expended = false);
         if (character) character.lastModified = new Date().toISOString();
-        saveStateToStorage(true);
+        saveStateToStorage(false);
       }
       if (typeof consumeActionEconomy === 'function') consumeActionEconomy('swift', 'Recover Maneuvers');
-      renderManeuvers();
+      if (!(typeof window !== 'undefined' && window.Sheet && window.Sheet.regions && window.Sheet.regions.owns('combat'))) {
+        renderManeuvers();
+      }
       showDiceTopToast({
         icon: '⚔️',
         title: 'Maneuvers Recovered',
@@ -6421,10 +6489,12 @@
       if (name && name !== 'None' && typeof consumeActionEconomy === 'function') {
         consumeActionEconomy('swift', `Stance: ${name}`);
       }
-      if (typeof syncAutomatedCombatPins === 'function') syncAutomatedCombatPins(character);
-      recalculateOffense();
-      renderSpellsCockpit();
-      renderManeuvers();
+      if (!(typeof window !== 'undefined' && window.Sheet && window.Sheet.regions && window.Sheet.regions.owns('combat'))) {
+        if (typeof syncAutomatedCombatPins === 'function') syncAutomatedCombatPins(character);
+        recalculateOffense();
+        renderSpellsCockpit();
+        renderManeuvers();
+      }
       showDiceTopToast({
         icon: '🥋',
         title: (!name || name === 'None') ? 'Stance Exited' : 'Stance Changed',

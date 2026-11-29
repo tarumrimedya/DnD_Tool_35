@@ -479,13 +479,61 @@
     }
   };
 
+  // =========================================================================
+  // RESULT SINK (Phase 2.9A)
+  // Session-only roll/action result sink for Unified Right Dock & listeners.
+  // =========================================================================
+  let _lastResult = null;
+  const _resultHistory = [];
+  const RESULT_HISTORY_LIMIT = 20;
+
+  const results = {
+    publish(payload) {
+      if (!payload || typeof payload !== 'object') return null;
+      const entry = Object.assign({
+        id: 'res_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+        ts: Date.now(),
+        kind: 'roll',
+        title: 'Result',
+        summary: '',
+        total: '',
+        isCrit: false,
+        formula: '',
+        breakdown: '',
+        strikes: null
+      }, payload);
+      _lastResult = entry;
+      _resultHistory.unshift(entry);
+      if (_resultHistory.length > RESULT_HISTORY_LIMIT) {
+        _resultHistory.length = RESULT_HISTORY_LIMIT;
+      }
+      Sheet.lastResult = _lastResult;
+      bus.emit(['result'], { source: 'sheet:result', result: _lastResult });
+      return _lastResult;
+    },
+    getLast() {
+      return _lastResult;
+    },
+    getHistory() {
+      return _resultHistory.slice();
+    },
+    clear() {
+      _lastResult = null;
+      _resultHistory.length = 0;
+      Sheet.lastResult = null;
+      bus.emit(['result'], { source: 'sheet:result-clear', result: null });
+    }
+  };
+
   const Sheet = {
     version: 'phase-0',
     shell,
     theme,
     regions,
     bus,
-    warmup
+    warmup,
+    results,
+    lastResult: null
   };
 
   if (typeof window !== 'undefined') {
