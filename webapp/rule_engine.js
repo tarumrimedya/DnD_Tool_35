@@ -17105,7 +17105,27 @@ const RuleEngine = {
       );
       const liveItemSource = isItemEntry ? resolveDirectItemChargeSource(merged) : null;
       entryPowers.forEach(pw => {
+        if (!pw) return;
+        const pwActionStr = String(pw.action || pw.actionType || '').trim().toLowerCase();
+        const isExplicitPassive = Boolean(pw.passive === true || /^(passive|continuous|always\s*on|none)$/.test(pwActionStr));
         const pwHasDmg = Array.isArray(pw.damageParts) && pw.damageParts.some(dp => dp && dp.dice);
+        const pwEffects = Array.isArray(pw.effects) ? pw.effects : [];
+        const isPassiveDefenseOrStatOnly = Boolean(
+          !pwHasDmg &&
+          !pw.save &&
+          !pw.attack &&
+          !pw.usage &&
+          !pw.usageText &&
+          !pw.rechargeDice &&
+          pw.kind !== 'attached' &&
+          !pwActionStr &&
+          (
+            (pwEffects.length > 0 && pwEffects.every(e => e && (e.type === 'defense' || e.type === 'stat'))) ||
+            /\b(resistance|immunity|damage reduction|spell resistance|darkvision|low-light vision|scent)\b/i.test(String(pw.name || ''))
+          )
+        );
+        if (isExplicitPassive || isPassiveDefenseOrStatOnly) return;
+
         const pwSaveStr = pw.save ? `${pw.save.type} (${pw.save.onSave})` : '';
         const displayName = (isItemEntry && entryPowers.length === 1)
           ? entryName

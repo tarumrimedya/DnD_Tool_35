@@ -22,12 +22,13 @@
   const STORAGE_COLLAPSED_KEY = 'dnd35_calm_play_collapsed';
   const STORAGE_CARD_LAYOUT_KEY = 'dnd35_calm_play_card_layout_v1';
 
-  const DEFAULT_CARD_ORDER = ['offense', 'maneuvers', 'spells', 'items'];
+  const DEFAULT_CARD_ORDER = ['offense', 'maneuvers', 'spells', 'items', 'skills'];
   const CARD_META = {
     offense: { icon: '⚔️', label: 'Offense' },
     maneuvers: { icon: '🥋', label: 'Maneuvers' },
     spells: { icon: '🔮', label: 'Spells' },
-    items: { icon: '🧪', label: 'Items & Resources' }
+    items: { icon: '🧪', label: 'Items & Resources' },
+    skills: { icon: '🎯', label: 'Pinned Skills' }
   };
 
   const DISCIPLINE_CLASS = {
@@ -45,7 +46,7 @@
   let _spellRole = 'all'; // 'all' | 'offense_spell' | 'spell_control' | 'spell_support'
   let _spellSearch = '';
   let _drawers = { checks: false, skills: false, companion: false };
-  let _collapsed = { offense: false, maneuvers: false, spells: false, items: false };
+  let _collapsed = { offense: false, maneuvers: false, spells: false, items: false, skills: false };
   let _undoBanner = null; // { label, expiresAt, timerId }
   let _rafId = 0;
   let _booted = false;
@@ -53,7 +54,7 @@
   let _pendingTargetState = { includeSelf: true, partnerIds: [] };
   let _layoutPopoverAnchor = null;
   let _dragLayoutCardId = null;
-  const _dirtySlots = new Set(['turn', 'drawers', 'offense', 'maneuvers', 'spells', 'items']);
+  const _dirtySlots = new Set(['turn', 'drawers', 'offense', 'maneuvers', 'spells', 'items', 'skills']);
   let _spellMetaCache = new Map();
   let _spellMetaCacheVer = -1;
   let _atkChainCacheKey = '';
@@ -81,7 +82,8 @@
             offense: parsedCol.offense === true,
             maneuvers: parsedCol.maneuvers === true,
             spells: parsedCol.spells === true,
-            items: parsedCol.items === true
+            items: parsedCol.items === true,
+            skills: parsedCol.skills === true
           };
         }
       }
@@ -344,9 +346,10 @@
     return pop;
   }
 
-  function _showPopover(anchorEl, title, bodyHtml) {
+  function _showPopover(anchorEl, title, bodyHtml, variant = '') {
     const pop = _ensurePopover();
     if (!pop) return;
+    pop.classList.toggle('calm-pop-spark', variant === 'spark');
     pop.innerHTML = `
       <div class="calm-pop-head">
         <span class="calm-pop-title">${_escHtml(title)}</span>
@@ -371,7 +374,10 @@
     _layoutPopoverAnchor = null;
     if (typeof document === 'undefined') return;
     const pop = document.getElementById('calm-play-popover');
-    if (pop) pop.hidden = true;
+    if (pop) {
+      pop.classList.remove('calm-pop-spark');
+      pop.hidden = true;
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -394,7 +400,11 @@
       if (flags.castInWildShape) badges.push('🐾 Natural Spell');
     }
 
-    const initTotal = Number(derived?.initiative?.total ?? doc?.initiative ?? 0) || 0;
+    const initTotal = (typeof derived?.combat?.initiative === 'number' && Number.isFinite(derived.combat.initiative))
+      ? derived.combat.initiative
+      : ((typeof derived?.initiative === 'number' && Number.isFinite(derived.initiative))
+        ? derived.initiative
+        : (Number(derived?.initiative?.total ?? doc?.initiative ?? 0) || 0));
     const canUndo = Boolean(
       _undoBanner &&
       Date.now() < _undoBanner.expiresAt &&
@@ -700,6 +710,41 @@
         `;
       }).join('');
 
+      const ceVal = Number(doc?.tactical?.combatExpertise) || 0;
+      const fdActive = Boolean(doc?.tactical?.fightingDefensively);
+      const tdActive = Boolean(doc?.tactical?.totalDefense);
+      const sbActive = Boolean(doc?.tactical?.shieldBlockActive);
+      const hasTumble5 = (doc?.skills || []).some(s => s && /tumble/i.test(String(s.name || '')) && (Number(s.ranks) || 0) >= 5);
+      const fdDodge = hasTumble5 ? 3 : 2;
+      const tdDodge = hasTumble5 ? 6 : 4;
+      const sbBonus = (root.RuleEngine && typeof root.RuleEngine.getShieldBlockAllyBonus === 'function')
+        ? (root.RuleEngine.getShieldBlockAllyBonus(doc)?.total || 0)
+        : 0;
+      const defModsRowHtml = `
+        <div class="calm-mods-subrow">
+          <div class="calm-pa-stepper${ceVal > 0 ? ' active' : ''}" title="Combat Expertise (-X Atk / +X Dodge AC)">
+            <span class="calm-pa-lbl">Expertise</span>
+            <button type="button" class="calm-step-btn" data-action="combat:combat-expertise" data-delta="-1" ${ceVal <= 0 ? 'disabled' : ''}>−</button>
+            <span class="calm-step-val calm-num">${_escHtml(ceVal)}</span>
+            <button type="button" class="calm-step-btn" data-action="combat:combat-expertise" data-delta="1">+</button>
+          </div>
+          <button type="button" class="calm-mod-chip${fdActive ? ' active' : ''}" data-action="combat:defense-mod-toggle" data-mod-id="fightingDefensively">
+            <span class="calm-mod-name">Fighting Def.</span>
+            <span class="calm-mod-meta calm-num">+${fdDodge} AC</span>
+          </button>
+          <button type="button" class="calm-mod-chip${tdActive ? ' active' : ''}" data-action="combat:defense-mod-toggle" data-mod-id="totalDefense">
+            <span class="calm-mod-name">Total Defense</span>
+            <span class="calm-mod-meta calm-num">+${tdDodge} AC</span>
+          </button>
+          ${sbBonus > 0 ? `
+            <button type="button" class="calm-mod-chip${sbActive ? ' active' : ''}" data-action="combat:defense-mod-toggle" data-mod-id="shieldBlock">
+              <span class="calm-mod-name">Shield Block</span>
+              <span class="calm-mod-meta calm-num">Ally +${_escHtml(sbBonus)} AC</span>
+            </button>
+          ` : ''}
+        </div>
+      `;
+
       modsHtml = `
         <div class="calm-mods-section">
           <div class="calm-mods-head">
@@ -716,6 +761,7 @@
             ` : ''}
             ${fixedHtml}${dynHtml}
           </div>
+          ${defModsRowHtml}
         </div>
       `;
     } else {
@@ -729,6 +775,17 @@
         ...fixedRanged.map(f => ({ id: f.key, name: f.name, meta: f.meta, active: f.active })),
         ...rangedMods.map(m => ({ id: m.id, name: m.name, meta: m.badge || m.bonusText || m.source || 'Active', active: Boolean(m.active) }))
       ];
+      const ceValR = Number(doc?.tactical?.combatExpertise) || 0;
+      const fdActiveR = Boolean(doc?.tactical?.fightingDefensively);
+      const tdActiveR = Boolean(doc?.tactical?.totalDefense);
+      const sbActiveR = Boolean(doc?.tactical?.shieldBlockActive);
+      const hasTumble5R = (doc?.skills || []).some(s => s && /tumble/i.test(String(s.name || '')) && (Number(s.ranks) || 0) >= 5);
+      const fdDodgeR = hasTumble5R ? 3 : 2;
+      const tdDodgeR = hasTumble5R ? 6 : 4;
+      const sbBonusR = (root.RuleEngine && typeof root.RuleEngine.getShieldBlockAllyBonus === 'function')
+        ? (root.RuleEngine.getShieldBlockAllyBonus(doc)?.total || 0)
+        : 0;
+
       modsHtml = `
         <div class="calm-mods-section">
           <div class="calm-mods-head">
@@ -744,6 +801,28 @@
                 <button type="button" class="calm-info-btn" data-action="play:mod-info" data-mod-cat="ranged" data-mod-id="${_escAttr(rm.id)}" title="Details">ⓘ</button>
               </div>
             `).join('')}
+          </div>
+          <div class="calm-mods-subrow">
+            <div class="calm-pa-stepper${ceValR > 0 ? ' active' : ''}" title="Combat Expertise (-X Atk / +X Dodge AC)">
+              <span class="calm-pa-lbl">Expertise</span>
+              <button type="button" class="calm-step-btn" data-action="combat:combat-expertise" data-delta="-1" ${ceValR <= 0 ? 'disabled' : ''}>−</button>
+              <span class="calm-step-val calm-num">${_escHtml(ceValR)}</span>
+              <button type="button" class="calm-step-btn" data-action="combat:combat-expertise" data-delta="1">+</button>
+            </div>
+            <button type="button" class="calm-mod-chip${fdActiveR ? ' active' : ''}" data-action="combat:defense-mod-toggle" data-mod-id="fightingDefensively">
+              <span class="calm-mod-name">Fighting Def.</span>
+              <span class="calm-mod-meta calm-num">+${fdDodgeR} AC</span>
+            </button>
+            <button type="button" class="calm-mod-chip${tdActiveR ? ' active' : ''}" data-action="combat:defense-mod-toggle" data-mod-id="totalDefense">
+              <span class="calm-mod-name">Total Defense</span>
+              <span class="calm-mod-meta calm-num">+${tdDodgeR} AC</span>
+            </button>
+            ${sbBonusR > 0 ? `
+              <button type="button" class="calm-mod-chip${sbActiveR ? ' active' : ''}" data-action="combat:defense-mod-toggle" data-mod-id="shieldBlock">
+                <span class="calm-mod-name">Shield Block</span>
+                <span class="calm-mod-meta calm-num">Ally +${_escHtml(sbBonusR)} AC</span>
+              </button>
+            ` : ''}
           </div>
         </div>
       `;
@@ -806,6 +885,31 @@
       </div>
     ` : '';
 
+    const aooInfo = _computeAoOInfo(doc, derived);
+    const aooSparkHtml = aooInfo.sparkText
+      ? `<button type="button" class="calm-spark" data-action="play:check-spark" data-check-name="Attack of Opportunity" data-spark-text="${_escAttr(aooInfo.sparkText)}" aria-label="${_escAttr(aooInfo.sparkText)}">✦</button>`
+      : '';
+    const combatChecks = _collectCombatChecks(doc, derived);
+    const combatChecksStripHtml = combatChecks.length > 0 ? `
+      <div class="calm-checks-section">
+        <span class="calm-sec-label">Combat Checks</span>
+        <div class="calm-checks-strip">
+          ${combatChecks.map(ck => `
+            <div role="button" tabindex="0"
+              class="calm-check-chip calm-rollable"
+              data-action="play:roll-combat-check"
+              data-check-name="${_escAttr(ck.name)}"
+              data-check-bonus="${_escAttr(ck.bonus)}"
+              title="${_escAttr(ck.note)}">
+              <span>${_escHtml(ck.name)}</span>
+              <span class="calm-check-val calm-num">${_escHtml(_fmtSigned(ck.bonus))}</span>
+              ${ck.spark ? `<button type="button" class="calm-spark" data-action="play:check-spark" data-check-name="${_escAttr(ck.name)}" data-spark-text="${_escAttr(ck.spark)}" aria-label="${_escAttr(ck.spark)}">✦</button>` : ''}
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    ` : '';
+
     const isCollapsed = Boolean(_collapsed.offense);
     const collapsedSummary = `${isRanged ? 'Ranged' : 'Melee'} ${sequenceStr}${doc?.activeWeapon ? ' · ' + doc.activeWeapon : ''}`;
 
@@ -848,12 +952,13 @@
               ${isLocked ? 'disabled title="Blocked by Total Defense"' : ''}>
               <span>⚔️ Full Attack</span>
             </button>
-            <button type="button"
-              class="calm-sec-atk-btn calm-rollable"
-              data-action="combat:roll-aoo"
-              ${isLocked ? 'disabled title="Blocked by Total Defense"' : 'title="Roll Attack of Opportunity"'}>
+            <div role="button" tabindex="${isLocked ? '-1' : '0'}"
+              class="calm-sec-atk-btn calm-rollable${isLocked ? ' locked' : ''}"
+              ${isLocked ? 'aria-disabled="true" title="Blocked by Total Defense"' : 'data-action="combat:roll-aoo" title="Roll Attack of Opportunity"'}>
               <span>AoO</span>
-            </button>
+              <span class="calm-num">${_escHtml(_fmtSigned(aooInfo.bonus))}</span>
+              ${aooSparkHtml}
+            </div>
           </div>
         </div>
 
@@ -878,6 +983,7 @@
         ${handStripHtml}
         ${ammoStripHtml}
         ${modsHtml}
+        ${combatChecksStripHtml}
         ${profilesHtml}
         ${specialAttacksHtml}
         `}
@@ -894,9 +1000,13 @@
       : {};
     const ops = flags.opposedCheckBonus || {};
     const defOps = flags.defenderCheckBonus || {};
-    const grappleTotal = Number(derived?.grapple?.total ?? doc?.grapple ?? 0) || 0;
+    const grappleTotal = (typeof derived?.combat?.grapple === 'number' && Number.isFinite(derived.combat.grapple))
+      ? derived.combat.grapple
+      : ((typeof derived?.grapple === 'number' && Number.isFinite(derived.grapple))
+        ? derived.grapple
+        : (Number(derived?.grapple?.total ?? doc?.grappleBonus ?? doc?.grapple ?? 0) || 0));
     const strMod = root.RuleEngine ? root.RuleEngine.getAbilityMod(derived?.abilities?.str?.total ?? doc?.abilities?.str ?? 10) : 0;
-    const bab = Number(derived?.bab ?? doc?.effectiveBab ?? doc?.bab ?? 0) || 0;
+    const bab = Number(derived?.combat?.bab ?? derived?.bab ?? doc?.effectiveBab ?? doc?.bab ?? 0) || 0;
     // D&D 3.5e RAW special size modifier (±4 per size step from Medium; matches SIZE_GRAPPLE_MODS)
     const sizeKey = String(doc?.size || derived?.size || 'Medium');
     const specialSizeMod = (root.DnD35Ruleset?.sizeGrappleModifiers?.[sizeKey] !== undefined)
@@ -965,8 +1075,7 @@
     return checks;
   }
 
-  function _renderDrawersHtml(doc, derived) {
-    // 1. Combat Checks & Reactions
+  function _computeAoOInfo(doc, derived) {
     const mainWepId = doc?.tactical?.weaponSets?.set1?.mainWeaponId || doc?.activeWeaponId || '';
     const allWeps = Array.isArray(doc?.weapons) ? doc.weapons : [];
     const wep = (mainWepId && allWeps.find(w => w && w.id === mainWepId)) ||
@@ -974,14 +1083,14 @@
       allWeps.find(w => w && !(_fn('isRangedOnlyWeapon')?.(w))) ||
       allWeps[0] ||
       { name: 'Unarmed Strike', dice: '1d3', critMin: 20, critMult: 2, dmgType: 'Bludgeoning', isLight: true, category: 'Unarmed' };
-    let aooBonus = 0;
+    let bonus = 0;
     if (wep && root.RuleEngine && typeof root.RuleEngine.evaluateWeaponAttack === 'function') {
       const evalRes = root.RuleEngine.evaluateWeaponAttack(doc, wep, {
         grip: doc?.tactical?.weaponSets?.set1?.grip || '1-Hand',
         powerAttack: Number(doc?.tactical?.powerAttack) || 0,
         flanking: Boolean(doc?.tactical?.flanking)
       });
-      aooBonus = evalRes?.iteratives?.[0] || 0;
+      bonus = evalRes?.iteratives?.[0] || 0;
     }
 
     const ruleFlags = (root.RuleEngine && typeof root.RuleEngine.evaluateRuleFlags === 'function')
@@ -991,112 +1100,14 @@
       ? root.RuleEngine.getAbilityMod(derived?.abilities?.dex?.total ?? doc?.abilities?.dex ?? 10)
       : 0;
     const maxAoO = Math.max(1, 1 + Math.max(0, dexMod));
-    const aooSparkText = ruleFlags.allowFlatFootedAoO
+    const sparkText = ruleFlags.allowFlatFootedAoO
       ? `Combat Reflexes: Can make Attacks of Opportunity while flat-footed (${maxAoO} AoO/round).`
       : '';
-    const aooSparkHtml = aooSparkText
-      ? `<button type="button" class="calm-spark" data-action="play:check-spark" data-check-name="Attack of Opportunity" data-spark-text="${_escAttr(aooSparkText)}" title="${_escAttr(aooSparkText)}">✦</button>`
-      : '';
+    return { bonus, sparkText };
+  }
 
-    const combatChecks = _collectCombatChecks(doc, derived);
-    const ceVal = Number(doc?.tactical?.combatExpertise) || 0;
-    const fdActive = Boolean(doc?.tactical?.fightingDefensively);
-    const tdActive = Boolean(doc?.tactical?.totalDefense);
-    const sbActive = Boolean(doc?.tactical?.shieldBlockActive);
-    const hasTumble5 = (doc?.skills || []).some(s => s && /tumble/i.test(String(s.name || '')) && (Number(s.ranks) || 0) >= 5);
-    const fdDodge = hasTumble5 ? 3 : 2;
-    const tdDodge = hasTumble5 ? 6 : 4;
-    const sbBonus = (root.RuleEngine && typeof root.RuleEngine.getShieldBlockAllyBonus === 'function')
-      ? (root.RuleEngine.getShieldBlockAllyBonus(doc)?.total || 0)
-      : 0;
-
-    const checksSummary = `AoO ${_fmtSigned(aooBonus)}${combatChecks.length > 1 ? ` · ${combatChecks.length} Checks` : ''}`;
-
-    const checksBodyHtml = `
-      <div class="calm-checks-grid">
-        <div role="button" tabindex="0" class="calm-check-btn calm-rollable" data-action="combat:roll-aoo" title="Roll Attack of Opportunity">
-          <span class="calm-check-name">
-            <span>Attack of Opportunity</span>
-            ${aooSparkHtml}
-          </span>
-          <span class="calm-check-val calm-num">${_escHtml(_fmtSigned(aooBonus))}</span>
-        </div>
-        ${combatChecks.map(ck => `
-          <div role="button" tabindex="0"
-            class="calm-check-btn calm-rollable"
-            data-action="play:roll-combat-check"
-            data-check-name="${_escAttr(ck.name)}"
-            data-check-bonus="${_escAttr(ck.bonus)}"
-            title="${_escAttr(ck.note)}">
-            <span class="calm-check-name">
-              <span>${_escHtml(ck.name)}</span>
-              ${ck.spark ? `<button type="button" class="calm-spark" data-action="play:check-spark" data-check-name="${_escAttr(ck.name)}" data-spark-text="${_escAttr(ck.spark)}" title="${_escAttr(ck.spark)}">✦</button>` : ''}
-            </span>
-            <span class="calm-check-val calm-num">${_escHtml(_fmtSigned(ck.bonus))}</span>
-          </div>
-        `).join('')}
-      </div>
-      <div class="calm-def-reactions">
-        <div class="calm-pa-stepper" title="Combat Expertise (-X Atk / +X Dodge AC)">
-          <span class="calm-pa-lbl">Expertise</span>
-          <button type="button" class="calm-step-btn" data-action="combat:combat-expertise" data-delta="-1" ${ceVal <= 0 ? 'disabled' : ''}>−</button>
-          <span class="calm-step-val calm-num">${_escHtml(ceVal)}</span>
-          <button type="button" class="calm-step-btn" data-action="combat:combat-expertise" data-delta="1">+</button>
-        </div>
-        <button type="button" class="calm-react-chip${fdActive ? ' active' : ''}" data-action="combat:defense-mod-toggle" data-mod-id="fightingDefensively">
-          <span>Fighting Def.</span>
-          <span class="calm-num">+${fdDodge} AC</span>
-        </button>
-        <button type="button" class="calm-react-chip${tdActive ? ' active' : ''}" data-action="combat:defense-mod-toggle" data-mod-id="totalDefense">
-          <span>Total Defense</span>
-          <span class="calm-num">+${tdDodge} AC</span>
-        </button>
-        ${sbBonus > 0 ? `
-          <button type="button" class="calm-react-chip${sbActive ? ' active' : ''}" data-action="combat:defense-mod-toggle" data-mod-id="shieldBlock">
-            <span>Shield Block</span>
-            <span class="calm-num">Ally +${_escHtml(sbBonus)} AC</span>
-          </button>
-        ` : ''}
-      </div>
-    `;
-
-    // 2. Pinned Skills Drawer
-    const getSkillFn = _fn('getCombatSkillInfo');
-    const getPinsFn = _fn('getPinsForDrawer');
-    const coreSkills = ['Concentration', 'Tumble', 'Jump', 'Spot'];
-    const coreSet = new Set(['concentration', 'tumble', 'jump', 'spot', 'spot / listen']);
-    const pinnedSkills = (getPinsFn ? getPinsFn('combat_skills') : [])
-      .filter(p => p && p.name && !coreSet.has(String(p.name).toLowerCase().trim()));
-    const totalSkillCount = coreSkills.length + pinnedSkills.length;
-
-    const skillsBodyHtml = `
-      <div class="calm-skills-grid">
-        ${coreSkills.map(name => {
-          const info = getSkillFn ? getSkillFn(name) : { formatted: '+0' };
-          const disp = name === 'Spot' ? 'Spot / Listen' : name;
-          return `
-            <button type="button" class="calm-skill-chip calm-rollable" data-action="combat:skill-roll" data-skill-name="${_escAttr(name)}">
-              <span class="calm-skill-name">${_escHtml(disp)}</span>
-              <span class="calm-skill-val calm-num">${_escHtml(info.formatted || '+0')}</span>
-            </button>
-          `;
-        }).join('')}
-        ${pinnedSkills.map(pin => {
-          const info = getSkillFn ? getSkillFn(pin.name) : { formatted: '+0' };
-          return `
-            <div class="calm-skill-chip pinned calm-rollable" data-action="combat:skill-roll" data-skill-name="${_escAttr(pin.name)}">
-              <span class="calm-skill-name">${_escHtml(pin.name)}</span>
-              <div class="calm-skill-acts">
-                <span class="calm-skill-val calm-num">${_escHtml(info.formatted || '+0')}</span>
-                <button type="button" class="calm-skill-unpin" data-action="combat:skill-unpin" data-skill-name="${_escAttr(pin.name)}" title="Unpin skill">×</button>
-              </div>
-            </div>
-          `;
-        }).join('')}
-      </div>
-    `;
-
-    // 3. Companion Drawer (conditional)
+  function _renderDrawersHtml(doc, derived) {
+    // Companion Quick Control Bar + ⚙️ Layout trigger (Checks merged into Offense, Skills into independent card)
     const getCompFn = _fn('getActiveCombatCompanion');
     const getCompStatsFn = _fn('getActiveCombatCompanionStats');
     const comp = getCompFn ? getCompFn() : null;
@@ -1152,38 +1163,8 @@
       `;
     }
 
-    const openDrawersHtml = [
-      _drawers.checks ? `
-        <section class="calm-play-drawer calm-section-reactions open">
-          <button type="button" class="calm-drawer-head" data-action="play:toggle-drawer" data-drawer="checks" aria-expanded="true">
-            <span class="calm-drawer-title">🛡️ Combat Checks &amp; Reactions</span>
-            <span class="calm-drawer-meta calm-num">${_escHtml(checksSummary)} ▴</span>
-          </button>
-          <div class="calm-drawer-body">${checksBodyHtml}</div>
-        </section>
-      ` : '',
-      _drawers.skills ? `
-        <section class="calm-play-drawer open">
-          <button type="button" class="calm-drawer-head" data-action="play:toggle-drawer" data-drawer="skills" aria-expanded="true">
-            <span class="calm-drawer-title">🎯 Pinned Skills</span>
-            <span class="calm-drawer-meta calm-num">${_escHtml(totalSkillCount)} Skills ▴</span>
-          </button>
-          <div class="calm-drawer-body">${skillsBodyHtml}</div>
-        </section>
-      ` : '',
-      companionDrawerHtml
-    ].filter(Boolean).join('');
-
     return `
       <div class="calm-utility-bar" role="toolbar" aria-label="Play Quick Utilities">
-        <button type="button" class="calm-utility-btn${_drawers.checks ? ' active' : ''}" data-action="play:toggle-drawer" data-drawer="checks" aria-expanded="${_drawers.checks ? 'true' : 'false'}">
-          <span>🛡️ Checks &amp; Reactions</span>
-          <span class="calm-utility-meta calm-num">${_escHtml(checksSummary)} ${_drawers.checks ? '▴' : '▾'}</span>
-        </button>
-        <button type="button" class="calm-utility-btn${_drawers.skills ? ' active' : ''}" data-action="play:toggle-drawer" data-drawer="skills" aria-expanded="${_drawers.skills ? 'true' : 'false'}">
-          <span>🎯 Pinned Skills</span>
-          <span class="calm-utility-meta calm-num">${_escHtml(totalSkillCount)} ${_drawers.skills ? '▴' : '▾'}</span>
-        </button>
         ${comp && compHpMeta ? `
           <button type="button" class="calm-utility-btn${_drawers.companion ? ' active' : ''}" data-action="play:toggle-drawer" data-drawer="companion" aria-expanded="${_drawers.companion ? 'true' : 'false'}">
             <span>🐾 ${_escHtml(comp.name || 'Companion')}</span>
@@ -1192,7 +1173,7 @@
         ` : ''}
         <button type="button" class="calm-utility-btn calm-layout-trigger" data-action="play:layout-menu" title="Customize Play card order &amp; widths">⚙️ Layout</button>
       </div>
-      ${openDrawersHtml ? `<div class="calm-drawers-stack">${openDrawersHtml}</div>` : ''}
+      ${companionDrawerHtml ? `<div class="calm-drawers-stack">${companionDrawerHtml}</div>` : ''}
     `;
   }
 
@@ -1429,7 +1410,7 @@
     const stanceDiscSlug = DISCIPLINE_CLASS[stanceDiscKey] || 'default';
 
     const stanceBarHtml = `
-      <div class="calm-stance-bar calm-disc-${_escAttr(stanceDiscSlug)}">
+      <div class="calm-stance-bar">
         <div class="calm-stance-head">
           <div>
             <div class="calm-sec-label">Active Stance</div>
@@ -1476,7 +1457,7 @@
             .filter(Boolean).join(' · ') || disc;
 
           return `
-            <div class="calm-play-row calm-man-row calm-disc-${_escAttr(discSlug)}${expended ? ' spent' : ''}">
+            <div class="calm-play-row calm-man-row${expended ? ' spent' : ''}">
               <button type="button" class="calm-info-btn" data-action="play:maneuver-info" data-idx="${_escAttr(idx)}" title="Maneuver details">ⓘ</button>
               <div class="calm-play-row-main">
                 <div class="calm-play-row-top">
@@ -1690,6 +1671,54 @@
           <span class="calm-drawer-meta calm-num">${isCol ? '▾' : '▴'}</span>
         </button>
         ${isCol ? '' : `<div class="calm-section-body">${_renderItemsTabHtml(doc)}</div>`}
+      </section>
+    `;
+  }
+
+  function _renderSkillsCardHtml(doc) {
+    const getSkillFn = _fn('getCombatSkillInfo');
+    const getPinsFn = _fn('getPinsForDrawer');
+    const coreSkills = ['Concentration', 'Tumble', 'Jump', 'Spot'];
+    const coreSet = new Set(['concentration', 'tumble', 'jump', 'spot', 'spot / listen']);
+    const pinnedSkills = (getPinsFn ? getPinsFn('combat_skills') : [])
+      .filter(p => p && p.name && !coreSet.has(String(p.name).toLowerCase().trim()));
+    const totalSkillCount = coreSkills.length + pinnedSkills.length;
+    const isCol = Boolean(_collapsed.skills);
+
+    const skillsBodyHtml = `
+      <div class="calm-skills-grid">
+        ${coreSkills.map(name => {
+          const info = getSkillFn ? getSkillFn(name) : { formatted: '+0' };
+          const disp = name === 'Spot' ? 'Spot / Listen' : name;
+          return `
+            <button type="button" class="calm-skill-chip calm-rollable" data-action="combat:skill-roll" data-skill-name="${_escAttr(name)}">
+              <span class="calm-skill-name">${_escHtml(disp)}</span>
+              <span class="calm-skill-val calm-num">${_escHtml(info.formatted || '+0')}</span>
+            </button>
+          `;
+        }).join('')}
+        ${pinnedSkills.map(pin => {
+          const info = getSkillFn ? getSkillFn(pin.name) : { formatted: '+0' };
+          return `
+            <div class="calm-skill-chip pinned calm-rollable" data-action="combat:skill-roll" data-skill-name="${_escAttr(pin.name)}">
+              <span class="calm-skill-name">${_escHtml(pin.name)}</span>
+              <div class="calm-skill-acts">
+                <span class="calm-skill-val calm-num">${_escHtml(info.formatted || '+0')}</span>
+                <button type="button" class="calm-skill-unpin" data-action="combat:skill-unpin" data-skill-name="${_escAttr(pin.name)}" title="Unpin skill">×</button>
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `;
+
+    return `
+      <section class="calm-stacked-card calm-section-skills" data-card-id="skills">
+        <button type="button" class="calm-section-head-btn" data-action="play:toggle-section" data-section="skills" aria-expanded="${isCol ? 'false' : 'true'}">
+          <span class="calm-card-title">🎯 Pinned Skills</span>
+          <span class="calm-drawer-meta calm-num">${_escHtml(totalSkillCount)} Skills · ${isCol ? '▾' : '▴'}</span>
+        </button>
+        ${isCol ? '' : `<div class="calm-section-body">${skillsBodyHtml}</div>`}
       </section>
     `;
   }
@@ -1914,8 +1943,9 @@
     let maneuversSlot = document.getElementById('calm-play-maneuvers-slot');
     let spellsSlot = document.getElementById('calm-play-spells-slot');
     let itemsSlot = document.getElementById('calm-play-items-slot');
-    if (turnSlot && drawersSlot && cardsGrid && offenseSlot && maneuversSlot && spellsSlot && itemsSlot) {
-      return { turnSlot, drawersSlot, cardsGrid, offenseSlot, maneuversSlot, spellsSlot, itemsSlot };
+    let skillsSlot = document.getElementById('calm-play-skills-slot');
+    if (turnSlot && drawersSlot && cardsGrid && offenseSlot && maneuversSlot && spellsSlot && itemsSlot && skillsSlot) {
+      return { turnSlot, drawersSlot, cardsGrid, offenseSlot, maneuversSlot, spellsSlot, itemsSlot, skillsSlot };
     }
     mount.innerHTML = `
       <div id="calm-play-turn-slot"></div>
@@ -1925,9 +1955,10 @@
         <div id="calm-play-maneuvers-slot" class="calm-card-slot" data-card-id="maneuvers"></div>
         <div id="calm-play-spells-slot" class="calm-card-slot" data-card-id="spells"></div>
         <div id="calm-play-items-slot" class="calm-card-slot" data-card-id="items"></div>
+        <div id="calm-play-skills-slot" class="calm-card-slot" data-card-id="skills"></div>
       </div>
     `;
-    ['turn', 'drawers', 'offense', 'maneuvers', 'spells', 'items'].forEach(s => _dirtySlots.add(s));
+    ['turn', 'drawers', 'offense', 'maneuvers', 'spells', 'items', 'skills'].forEach(s => _dirtySlots.add(s));
     return {
       turnSlot: document.getElementById('calm-play-turn-slot'),
       drawersSlot: document.getElementById('calm-play-drawers-slot'),
@@ -1935,7 +1966,8 @@
       offenseSlot: document.getElementById('calm-play-offense-slot'),
       maneuversSlot: document.getElementById('calm-play-maneuvers-slot'),
       spellsSlot: document.getElementById('calm-play-spells-slot'),
-      itemsSlot: document.getElementById('calm-play-items-slot')
+      itemsSlot: document.getElementById('calm-play-items-slot'),
+      skillsSlot: document.getElementById('calm-play-skills-slot')
     };
   }
 
@@ -1946,7 +1978,8 @@
       offense: slots.offenseSlot,
       maneuvers: slots.maneuversSlot,
       spells: slots.spellsSlot,
-      items: slots.itemsSlot
+      items: slots.itemsSlot,
+      skills: slots.skillsSlot
     };
     const currentIds = Array.from(slots.cardsGrid.children).map(el => el.getAttribute('data-card-id'));
     const orderDiffers = currentIds.length !== cfg.order.length || cfg.order.some((id, idx) => currentIds[idx] !== id);
@@ -1970,7 +2003,7 @@
     if (!mount) return;
     if (!_syncOwnership()) {
       mount.innerHTML = '';
-      ['turn', 'drawers', 'offense', 'maneuvers', 'spells', 'items'].forEach(s => _dirtySlots.add(s));
+      ['turn', 'drawers', 'offense', 'maneuvers', 'spells', 'items', 'skills'].forEach(s => _dirtySlots.add(s));
       _closePopover();
       return;
     }
@@ -1984,7 +2017,7 @@
       ? new Set(onlySlots)
       : new Set(_dirtySlots);
     if (targetSet.size === 0) {
-      ['turn', 'drawers', 'offense', 'maneuvers', 'spells', 'items'].forEach(s => targetSet.add(s));
+      ['turn', 'drawers', 'offense', 'maneuvers', 'spells', 'items', 'skills'].forEach(s => targetSet.add(s));
     }
 
     const needAvail = targetSet.has('maneuvers') || targetSet.has('spells');
@@ -2021,6 +2054,9 @@
     if (targetSet.has('items') && slots.itemsSlot) {
       slots.itemsSlot.innerHTML = _renderItemsCardHtml(doc);
     }
+    if (targetSet.has('skills') && slots.skillsSlot) {
+      slots.skillsSlot.innerHTML = _renderSkillsCardHtml(doc);
+    }
 
     _applyCardLayout(doc, slots);
     targetSet.forEach(s => _dirtySlots.delete(s));
@@ -2030,7 +2066,7 @@
     if (opts && Array.isArray(opts.dirty) && opts.dirty.length > 0) {
       opts.dirty.forEach(s => _dirtySlots.add(s));
     } else {
-      ['turn', 'drawers', 'offense', 'maneuvers', 'spells', 'items'].forEach(s => _dirtySlots.add(s));
+      ['turn', 'drawers', 'offense', 'maneuvers', 'spells', 'items', 'skills'].forEach(s => _dirtySlots.add(s));
     }
     if (_rafId) return;
     const raf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : (fn => setTimeout(fn, 0));
@@ -2426,7 +2462,7 @@
 
     root.Actions.register('play:toggle-section', (_el, data) => {
       const sec = data && data.section;
-      if (sec === 'offense' || sec === 'maneuvers' || sec === 'spells' || sec === 'items') {
+      if (sec === 'offense' || sec === 'maneuvers' || sec === 'spells' || sec === 'items' || sec === 'skills') {
         _collapsed[sec] = !_collapsed[sec];
         _saveCollapsedPrefs();
         render([sec]);
@@ -2435,7 +2471,7 @@
 
     function _getVisibleCardIds(doc) {
       const avail = _collectPowersAvailability(doc);
-      return ['offense', avail.hasManeuvers ? 'maneuvers' : null, avail.hasSpells ? 'spells' : null, 'items'].filter(Boolean);
+      return ['offense', avail.hasManeuvers ? 'maneuvers' : null, avail.hasSpells ? 'spells' : null, 'items', 'skills'].filter(Boolean);
     }
 
     function _renderLayoutPopoverHtml(doc) {
@@ -2533,7 +2569,7 @@
       if (ev) ev.stopPropagation();
       const name = (data && data.checkName) || 'Situational Bonus';
       const txt = (data && data.sparkText) || 'Situational modifier active under matching conditions.';
-      _showPopover(el, `✦ ${name}`, `<div>${_escHtml(txt)}</div>`);
+      _showPopover(el, `✦ ${name}`, `<div class="calm-spark-pop-text">${_escHtml(txt)}</div>`, 'spark');
     });
   }
 
@@ -2549,7 +2585,7 @@
 
     if (root.Sheet && root.Sheet.regions) {
       root.Sheet.regions.register('calm.play', {
-        slices: ['combat', 'spells', 'effects', 'hp', 'abilities', 'defense', 'inventory', '*'],
+        slices: ['combat', 'spells', 'effects', 'hp', 'abilities', 'defense', 'inventory', 'skills', '*'],
         render: (payload) => {
           const sl = Array.isArray(payload && payload.slices) ? payload.slices : ['*'];
           if (sl.includes('*')) {
@@ -2562,14 +2598,14 @@
           }
           const dirty = new Set();
           if (sl.some(s => s === 'combat' || s === 'hp' || s === 'effects')) dirty.add('turn');
-          if (sl.some(s => s === 'combat' || s === 'abilities' || s === 'inventory' || s === 'effects')) {
+          if (sl.some(s => s === 'combat' || s === 'abilities' || s === 'inventory' || s === 'effects' || s === 'defense')) {
             dirty.add('offense');
             dirty.add('drawers');
             dirty.add('maneuvers');
           }
           if (sl.some(s => s === 'spells' || s === 'abilities' || s === 'effects')) dirty.add('spells');
           if (sl.some(s => s === 'inventory' || s === 'abilities' || s === 'effects')) dirty.add('items');
-          if (sl.includes('defense')) dirty.add('drawers');
+          if (sl.some(s => s === 'skills' || s === 'abilities' || s === 'effects' || s === 'inventory')) dirty.add('skills');
           scheduleRender({ dirty: dirty.size > 0 ? Array.from(dirty) : undefined });
         }
       });
@@ -2640,7 +2676,7 @@
           _closePopover();
           return;
         }
-        if ((ev.key === 'Enter' || ev.key === ' ') && ev.target && ev.target.matches('[role="button"].calm-check-btn')) {
+        if ((ev.key === 'Enter' || ev.key === ' ') && ev.target && ev.target.matches('[role="button"].calm-check-chip, [role="button"].calm-sec-atk-btn')) {
           ev.preventDefault();
           ev.target.click();
         }
