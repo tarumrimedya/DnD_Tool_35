@@ -991,9 +991,21 @@
             if (_state.sheet.combat) {
               _state.sheet.combat.actionEconomy = Object.assign({}, _state.doc.actionEconomy || {});
             }
+            if (_state.sheet.tactical && _state.doc.tactical) {
+              _state.sheet.tactical.spentActions = Object.assign({}, _state.doc.tactical.spentActions || {});
+            }
           }
-          if (isAttackOnlyTactical && _state.sheet.tactical) {
-            Object.assign(_state.sheet.tactical, _state.doc.tactical || {});
+          if (isAttackOnlyTactical) {
+            if (_state.sheet.combat && _state.sheet.combat.tactical && _state.doc.tactical) {
+              Object.assign(_state.sheet.combat.tactical, {
+                flanking: Boolean(_state.doc.tactical.flanking),
+                higherGround: Boolean(_state.doc.tactical.higherGround),
+                powerAttack: Number(_state.doc.tactical.powerAttack) || 0
+              });
+            }
+            if (engine && typeof engine.tacticalOptionsFromDoc === 'function') {
+              _lastTacticalOptions = Object.assign({}, _lastTacticalOptions || {}, engine.tacticalOptionsFromDoc(_state.doc));
+            }
           }
           this.notifyRegions();
           if (typeof root !== 'undefined' && root.Sheet && root.Sheet.bus && typeof root.Sheet.bus.emit === 'function') {
@@ -4582,12 +4594,18 @@
     copy.active = true;
     const nameKey = String(copy.name || '').toLowerCase().trim();
     const wepKey = String(copy.targetWeapon || '').toLowerCase().trim();
+    const wepIdKey = String(copy.targetWeaponId || '').trim();
     const energyKey = String(copy.chosenEnergy || '').toLowerCase().trim();
-    const existingIdx = doc.buffs.findIndex(b => b && (
-      (copy.id && b.id === copy.id) ||
-      (nameKey && String(b.name || '').toLowerCase().trim() === nameKey)
-    ) && String(b.targetWeapon || '').toLowerCase().trim() === wepKey
-      && String(b.chosenEnergy || '').toLowerCase().trim() === energyKey);
+    const existingIdx = doc.buffs.findIndex(b => {
+      if (!b) return false;
+      const sameIdentity = (copy.id && b.id === copy.id) || (nameKey && String(b.name || '').toLowerCase().trim() === nameKey);
+      if (!sameIdentity) return false;
+      if (String(b.chosenEnergy || '').toLowerCase().trim() !== energyKey) return false;
+      const bWepId = String(b.targetWeaponId || '').trim();
+      if (wepIdKey && bWepId) return bWepId === wepIdKey;
+      if (wepIdKey || bWepId) return false;
+      return String(b.targetWeapon || '').toLowerCase().trim() === wepKey;
+    });
     const prevBuff = existingIdx >= 0 ? doc.buffs[existingIdx] : null;
     if (prevBuff && prevBuff.pinnedToCombat && copy.pinnedToCombat === undefined) {
       copy.pinnedToCombat = true;
@@ -4600,7 +4618,7 @@
     } else {
       doc.buffs.push(copy);
     }
-    return true;
+    return { ok: true, updated: existingIdx >= 0 };
   }
 
   // 1. 'spells/castSpell' ({ discipline: 'spontaneous'|'prepared'|'divine'|'clericConversion', index, spellLevel, isDomain, buffEntry, selfHpCost, isAtWill })
@@ -4899,7 +4917,7 @@
       }
     }
 
-    const buffActivated = upsertBuffEntryOnDoc(doc, payload.buffEntry || payload.buffPayload);
+    const buffActivated = Boolean(upsertBuffEntryOnDoc(doc, payload.buffEntry || payload.buffPayload));
 
     const selfHpCost = Number(payload.selfHpCost) || 0;
     if (selfHpCost > 0 && doc.hp && typeof doc.hp === 'object') {
@@ -5858,7 +5876,7 @@
       doc.spellcasting.domainPowerUses[id] = curUsed + 1;
     }
 
-    const buffActivated = upsertBuffEntryOnDoc(doc, payload.buffEntry || payload.buffPayload);
+    const buffActivated = Boolean(upsertBuffEntryOnDoc(doc, payload.buffEntry || payload.buffPayload));
 
     setStoreOutcome(stateObj, {
       status: 'power_used',

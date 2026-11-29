@@ -897,10 +897,18 @@
 
   function _renderDrawersHtml(doc, derived) {
     // 1. Combat Checks & Reactions
-    const wep = (doc?.weapons || []).find(w => w && w.name === doc.activeWeapon) || doc?.weapons?.[0];
+    const mainWepId = doc?.tactical?.weaponSets?.set1?.mainWeaponId || doc?.activeWeaponId || '';
+    const allWeps = Array.isArray(doc?.weapons) ? doc.weapons : [];
+    const wep = (mainWepId && allWeps.find(w => w && w.id === mainWepId)) ||
+      allWeps.find(w => w && w.name === doc.activeWeapon) ||
+      allWeps[0];
     let aooBonus = 0;
     if (wep && root.RuleEngine && typeof root.RuleEngine.evaluateWeaponAttack === 'function') {
-      const evalRes = root.RuleEngine.evaluateWeaponAttack(doc, wep, { grip: '1-Hand' });
+      const evalRes = root.RuleEngine.evaluateWeaponAttack(doc, wep, {
+        grip: doc?.tactical?.weaponSets?.set1?.grip || '1-Hand',
+        powerAttack: Number(doc?.tactical?.powerAttack) || 0,
+        flanking: Boolean(doc?.tactical?.flanking)
+      });
       aooBonus = evalRes?.iteratives?.[0] || 0;
     }
 
@@ -2414,7 +2422,7 @@
             return;
           }
           if (sl.length === 1 && sl[0] === 'combat') {
-            scheduleRender({ dirty: ['turn', 'offense'] });
+            scheduleRender({ dirty: _drawers.checks ? ['turn', 'offense', 'drawers'] : ['turn', 'offense'] });
             return;
           }
           const dirty = [];

@@ -34,15 +34,24 @@
   let _spineRafId = 0;
   const _slotHtmlCache = {};
 
-  function _resolveHpState(cur, max) {
-    const c = Number(cur) || 0;
-    const m = Math.max(1, Number(max) || 1);
+  function _resolveHpState(hp) {
+    const c = Number(hp && hp.current) || 0;
+    const m = Math.max(1, Number(hp && hp.max) || 1);
+    const rawCond = (hp && hp.condition && typeof hp.condition === 'object')
+      ? String(hp.condition.label || hp.condition.status || '')
+      : String((hp && hp.condition) || '');
+    const norm = rawCond.trim();
+    const low = norm.toLowerCase();
+    if (norm && low !== 'healthy') {
+      const tone = /dead|dying|unconscious|disabled/.test(low) ? 'crit' : 'warn';
+      return { label: norm, tone };
+    }
     const pct = c / m;
     if (c <= -10) return { label: 'Dead', tone: 'crit' };
     if (c < 0) return { label: 'Dying', tone: 'crit' };
     if (c === 0) return { label: 'Disabled', tone: 'crit' };
     if (pct <= 0.25) return { label: 'Critical', tone: 'crit' };
-    if (pct <= 0.5) return { label: 'Bloodied', tone: 'warn' };
+    if (pct <= 0.5) return { label: 'Wounded', tone: 'warn' };
     return { label: 'Healthy', tone: 'ok' };
   }
 
@@ -390,7 +399,7 @@
     const { buffs, conditions } = _getActiveEffectsData();
     const effectsSummary = `✨ ${buffs.length} Buff${buffs.length === 1 ? '' : 's'} · ⚠ ${conditions.length} Condition${conditions.length === 1 ? '' : 's'}`;
 
-    const hpState = _resolveHpState(hp.current, hp.max);
+    const hpState = _resolveHpState(hp);
 
     const rawComp = view.isCompanion ? (view.rawCompanion || {}) : null;
     const pName = view.isCompanion
@@ -1002,8 +1011,7 @@
     window.addEventListener('resize', () => {
       _syncOwnership();
       if (_isCalmDesktop()) {
-        renderTopbar();
-        renderSpine();
+        _scheduleSpineRender();
       }
     });
 

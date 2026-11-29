@@ -3318,9 +3318,9 @@
       if (modal) modal.classList.add('hidden');
     }
 
-    function confirmSpellCastOnWeapon(weaponName) {
+    function confirmSpellCastOnWeapon(weaponName, weaponId = null) {
       closeSpellWeaponTargetModal();
-      initiateCombatSpellCast(weaponName);
+      initiateCombatSpellCast(weaponName, weaponId || null);
     }
 
     function showSpellWeaponTargetModal(spell, cl, eligibleWeapons) {
@@ -3362,8 +3362,9 @@
           const isCurrentActive = character.activeWeapon === w.name;
 
           const escapedName = String(w.name || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+          const escapedId = String(w.id || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;');
           return `
-            <div data-action="combat:confirm-spell-on-weapon" data-weapon-name="${escapedName}" class="p-3 rounded-xl border border-slate-700 bg-slate-900/90 hover:border-purple-500 hover:bg-purple-950/40 transition cursor-pointer flex items-center justify-between group">
+            <div data-action="combat:confirm-spell-on-weapon" data-weapon-name="${escapedName}" data-weapon-id="${escapedId}" class="p-3 rounded-xl border border-slate-700 bg-slate-900/90 hover:border-purple-500 hover:bg-purple-950/40 transition cursor-pointer flex items-center justify-between group">
               <div class="space-y-0.5">
                 <div class="flex items-center gap-2">
                   <span class="font-bold text-white text-xs group-hover:text-purple-300 transition">${safeEscapeHtml(w.name)}</span>
@@ -3388,7 +3389,7 @@
       modal.classList.remove('hidden');
     }
 
-    function initiateCombatSpellCast(targetWeaponName = null) {
+    function initiateCombatSpellCast(targetWeaponName = null, targetWeaponId = null) {
       const spell = getSelectedCombatSpell();
       if (!spell) return;
 
@@ -3528,22 +3529,95 @@
               total: 'Blocked'
             });
           }
-          if (typeof renderSpellSlots === 'function') renderSpellSlots();
-          if (slotSource === 'prepared' && typeof renderPreparedSpells === 'function') renderPreparedSpells();
-          if (slotSource === 'divine' && typeof renderDivineSpells === 'function') renderDivineSpells();
-          renderSpellSlotsStrip();
-          renderCombatCategorySpells();
-          renderSpellTacticalModifiers();
-          recalculateCombatSpell();
+          const _isCalmClaimedFizzle = Boolean(typeof window !== 'undefined' && window.Sheet && window.Sheet.regions && typeof window.Sheet.regions.owns === 'function' && window.Sheet.regions.owns('combat'));
+          if (!_isCalmClaimedFizzle) {
+            if (typeof renderSpellSlots === 'function') renderSpellSlots();
+            if (slotSource === 'prepared' && typeof renderPreparedSpells === 'function') renderPreparedSpells();
+            if (slotSource === 'divine' && typeof renderDivineSpells === 'function') renderDivineSpells();
+            renderSpellSlotsStrip();
+            renderCombatCategorySpells();
+            renderSpellTacticalModifiers();
+            recalculateCombatSpell();
+          }
           return;
         }
       }
 
-      // Atomically consume slot + Metamagic Rod charge + Sudden Metamagic use + clear armedMetamagic (1-step Undo)
+      // Pre-build sizeModifier buff payload so slot deduction + buff application execute in 1 atomic Undo step
+      let isSizeModifier = false;
+      let targetWeaponObj = null;
+      let oldDice = '';
+      let newDice = '';
+      let calculatedSteps = 0;
+      let sizeBuffObj = null;
+      if (spell.sizeModifier?.targetType === 'weapon' && targetWeaponName) {
+        isSizeModifier = true;
+        const allBuffable = (typeof RuleEngine !== 'undefined' && typeof RuleEngine.getBuffableWeapons === 'function')
+          ? RuleEngine.getBuffableWeapons(character)
+          : (character.weapons || []);
+        targetWeaponObj = (targetWeaponId && allBuffable.find(w => w && w.id === targetWeaponId)) ||
+          allBuffable.find(w => w && w.name === targetWeaponName);
+        oldDice = targetWeaponObj?.weapon?.damageDice || targetWeaponObj?.dice || '1d8';
+        if (spell.sizeModifier.scaling?.type === 'per_caster_level') {
+          const clDiv = spell.sizeModifier.scaling.clDivisor || 4;
+          const maxSteps = spell.sizeModifier.scaling.maxSteps || 5;
+          calculatedSteps = Math.min(maxSteps, Math.floor(cl / clDiv));
+        } else if (spell.sizeModifier.scaling?.type === 'flat') {
+          calculatedSteps = spell.sizeModifier.scaling.steps || 1;
+        }
+        newDice = (typeof RuleEngine !== 'undefined' && typeof RuleEngine.stepDamageDice === 'function')
+          ? RuleEngine.stepDamageDice(oldDice, calculatedSteps)
+          : oldDice;
+        const resolvedWepId = targetWeaponId || (targetWeaponObj && targetWeaponObj.id) || null;
+        sizeBuffObj = {
+          schemaVersion: 3,
+          name: spell.name,
+          active: true,
+          source: 'Spell',
+          targetWeapon: targetWeaponName,
+          ...(resolvedWepId ? { targetWeaponId: resolvedWepId } : {}),
+          sizeSteps: calculatedSteps,
+          baseDice: oldDice,
+          effectiveDice: newDice,
+          cl: cl,
+          duration: `${cl} hours`,
+          description: `${targetWeaponName} damage dice increased by ${calculatedSteps} size step(s) (${oldDice} ➔ ${newDice}).`
+        };
+      } else if (spell.sizeModifier?.targetType === 'creature') {
+        isSizeModifier = true;
+        calculatedSteps = spell.sizeModifier.scaling?.steps || 1;
+        sizeBuffObj = {
+          schemaVersion: 3,
+          name: spell.name,
+          active: true,
+          source: 'Spell',
+          targetType: 'creature',
+          sizeSteps: calculatedSteps,
+          effects: JSON.parse(JSON.stringify(
+            (Array.isArray(spell.effects) && spell.effects.length > 0)
+              ? spell.effects
+              : ((typeof SrdCompendium !== 'undefined' && SrdCompendium.getById && spell.id ? SrdCompendium.getById(spell.id)?.effects : null) || [])
+          )),
+          cl: cl,
+          duration: `${cl} min`,
+          description: `Creature and its weapons increase by ${calculatedSteps} size category.`
+        };
+      }
+
+      // Atomically consume slot + Metamagic Rod charge + Sudden Metamagic use + sizeModifier buff + actionEconomy + clear armedMetamagic (1-step Undo)
       const sourceLabels = { spontaneous: 'Spont.', prepared: 'Prep.', divine: 'Divine' };
       const maxLvlCfg = Number(typeof RuleEngine !== 'undefined' && RuleEngine.rulesets?.dnd35?.metamagicRules?.maxSpellLevel) || 9;
       const undoBase = (typeof CharStore !== 'undefined' && typeof CharStore.getHistoryCounts === 'function') ? CharStore.getHistoryCounts().undo : null;
+      const castActType = (isQuicken || castActionText === 'Swift Action')
+        ? 'swift'
+        : (castActionText === 'Full-Round Action' ? 'full' : (castActionText || 'standard'));
+      const castActLabel = isQuicken
+        ? `${spell.name} (Quickened)`
+        : (castActionText === 'Full-Round Action' ? `${spell.name} (Metamagic)` : spell.name);
+      let castActionOutcome = null;
+      let usedStoreSpellCast = false;
       if (typeof CharStore !== 'undefined' && typeof CharStore.dispatch === 'function') {
+        usedStoreSpellCast = true;
         CharStore.dispatch({
           type: 'spells/castSpell',
           payload: {
@@ -3554,7 +3628,10 @@
             spellName: spell.name,
             spellLevel: finalLvl,
             isDomain: Boolean(spell.isDomainSpell),
-            useArmedMetamagic: true
+            useArmedMetamagic: true,
+            actionType: castActType,
+            actionLabel: castActLabel,
+            ...(sizeBuffObj ? { buffEntry: sizeBuffObj } : {})
           },
           meta: { label: `Cast Spell (${spell.name})` }
         });
@@ -3577,6 +3654,11 @@
           });
           return;
         }
+        castActionOutcome = castOut.actionOutcome || null;
+        if (typeof CharStore.getDoc === 'function') {
+          const latest = CharStore.getDoc();
+          if (latest) character = latest;
+        }
       }
 
       const _isCalmPlayClaimed = Boolean(typeof window !== 'undefined' && window.Sheet && window.Sheet.regions && typeof window.Sheet.regions.owns === 'function' && window.Sheet.regions.owns('combat'));
@@ -3589,15 +3671,20 @@
         renderSpellTacticalModifiers();
       }
 
-      // Consume Action Economy based on canonical resolved castAction
-      if (typeof consumeActionEconomy === 'function') {
-        if (isQuicken || castActionText === 'Swift Action') {
-          consumeActionEconomy('swift', `${spell.name}${isQuicken ? ' (Quickened)' : ''}`);
-        } else if (castActionText === 'Full-Round Action') {
-          consumeActionEconomy('full', `${spell.name} (Metamagic)`);
-        } else {
-          consumeActionEconomy(castActionText || 'standard', spell.name);
+      // Action economy was consumed atomically inside `spells/castSpell`; show overuse toast if already spent, or legacy fallback if no CharStore
+      if (usedStoreSpellCast) {
+        if (typeof updateActionEconomyUI === 'function' && !_isCalmPlayClaimed) updateActionEconomyUI();
+        if (castActionOutcome && castActionOutcome.alreadySpent && typeof showDiceTopToast === 'function') {
+          const roundNum = castActionOutcome.round || Number(character.encounterRound || character.tactical?.round) || 1;
+          showDiceTopToast({
+            icon: '⚠️',
+            title: 'Extra Action Used',
+            breakdown: `${castActionOutcome.spentLabel || 'Action'} was already spent in Round ${roundNum} • ${castActLabel}.`,
+            total: 'Extra Action'
+          }, { stack: true, toastId: 'action-economy-overuse-toast' });
         }
+      } else if (typeof consumeActionEconomy === 'function') {
+        consumeActionEconomy(castActType, castActLabel);
       }
 
       // 0A. Universal V2 Buff Spell Cast Flow (No fake d20 roll; opens Self/Ally/Energy/Weapon prompt or auto-applies Self buff)
@@ -3758,108 +3845,20 @@
         return rangeStr;
       }
 
-      // Size modifier buff processing (Data-driven: weapon size or creature size scaling)
-      let isSizeModifier = false;
-      let targetWeaponObj = null;
-      let oldDice = '';
-      let newDice = '';
-      let calculatedSteps = 0;
-
-      if (spell.sizeModifier?.targetType === 'weapon' && targetWeaponName) {
-        isSizeModifier = true;
-        const allBuffable = (typeof RuleEngine !== 'undefined' && typeof RuleEngine.getBuffableWeapons === 'function')
-          ? RuleEngine.getBuffableWeapons(character)
-          : (character.weapons || []);
-        targetWeaponObj = allBuffable.find(w => w && w.name === targetWeaponName);
-        oldDice = targetWeaponObj?.weapon?.damageDice || targetWeaponObj?.dice || '1d8';
-
-        if (spell.sizeModifier.scaling?.type === 'per_caster_level') {
-          const clDiv = spell.sizeModifier.scaling.clDivisor || 4;
-          const maxSteps = spell.sizeModifier.scaling.maxSteps || 5;
-          calculatedSteps = Math.min(maxSteps, Math.floor(cl / clDiv));
-        } else if (spell.sizeModifier.scaling?.type === 'flat') {
-          calculatedSteps = spell.sizeModifier.scaling.steps || 1;
-        }
-
-        newDice = (typeof RuleEngine !== 'undefined' && typeof RuleEngine.stepDamageDice === 'function')
-          ? RuleEngine.stepDamageDice(oldDice, calculatedSteps)
-          : oldDice;
-
-        const buffObj = {
-          schemaVersion: 3,
-          name: spell.name,
-          active: true,
-          source: 'Spell',
-          targetWeapon: targetWeaponName,
-          ...(targetWeaponObj && targetWeaponObj.id ? { targetWeaponId: targetWeaponObj.id } : {}),
-          sizeSteps: calculatedSteps,
-          baseDice: oldDice,
-          effectiveDice: newDice,
-          cl: cl,
-          duration: `${cl} hours`,
-          description: `${targetWeaponName} damage dice increased by ${calculatedSteps} size step(s) (${oldDice} ➔ ${newDice}).`
-        };
-
-        if (typeof CharStore !== 'undefined' && typeof CharStore.dispatch === 'function') {
-          CharStore.dispatch({
-            type: 'combat/addBuff',
-            payload: { buff: buffObj },
-            meta: { label: `${spell.name} (${targetWeaponName})` }
-          });
-          if (typeof CharStore.getDoc === 'function') {
-            const latest = CharStore.getDoc();
-            if (latest) character = latest;
-          }
+      // Legacy non-CharStore fallback for sizeModifier buff persistence (CharStore path applied atomically above)
+      if (sizeBuffObj && (typeof CharStore === 'undefined' || typeof CharStore.dispatch !== 'function')) {
+        if (!Array.isArray(character.buffs)) character.buffs = [];
+        const existingIdx = character.buffs.findIndex(b => {
+          if (!b || b.name !== spell.name) return false;
+          if (sizeBuffObj.targetWeaponId && b.targetWeaponId) return b.targetWeaponId === sizeBuffObj.targetWeaponId;
+          return (b.targetWeapon || '') === (sizeBuffObj.targetWeapon || '');
+        });
+        if (existingIdx !== -1) {
+          character.buffs[existingIdx] = sizeBuffObj;
         } else {
-          if (!Array.isArray(character.buffs)) character.buffs = [];
-          const existingIdx = character.buffs.findIndex(b => b.name === spell.name && b.targetWeapon === targetWeaponName);
-          if (existingIdx !== -1) {
-            character.buffs[existingIdx] = buffObj;
-          } else {
-            character.buffs.push(buffObj);
-          }
-          saveStateToStorage(true);
+          character.buffs.push(sizeBuffObj);
         }
-      } else if (spell.sizeModifier?.targetType === 'creature') {
-        isSizeModifier = true;
-        calculatedSteps = spell.sizeModifier.scaling?.steps || 1;
-        const buffObj = {
-          schemaVersion: 3,
-          name: spell.name,
-          active: true,
-          source: 'Spell',
-          targetType: 'creature',
-          sizeSteps: calculatedSteps,
-          // Size-typed ability / AC / attack effects come from the spell's own V3 record (SRD entry by id as fallback)
-          effects: JSON.parse(JSON.stringify(
-            (Array.isArray(spell.effects) && spell.effects.length > 0)
-              ? spell.effects
-              : ((typeof SrdCompendium !== 'undefined' && SrdCompendium.getById && spell.id ? SrdCompendium.getById(spell.id)?.effects : null) || [])
-          )),
-          cl: cl,
-          duration: `${cl} min`,
-          description: `Creature and its weapons increase by ${calculatedSteps} size category.`
-        };
-        if (typeof CharStore !== 'undefined' && typeof CharStore.dispatch === 'function') {
-          CharStore.dispatch({
-            type: 'combat/addBuff',
-            payload: { buff: buffObj },
-            meta: { label: spell.name }
-          });
-          if (typeof CharStore.getDoc === 'function') {
-            const latest = CharStore.getDoc();
-            if (latest) character = latest;
-          }
-        } else {
-          if (!Array.isArray(character.buffs)) character.buffs = [];
-          const existingIdx = character.buffs.findIndex(b => b.name === spell.name);
-          if (existingIdx !== -1) {
-            character.buffs[existingIdx] = buffObj;
-          } else {
-            character.buffs.push(buffObj);
-          }
-          saveStateToStorage(true);
-        }
+        saveStateToStorage(true);
       }
 
       const castData = {
@@ -16971,7 +16970,7 @@
         if (data.modId) adjustArmedHeightenLevel(data.modId, Number(data.delta || 0), event);
       });
       Actions.register('combat:confirm-spell-on-weapon', (el, data, event) => {
-        if (data.weaponName !== undefined) confirmSpellCastOnWeapon(data.weaponName);
+        if (data.weaponName !== undefined) confirmSpellCastOnWeapon(data.weaponName, data.weaponId || null);
       });
       Actions.register('combat:open-inventory-weapon-compendium', (el, data, event) => {
         toggleSrdSpotlight(false);

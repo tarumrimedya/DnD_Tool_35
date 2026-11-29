@@ -7221,7 +7221,7 @@ const RuleEngine = {
     ].filter(sh => sh && typeof sh === 'object' && sh.active !== false && sh.name && sh.name !== '-');
     shieldCandidates.forEach(sh => {
       const bashWep = this.buildShieldBashWeapon(sh, character);
-      if (bashWep) pushUnique(bashWep, true);
+      if (bashWep) pushUnique(bashWep, false);
     });
 
     // Monk Unarmed Strike counts as both a manufactured weapon and a natural weapon for spells/effects (PHB p.41)
@@ -7285,7 +7285,6 @@ const RuleEngine = {
       if (weapon.isShieldBash) {
         const bId = String(buffObj.targetWeaponId);
         if (bId === String(weapon.inventoryId || '') || bId === String(weapon.id).replace(/::shield-bash$/, '')) return true;
-        if (tw && wn && stripBash(tw) === stripBash(wn)) return true;
       }
       return false;
     }

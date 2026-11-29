@@ -784,6 +784,11 @@
   .calm-sig-host:focus-within .calm-info-btn {
     opacity: 0.85;
   }
+  @media (hover: none) {
+    .calm-info-btn {
+      opacity: 0.7;
+    }
+  }
   .calm-play-row .calm-info-btn {
     width: 18px;
     height: 18px;
