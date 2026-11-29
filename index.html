@@ -23,7 +23,7 @@
   <!-- Static Compiled Tailwind CSS (Zero Runtime JIT Overhead) -->
   <link rel="stylesheet" href="tailwind_compiled.css?v=101216d709">
   <link rel="stylesheet" href="design_tokens.css?v=73f9b34190">
-  <link rel="stylesheet" href="styles/sheet_shell.css?v=faa3fb00f7">
+  <link rel="stylesheet" href="styles/sheet_shell.css?v=f10f502a74">
 
   <!-- Google Fonts: Cinzel for RPG Dice -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -3463,12 +3463,6 @@
   <!-- CALM SHELL FLOATING POPOVER -->
   <div id="calm-popover" class="calm-popover" hidden></div>
 
-  <!-- CALM SHELL TOP-RIGHT DICE TRIGGER (Desktop >=1024px) -->
-  <button type="button" id="calm-dice-fab" class="calm-only-desktop" data-action="calm:dice-toggle" aria-expanded="false" title="Open 3D Dice Tray &amp; Roll History">
-    <svg class="w-4 h-4" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg"><polygon points="50,4 90,27 90,73 50,96 10,73 10,27" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="6" stroke-linejoin="round"/><polygon points="28,33 72,33 50,73" fill="currentColor" fill-opacity="0.32" stroke="currentColor" stroke-width="5" stroke-linejoin="round"/><line x1="28" y1="33" x2="50" y2="4" stroke="currentColor" stroke-width="4.5"/><line x1="72" y1="33" x2="50" y2="4" stroke="currentColor" stroke-width="4.5"/><text x="50" y="58" text-anchor="middle" fill="currentColor" font-size="22" font-weight="900" font-family="system-ui, sans-serif">20</text></svg>
-    <span>Dice</span>
-  </button>
-
   <!-- MOBILE BOTTOM NAVIGATION -->
   <nav role="tablist" aria-label="Character sheet sections" class="md:hidden fixed bottom-0 left-0 right-0 bg-dndCard/95 backdrop-blur border-t border-dndBorder z-50 flex items-center justify-around py-1.5 px-0.5 shadow-2xl">
     <button data-action="hud:switch-tab" data-tab="tab-combat" id="mobile-tab-btn-combat" role="tab" aria-controls="tab-combat" aria-selected="true" class="mobile-tab-btn flex flex-col items-center text-[10px] font-bold text-rose-500 py-0.5 px-1 transition">
@@ -3525,8 +3519,8 @@
   <script defer src="rule_engine.js?v=0d6bf35928"></script>
   <script defer src="char_store.js?v=f85e558536"></script>
   <script defer src="sheet_shell.js?v=7e7f982c83"></script>
-  <script defer src="sheet_spine.js?v=48ded0d3ce"></script>
-  <script defer src="sheet_play.js?v=bc7169451d"></script>
+  <script defer src="sheet_spine.js?v=bf1d329d03"></script>
+  <script defer src="sheet_play.js?v=cb6874506a"></script>
   <script defer src="dev_review_notes.js?v=12d3c0e877"></script>
   <!-- ui_components.js stays blocking on purpose: it has no dependencies, and while the document is
        still loading it binds the data-action router on DOMContentLoaded, after the outside-click
@@ -3541,7 +3535,7 @@
   <script defer src="dice3d.js?v=a3d72c572d"></script>
 
   <script defer src="char_hud.js?v=7537976fc3"></script>
-  <script defer src="char_combat.js?v=8d3ba37bc5"></script>
+  <script defer src="char_combat.js?v=2030fbced7"></script>
   <script defer src="char_spells.js?v=1b7b499d8f"></script>
   <script defer src="char_progression.js?v=bd37059fcf"></script>
   <script defer src="char_inventory.js?v=d4cfd15ae2"></script>

@@ -198,6 +198,7 @@
         `).join('')}
       </nav>
       <div class="calm-tb-right">
+        <button type="button" id="calm-dice-fab" class="calm-tb-btn calm-tb-dice${_diceOpen ? ' active' : ''}" data-action="calm:dice-toggle" aria-expanded="${_diceOpen ? 'true' : 'false'}" title="Open 3D Dice Tray &amp; Roll History"><svg class="calm-tb-dice-ico" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><polygon points="50,4 90,27 90,73 50,96 10,73 10,27" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="6" stroke-linejoin="round"/><polygon points="28,33 72,33 50,73" fill="currentColor" fill-opacity="0.32" stroke="currentColor" stroke-width="5" stroke-linejoin="round"/><line x1="28" y1="33" x2="50" y2="4" stroke="currentColor" stroke-width="4.5"/><line x1="72" y1="33" x2="50" y2="4" stroke="currentColor" stroke-width="4.5"/><text x="50" y="58" text-anchor="middle" fill="currentColor" font-size="22" font-weight="900" font-family="system-ui, sans-serif">20</text></svg><span>Dice</span></button>
         <button type="button" class="calm-tb-btn" data-action="hud:open-quest-notebook" title="Open Quest Logs &amp; Mindmap">📝 Notes</button>
         <button type="button" class="calm-tb-btn" data-action="calm:theme-menu" title="Switch Sheet Theme (${_escAttr(themeLabel)})">🎨 ${_escHtml(themeLabel)}</button>
         <button type="button" class="calm-tb-btn" data-action="hud:open-settings-modal" title="Settings &amp; Master DB">⚙️</button>
@@ -461,7 +462,7 @@
           </div>
         </div>
         <div class="calm-hp-track" aria-label="Hit Points Bar">
-          <div class="calm-hp-fill-real" style="width:${realPct}%;"></div>
+          <div class="calm-hp-fill-real calm-hp-tone-${hpState.tone}" style="width:${realPct}%;"></div>
           <div class="calm-hp-fill-temp" style="width:${tempPct}%;"></div>
           ${nlPct > 0 ? `<div class="calm-hp-fill-nl" style="width:${nlPct}%;"></div>` : ''}
         </div>

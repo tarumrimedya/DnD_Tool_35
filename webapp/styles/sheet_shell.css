@@ -555,7 +555,13 @@
   .calm-hp-fill-real {
     background: var(--calm-emerald);
     height: 100%;
-    transition: width 180ms ease;
+    transition: width 180ms ease, background-color 180ms ease;
+  }
+  .calm-hp-fill-real.calm-hp-tone-warn {
+    background: #fb923c;
+  }
+  .calm-hp-fill-real.calm-hp-tone-crit {
+    background: var(--calm-crimson);
   }
   .calm-hp-fill-temp {
     background: var(--calm-cyan);
@@ -910,34 +916,15 @@
   }
 
   /* -------------------------------------------------------------------------
-     5. TOP-RIGHT FLOATING DICE TRIGGER & COMPACT #tab-dice DRAWER
+     5. TOPBAR DICE TRIGGER & COMPACT #tab-dice DRAWER
      ------------------------------------------------------------------------- */
-  html[data-sheet-shell="calm"] #calm-dice-fab {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 7px;
-    position: fixed;
-    top: 66px;
-    right: 18px;
-    z-index: 62;
-    height: 36px;
-    min-width: 104px;
-    padding: 0 14px;
-    border-radius: 9px;
-    background: var(--calm-elevated);
-    border: 1px solid var(--calm-border-strong);
-    color: var(--calm-text);
-    font-size: 12.5px;
-    font-weight: 700;
-    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.42);
-    cursor: pointer;
-    transition: border-color 120ms ease, background 120ms ease, color 120ms ease;
+  html[data-sheet-shell="calm"] #calm-dice-fab .calm-tb-dice-ico {
+    width: 15px;
+    height: 15px;
+    flex-shrink: 0;
   }
-  html[data-sheet-shell="calm"] #calm-dice-fab:hover {
-    border-color: var(--calm-accent);
-  }
-  html[data-sheet-shell="calm"][data-calm-dice-open="1"] #calm-dice-fab {
+  html[data-sheet-shell="calm"][data-calm-dice-open="1"] #calm-dice-fab,
+  html[data-sheet-shell="calm"] #calm-dice-fab.active {
     background: var(--calm-accent);
     border-color: transparent;
     color: #ffffff;
@@ -946,11 +933,11 @@
   html[data-sheet-shell="calm"][data-calm-dice-open="1"] #tab-dice {
     display: block !important;
     position: fixed !important;
-    top: 110px !important;
-    right: 18px !important;
+    top: 60px !important;
+    right: 16px !important;
     bottom: auto !important;
-    width: min(468px, calc(100vw - 36px)) !important;
-    max-height: calc(100vh - 230px) !important;
+    width: min(468px, calc(100vw - 32px)) !important;
+    max-height: calc(100vh - 180px) !important;
     overflow-y: auto !important;
     z-index: 61 !important;
     background: var(--calm-surface) !important;
@@ -2987,5 +2974,11 @@
     gap: 6px;
     padding-top: 4px;
     border-top: 1px solid var(--calm-border);
+  }
+}
+
+@media (min-width: 1024px) and (max-width: 1119px) {
+  html[data-sheet-shell="calm"] #calm-topbar {
+    grid-template-columns: minmax(72px, 1fr) auto minmax(0, 1fr);
   }
 }

@@ -901,7 +901,9 @@
     const allWeps = Array.isArray(doc?.weapons) ? doc.weapons : [];
     const wep = (mainWepId && allWeps.find(w => w && w.id === mainWepId)) ||
       allWeps.find(w => w && w.name === doc.activeWeapon) ||
-      allWeps[0];
+      allWeps.find(w => w && !(_fn('isRangedOnlyWeapon')?.(w))) ||
+      allWeps[0] ||
+      { name: 'Unarmed Strike', dice: '1d3', critMin: 20, critMult: 2, dmgType: 'Bludgeoning', isLight: true, category: 'Unarmed' };
     let aooBonus = 0;
     if (wep && root.RuleEngine && typeof root.RuleEngine.evaluateWeaponAttack === 'function') {
       const evalRes = root.RuleEngine.evaluateWeaponAttack(doc, wep, {
@@ -2422,7 +2424,7 @@
             return;
           }
           if (sl.length === 1 && sl[0] === 'combat') {
-            scheduleRender({ dirty: _drawers.checks ? ['turn', 'offense', 'drawers'] : ['turn', 'offense'] });
+            scheduleRender({ dirty: ['turn', 'offense', 'drawers'] });
             return;
           }
           const dirty = [];

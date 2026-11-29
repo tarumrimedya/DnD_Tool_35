@@ -10908,11 +10908,20 @@
     }
 
     function rollAttackOfOpportunity() {
+      const mainWepId = character.tactical?.weaponSets?.set1?.mainWeaponId || character.activeWeaponId || '';
       const wepName = character.activeWeapon || character.tactical?.weaponSets?.set1?.mainWeapon || 'Unarmed Strike';
-      const wep = (character.weapons || []).find(w => w && w.name === wepName) || findWeaponEverywhere(wepName) || { name: 'Unarmed Strike', dice: '1d3', critMin: 20, critMult: 2, dmgType: 'Bludgeoning', isLight: true };
+      const allWeps = Array.isArray(character.weapons) ? character.weapons : [];
+      const wep = (mainWepId && allWeps.find(w => w && w.id === mainWepId)) ||
+        allWeps.find(w => w && w.name === wepName) ||
+        findWeaponEverywhere(wepName) ||
+        { name: 'Unarmed Strike', dice: '1d3', critMin: 20, critMult: 2, dmgType: 'Bludgeoning', isLight: true, category: 'Unarmed' };
       if (!wep) return;
       const d20 = Math.floor(Math.random() * 20) + 1;
-      const evalResult = RuleEngine.evaluateWeaponAttack(character, wep, { grip: '1-Hand' });
+      const evalResult = RuleEngine.evaluateWeaponAttack(character, wep, {
+        grip: character.tactical?.weaponSets?.set1?.grip || '1-Hand',
+        powerAttack: Number(character.tactical?.powerAttack) || 0,
+        flanking: Boolean(character.tactical?.flanking)
+      });
       const firstAtk = evalResult.iteratives?.[0] || 0;
       const totalAtk = d20 + firstAtk;
 
