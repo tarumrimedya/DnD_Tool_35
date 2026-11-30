@@ -3216,7 +3216,17 @@
           try { renderCombatCockpit(); } catch (e) { console.error('renderCombatCockpit error:', e); }
           break;
         }
-        case 'tab-spells':
+        case 'tab-spells': {
+          if (window.Sheet && window.Sheet.prep && typeof window.Sheet.prep.syncOwnership === 'function') {
+            window.Sheet.prep.syncOwnership();
+          }
+          const ownsSpells = !!(window.Sheet && window.Sheet.regions && window.Sheet.regions.owns('spells'));
+          if (ownsSpells) {
+            if (window.Sheet.prep && typeof window.Sheet.prep.scheduleRender === 'function') {
+              window.Sheet.prep.scheduleRender({ dirty: ['rhythm', 'summary', 'workspace', 'routines'] });
+            }
+            break;
+          }
           // Render ONLY the active magic discipline via autoSelectMagicDisciplineTab -> switchMagicDisciplineTab
           try {
             if (typeof getMagicDisciplineClassLevels === 'function' && typeof autoSelectMagicDisciplineTab === 'function') {
@@ -3234,6 +3244,7 @@
           } catch (e) { console.error('autoSelectMagicDisciplineTab error:', e); }
           try { if (typeof renderGrantedAtWillSpells === 'function') renderGrantedAtWillSpells(); } catch (e) { console.error('renderGrantedAtWillSpells error:', e); }
           break;
+        }
         case 'tab-core':
         case 'tab-skills':
           try { renderSkills(); } catch (e) { console.error('renderSkills error:', e); }

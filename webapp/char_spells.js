@@ -570,40 +570,32 @@
       `;
     }
 
-    function renderCalmPrepBar(char = character) {
-      const bar = document.getElementById('calm-prep-command-bar');
-      if (!bar) return;
-      const sc = char && char.spellcasting ? char.spellcasting : {};
-      const routines = Array.isArray(sc.morningRoutines) ? sc.morningRoutines : [];
-      const enabledRoutines = routines.filter(r => r && r.enabled !== false);
-      const matrix = sc.spellMatrix || null;
-      const matrixLoaded = matrix && Array.isArray(matrix.spells) ? matrix.spells.filter(Boolean).length : 0;
-      const contingencies = (Array.isArray(sc.contingencies) ? sc.contingencies : []).filter(c => c && !c.triggered);
+    function _isCalmSpellsOwned() {
+      return Boolean(typeof window !== 'undefined' && window.Sheet && window.Sheet.regions && window.Sheet.regions.owns('spells'));
+    }
 
-      const routineBtnHtml = enabledRoutines.length > 0
-        ? `<button type="button" class="calm-prep-btn calm-prep-btn-primary" data-action="e6:run-morning-routine" title="Cast all enabled Morning Routine buff spells"><span>☀️</span><span>Run Morning Routine</span><span class="calm-prep-badge calm-num">${UI.escapeHtml(enabledRoutines.length)}</span></button><button type="button" class="calm-prep-btn" data-action="e6:open-routine-modal" title="Edit Morning Routine spells"><span>⚙️</span><span>Routine</span></button>`
-        : `<button type="button" class="calm-prep-btn" data-action="e6:open-routine-modal" title="Configure automatic post-Long Rest buff spells"><span>☀️</span><span>Morning Routine</span></button>`;
+    function _notifyCalmPrepRender() {
+      if (typeof window !== 'undefined' && window.Sheet && window.Sheet.prep && typeof window.Sheet.prep.scheduleRender === 'function') {
+        window.Sheet.prep.scheduleRender();
+      }
+    }
 
-      const matrixClass = matrix ? 'calm-prep-btn active' : 'calm-prep-btn';
-      const matrixBadge = matrix ? `<span class="calm-prep-badge calm-num">${UI.escapeHtml(matrixLoaded)}</span>` : '';
-      const ctgClass = contingencies.length > 0 ? 'calm-prep-btn active' : 'calm-prep-btn';
-      const ctgBadge = contingencies.length > 0 ? `<span class="calm-prep-badge calm-num">${UI.escapeHtml(contingencies.length)}</span>` : '';
-
-      bar.innerHTML = [
-        '<div class="calm-prep-group">',
-        routineBtnHtml,
-        `<button type="button" class="${UI.escapeAttr(matrixClass)}" data-action="e6:open-matrix-modal" title="Configure Spell Matrix"><span>🔷</span><span>Matrix</span>${matrixBadge}</button>`,
-        `<button type="button" class="${UI.escapeAttr(ctgClass)}" data-action="e6:open-contingency-modal" title="Configure Contingency / Craft Contingent Spell"><span>🔮</span><span>Contingency</span>${ctgBadge}</button>`,
-        '</div>',
-        '<div class="calm-prep-group">',
-        '<button type="button" class="calm-prep-btn" data-action="hud:short-rest" title="Short Rest (5-15 min)"><span>☕</span><span>Short Rest</span></button>',
-        '<button type="button" class="calm-prep-btn" data-action="hud:long-rest" title="Long Rest (8 Hours)"><span>🌙</span><span>Long Rest</span></button>',
-        '</div>'
-      ].join('');
+    function setActiveMagicDiscipline(discipline, opts = {}) {
+      const validKeys = MAGIC_DISCIPLINES_META.map(m => m.key);
+      const next = validKeys.includes(discipline) ? discipline : 'spontaneous';
+      window._currentMagicDiscipline = next;
+      if (opts.manual) {
+        window._userManualMagicDiscipline = next;
+        if (character) character._preferredMagicDiscipline = next;
+      }
+      if (['spontaneous', 'prepared', 'divine'].includes(next)) {
+        window.currentCompactSlotsSource = next;
+      }
+      return next;
     }
 
     function renderDisciplineTopBar(char = character) {
-      renderCalmPrepBar(char);
+      if (_isCalmSpellsOwned()) { _notifyCalmPrepRender(); return; }
       const tabsEl = document.getElementById('magic-discipline-tabs');
       const toggleWrap = document.getElementById('magic-discipline-drawer-toggle-wrap');
       const toggleBtn = document.getElementById('btn-toggle-discipline-drawer');
@@ -676,15 +668,10 @@
     }
 
     function switchMagicDisciplineTab(discipline) {
-      const validKeys = MAGIC_DISCIPLINES_META.map(m => m.key);
-      if (!validKeys.includes(discipline)) discipline = 'spontaneous';
-      window._currentMagicDiscipline = discipline;
-      if (!window._isAutoSelectingMagicTab) {
-        window._userManualMagicDiscipline = discipline;
-        if (character) character._preferredMagicDiscipline = discipline;
-        if (['spontaneous', 'prepared', 'divine'].includes(discipline)) {
-          window.currentCompactSlotsSource = discipline;
-        }
+      discipline = setActiveMagicDiscipline(discipline, { manual: !window._isAutoSelectingMagicTab });
+      if (_isCalmSpellsOwned()) {
+        _notifyCalmPrepRender();
+        return;
       }
       const classesStatus = checkCharacterMagicClasses();
 
@@ -1135,6 +1122,7 @@
     }
 
     function renderPreparedDisciplineView(hasPrepared) {
+      if (_isCalmSpellsOwned()) { _notifyCalmPrepRender(); return; }
       if (!character) return;
       prefetchSpellPickerChunks();
       const container = document.getElementById('discipline-prepared-content');
@@ -1192,7 +1180,7 @@
         } else {
           const reqClText = lvl >= 10 ? 'Epic (CL 21+)' : `CL ${Math.max(1, lvl * 2 - 1)}+`;
           matrixHtml += `
-            <div class="calm-slot-locked flex items-center justify-between bg-slate-950/50 border border-slate-800/70 rounded-xl px-2 sm:px-3 py-2 opacity-50 select-none transition w-full" title="${lvlLabel} locked (Requires ${reqClText})">
+            <div class="flex items-center justify-between bg-slate-950/50 border border-slate-800/70 rounded-xl px-2 sm:px-3 py-2 opacity-50 select-none transition w-full" title="${lvlLabel} locked (Requires ${reqClText})">
               <div class="flex flex-col min-w-0">
                 <div class="flex items-center gap-1 sm:gap-1.5 flex-wrap">
                   <span class="font-bold text-slate-500 text-[11px] sm:text-xs truncate">${lvlLabel}</span>
@@ -2790,6 +2778,7 @@
     }
 
     function renderDivineDisciplineView(hasDivine) {
+      if (_isCalmSpellsOwned()) { _notifyCalmPrepRender(); return; }
       if (!character) return;
       prefetchSpellPickerChunks();
       const container = document.getElementById('discipline-divine-content');
@@ -2855,7 +2844,7 @@
         } else {
           const reqClText = lvl >= 10 ? 'Epic (CL 21+)' : `CL ${Math.max(1, lvl * 2 - 1)}+`;
           matrixHtml += `
-            <div class="calm-slot-locked flex items-center justify-between bg-slate-950/50 border border-slate-800/70 rounded-xl px-3 py-2 opacity-50 select-none transition w-full" title="${lvlLabel} locked (Requires ${reqClText})">
+            <div class="flex items-center justify-between bg-slate-950/50 border border-slate-800/70 rounded-xl px-3 py-2 opacity-50 select-none transition w-full" title="${lvlLabel} locked (Requires ${reqClText})">
               <div class="flex flex-col min-w-0">
                 <div class="flex items-center gap-1.5 flex-wrap">
                   <span class="font-bold text-slate-500 text-xs whitespace-nowrap">${lvlLabel}</span>
@@ -4639,6 +4628,7 @@
     }
 
     function renderSpellsCockpit() {
+      if (_isCalmSpellsOwned()) { _notifyCalmPrepRender(); return; }
       const { primaryClass, statKey, statVal, statMod, cl, clMode, hasClass: hasSpontaneous, sorcLvls, isSpontBoon } = getCasterInfo();
       const classesStatus = checkCharacterMagicClasses();
       const spellsView = getSpellsView();
@@ -4872,6 +4862,7 @@
     }
 
     function renderSpellSlots() {
+      if (_isCalmSpellsOwned()) { _notifyCalmPrepRender(); return; }
       renderSpellsCockpit();
       if (typeof renderSpellSlotsStrip === 'function') renderSpellSlotsStrip();
 
@@ -4957,7 +4948,7 @@
         } else {
           const isSpont = activeSource.key === 'spontaneous';
           const reqClText = lvl >= 10 ? 'Epic (CL 21+)' : (lvl <= 1 ? 'CL 1+' : (isSpont ? `CL ${lvl * 2}+` : `CL ${lvl * 2 - 1}+`));
-          div.className = 'calm-slot-locked flex items-center justify-between bg-slate-950/50 border border-slate-800/70 rounded-xl px-2 sm:px-3 py-2 opacity-50 select-none transition w-full';
+          div.className = 'flex items-center justify-between bg-slate-950/50 border border-slate-800/70 rounded-xl px-2 sm:px-3 py-2 opacity-50 select-none transition w-full';
           div.title = `${lvlLabel} locked (Requires ${reqClText})`;
           div.innerHTML = `
             <div class="flex flex-col min-w-0">
@@ -5819,6 +5810,7 @@
 
     // Tome of Battle Maneuvers & Stances
     function renderManeuvers() {
+      if (_isCalmSpellsOwned()) { _notifyCalmPrepRender(); return; }
       renderSpellsCockpit();
 
       const tob = character?.tomeOfBattle || {};
@@ -6325,7 +6317,7 @@
         const blk = (m.effects || []).find(e => e && e.type === 'roll' && (!e.kind || e.kind === 'Damage'));
         return blk?.dice || (blk?.count && blk?.die ? `${blk.count}${blk.die}` : null) || m.damageDice || findDiceExpression(m.notes || m.benefit);
       })();
-      const isCalmOwned = Boolean(typeof window !== 'undefined' && window.Sheet && window.Sheet.regions && window.Sheet.regions.owns('combat'));
+      const isCalmSpellsOwned = _isCalmSpellsOwned();
 
       // Strike maneuvers execute through the active weapon attack chain (rolling weapon attack + weapon damage + strike bonus & expending atomically).
       const isStrike = !wasExpended && /strike/i.test(String(m.type || ''));
@@ -6384,7 +6376,7 @@
         saveStateToStorage(false);
       }
       if (wasExpended) {
-        if (!isCalmOwned) renderManeuvers();
+        if (!isCalmSpellsOwned) renderManeuvers();
         showDiceTopToast({
           icon: '🔄',
           title: mName,
@@ -6393,7 +6385,7 @@
         });
       } else {
         if (typeof consumeActionEconomy === 'function') consumeActionEconomy(m, mName);
-        if (!isCalmOwned) renderManeuvers();
+        if (!isCalmSpellsOwned) renderManeuvers();
         if (dmgExpr) {
           rollSpellOrManeuverFormula(dmgExpr, `${mName} (Maneuver Executed)`, m);
         } else {
@@ -6474,7 +6466,7 @@
         saveStateToStorage(false);
       }
       if (typeof consumeActionEconomy === 'function') consumeActionEconomy('swift', 'Recover Maneuvers');
-      if (!(typeof window !== 'undefined' && window.Sheet && window.Sheet.regions && window.Sheet.regions.owns('combat'))) {
+      if (!_isCalmSpellsOwned()) {
         renderManeuvers();
       }
       showDiceTopToast({
@@ -6525,9 +6517,9 @@
       if (!(typeof window !== 'undefined' && window.Sheet && window.Sheet.regions && window.Sheet.regions.owns('combat'))) {
         if (typeof syncAutomatedCombatPins === 'function') syncAutomatedCombatPins(character);
         recalculateOffense();
-        renderSpellsCockpit();
-        renderManeuvers();
       }
+      renderSpellsCockpit();
+      renderManeuvers();
       showDiceTopToast({
         icon: '🥋',
         title: (!name || name === 'None') ? 'Stance Exited' : 'Stance Changed',
@@ -6737,6 +6729,7 @@
     }
 
     function renderGrantedAtWillSpells() {
+      if (_isCalmSpellsOwned()) { _notifyCalmPrepRender(); return; }
       const host = document.getElementById('granted-at-will-spells');
       if (!host) return;
       const recs = getGrantedAtWillSpellRecords(character);
@@ -6776,6 +6769,7 @@
 
     // Known Spells
     function renderKnownSpells() {
+      if (_isCalmSpellsOwned()) { _notifyCalmPrepRender(); return; }
       prefetchSpellPickerChunks();
       renderSpellsCockpit();
 
@@ -12976,6 +12970,7 @@
     }
 
     function renderSubsystemPanel(discipline) {
+      if (_isCalmSpellsOwned()) { _notifyCalmPrepRender(); return; }
       const panelEl = document.getElementById(`magic-panel-${discipline}`);
       if (!panelEl) return;
 

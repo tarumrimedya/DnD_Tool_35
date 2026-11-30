@@ -3772,189 +3772,450 @@ html[data-sheet-shell="calm"] :is(.ui-spotlight-palette, #dnd-spotlight-overlay)
 }
 
 /* ============================================================================
-   10. PHASE 3B — CALM PREP LENS (#tab-spells, >=1024px)
+   11. PHASE 3B-NATIVE — CALM PREP LENS (#calm-prep-root, >=1024px)
    ============================================================================ */
 
-.calm-prep-bar {
+html[data-sheet-shell="calm"][data-calm-spells-owned="1"] #tab-spells > :not(#calm-prep-root) {
+  display: none !important;
+}
+
+.calm-prep-root {
   display: none;
 }
 
 @media (min-width: 1024px) {
-  /* A. Calm Prep Command Strip (Morning Routine, Matrix/Contingency, Rests) */
-  html[data-sheet-shell="calm"] .calm-prep-bar,
-  html[data-sheet-shell="calm"] #calm-prep-command-bar {
-    display: flex !important;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 8px;
-    padding: 8px 10px;
-    border-radius: var(--calm-card-radius);
-    background: var(--calm-inset);
-    border: 1px solid var(--calm-border);
+  html[data-sheet-shell="calm"][data-calm-spells-owned="1"] .calm-prep-root,
+  html[data-sheet-shell="calm"][data-calm-spells-owned="1"] #calm-prep-root {
+    container-type: inline-size;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
   }
-  .calm-prep-group {
+
+  /* Semantic Left Stripe Tones (matching Play's 3px language) */
+  .calm-stacked-card.tone-violet { border-left: 3px solid var(--calm-violet); }
+  .calm-stacked-card.tone-emerald { border-left: 3px solid var(--calm-emerald); }
+  .calm-stacked-card.tone-crimson { border-left: 3px solid var(--calm-crimson); }
+  .calm-stacked-card.tone-cyan { border-left: 3px solid var(--calm-cyan); }
+  .calm-stacked-card.tone-accent { border-left: 3px solid var(--calm-accent); }
+
+  /* Slot 1: Single-Row Prep Rhythm Bar */
+  .calm-prep-rhythm-bar {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 10px;
+  }
+  .calm-prep-rhythm-left,
+  .calm-prep-rhythm-center,
+  .calm-prep-rhythm-right {
     display: flex;
     align-items: center;
     gap: 6px;
+    min-width: 0;
     flex-wrap: wrap;
   }
-  .calm-prep-btn {
-    height: 32px;
-    padding: 0 11px;
-    border-radius: 7px;
-    background: var(--calm-elevated);
+  .calm-prep-rhythm-center {
+    justify-content: center;
+  }
+  .calm-prep-rhythm-right {
+    justify-content: flex-end;
+  }
+  .calm-prep-disc-rail {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px;
+    border-radius: 8px;
+    background: var(--calm-inset);
     border: 1px solid var(--calm-border);
+    flex-wrap: wrap;
+  }
+  .calm-prep-disc-tab {
+    height: 36px;
+    padding: 0 10px;
+    border-radius: 6px;
+    border: 1px solid transparent;
+    background: transparent;
     color: var(--calm-text-secondary);
     font-size: 12px;
-    font-weight: 600;
+    font-weight: 700;
     display: inline-flex;
     align-items: center;
     gap: 6px;
     cursor: pointer;
     white-space: nowrap;
-    transition: border-color 120ms ease, color 120ms ease, filter 120ms ease;
+    transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
   }
-  .calm-prep-btn:hover {
+  .calm-prep-disc-tab:hover {
+    color: var(--calm-text);
+    background: var(--calm-surface);
+  }
+  .calm-prep-disc-tab.active {
+    background: var(--calm-elevated);
     color: var(--calm-text);
     border-color: var(--calm-border-strong);
   }
-  .calm-prep-btn.active {
-    border-color: var(--calm-violet);
-    background: var(--calm-violet-soft);
-    color: var(--calm-text);
-  }
-  .calm-prep-btn-primary {
-    background: var(--calm-emerald);
-    border-color: transparent;
-    color: #ffffff;
+  .calm-prep-disc-tab.tone-violet.active { box-shadow: inset 0 -2px 0 var(--calm-violet); }
+  .calm-prep-disc-tab.tone-emerald.active { box-shadow: inset 0 -2px 0 var(--calm-emerald); }
+  .calm-prep-disc-tab.tone-crimson.active { box-shadow: inset 0 -2px 0 var(--calm-crimson); }
+  .calm-prep-disc-tab.tone-cyan.active { box-shadow: inset 0 -2px 0 var(--calm-cyan); }
+  .calm-prep-disc-badge {
+    font-size: 10.5px;
     font-weight: 700;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: var(--calm-surface);
+    border: 1px solid var(--calm-border);
+    color: var(--calm-text-secondary);
   }
-  .calm-prep-btn-primary:hover {
+  .calm-prep-vital {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--calm-text-secondary);
+    white-space: nowrap;
+  }
+  .calm-prep-cta-emerald {
+    height: 32px;
+    padding: 0 12px;
+    border-radius: 7px;
+    border: none;
+    background: var(--calm-emerald);
     color: #ffffff;
-    border-color: transparent;
+    font-size: 12px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: filter 120ms ease;
+  }
+  .calm-prep-cta-emerald:hover {
     filter: brightness(1.1);
   }
-  .calm-prep-badge {
+  .calm-prep-pill-cnt {
     font-size: 10.5px;
     font-weight: 700;
     padding: 1px 6px;
     border-radius: 999px;
     background: rgba(0, 0, 0, 0.25);
-    color: inherit;
+    color: #ffffff;
   }
 
-  /* B. Calm Discipline Resource Rail (2px meter, no loud gradients) */
-  html[data-sheet-shell="calm"] #magic-discipline-topbar {
-    border-bottom-color: var(--calm-border) !important;
+  /* Slot 2: Unlocked Slot Battery & Filter Bar */
+  .calm-prep-summary-card {
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
   }
-  html[data-sheet-shell="calm"] #magic-discipline-topbar > div:first-child {
-    background: var(--calm-inset) !important;
-    border-color: var(--calm-border) !important;
-    padding: 4px !important;
-    border-radius: 9px !important;
+  .calm-prep-battery {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+    gap: 6px;
   }
-  html[data-sheet-shell="calm"] #magic-discipline-tabs.discipline-focused-row {
+  .calm-prep-slot-chip {
+    position: relative;
+    overflow: hidden;
+    padding: 7px 10px 9px;
+    border-radius: 8px;
+    background: var(--calm-inset);
+    border: 1px solid var(--calm-border);
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    text-align: left;
+    cursor: pointer;
+    transition: border-color 120ms ease, background 120ms ease;
+  }
+  .calm-prep-slot-chip:hover {
+    border-color: var(--calm-border-strong);
+    background: var(--calm-elevated);
+  }
+  .calm-prep-slot-chip.active {
+    background: var(--calm-elevated);
+    border-color: var(--calm-accent);
+  }
+  .calm-prep-slot-chip.depleted {
+    opacity: 0.55;
+  }
+  .calm-prep-slot-top,
+  .calm-prep-slot-bot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+  }
+  .calm-prep-slot-lvl {
+    font-size: 11.5px;
+    font-weight: 700;
+    color: var(--calm-text);
+  }
+  .calm-prep-slot-dc {
+    font-size: 10px;
+    font-weight: 700;
+    color: var(--calm-text-muted);
+  }
+  .calm-prep-slot-cnt {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--calm-text-secondary);
+  }
+  .calm-prep-slot-meter {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    height: 2px;
+    background: var(--calm-violet);
+    transition: width 150ms ease;
+  }
+  .calm-prep-slot-chip.tone-emerald .calm-prep-slot-meter {
+    background: var(--calm-emerald);
+  }
+  .calm-prep-domain-strip {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px;
     align-items: center;
+    gap: 6px;
+    padding-top: 2px;
   }
-  html[data-sheet-shell="calm"] #magic-discipline-topbar :is(.discipline-focused-btn, [class*="disc-tab-"]) {
-    background: transparent !important;
-    background-image: none !important;
-    box-shadow: none !important;
-    border: 1px solid transparent !important;
-    color: var(--calm-text-secondary) !important;
-    height: 36px;
+  .calm-prep-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .calm-prep-search {
+    height: 32px;
+    width: 100%;
+    min-width: 0;
+  }
+  .calm-prep-toolbar .calm-prep-search {
+    flex: 1 1 200px;
+    width: auto;
+    min-width: 160px;
+  }
+  .calm-prep-school {
+    height: 32px;
+    min-width: 136px;
+  }
+  .calm-prep-stance-bar,
+  .calm-prep-subsys-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .calm-prep-stance-list,
+  .calm-prep-toolbar-actions,
+  .calm-prep-subsys-stats {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+  .calm-prep-pp-track {
+    width: 100%;
+    height: 6px;
+    border-radius: 999px;
+    background: var(--calm-inset);
+    border: 1px solid var(--calm-border);
+    overflow: hidden;
+  }
+  .calm-prep-pp-fill {
+    height: 100%;
+    background: var(--calm-cyan);
+    transition: width 150ms ease;
+  }
+
+  /* Slot 3: Container-Query 1-Col / 2-Col Dual-Pool Grid */
+  .calm-prep-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    align-items: start;
+  }
+  .calm-prep-grid.single {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  @container (min-width: 940px) {
+    .calm-prep-grid:not(.single) {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  .calm-prep-card {
+    padding: 0;
+    overflow: hidden;
+  }
+  .calm-prep-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--calm-border);
+  }
+  .calm-prep-card-body {
+    padding: 10px 12px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .calm-prep-lvl-right {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .calm-prep-open-split {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .calm-prep-open-row {
+    flex: 0 0 auto;
+    width: 100%;
+    height: 30px;
+    padding: 0 10px;
     border-radius: 7px;
-    flex: 0 1 auto !important;
-    min-width: 152px;
-    max-width: 240px;
-    padding: 0 12px;
-    transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
-  }
-  html[data-sheet-shell="calm"] #magic-discipline-topbar :is(.discipline-focused-btn, [class*="disc-tab-"]):hover {
-    background: var(--calm-surface) !important;
-    color: var(--calm-text) !important;
-    border-color: var(--calm-border) !important;
-  }
-  html[data-sheet-shell="calm"] #magic-discipline-topbar :is(.discipline-focused-btn, [class*="disc-tab-"]).disc-tab-active {
-    background: var(--calm-elevated) !important;
-    color: var(--calm-text) !important;
-    border-color: var(--calm-border-strong) !important;
-    box-shadow: inset 0 -2px 0 var(--calm-accent) !important;
-  }
-  html[data-sheet-shell="calm"] #magic-discipline-topbar :is(.disc-tab-spontaneous, .disc-tab-prepared, .disc-tab-pact, .disc-tab-shadow).disc-tab-active {
-    box-shadow: inset 0 -2px 0 var(--calm-violet) !important;
-  }
-  html[data-sheet-shell="calm"] #magic-discipline-topbar :is(.disc-tab-divine, .disc-tab-incarnum).disc-tab-active {
-    box-shadow: inset 0 -2px 0 var(--calm-emerald) !important;
-  }
-  html[data-sheet-shell="calm"] #magic-discipline-topbar .disc-tab-martial.disc-tab-active {
-    box-shadow: inset 0 -2px 0 var(--calm-crimson) !important;
-  }
-  html[data-sheet-shell="calm"] #magic-discipline-topbar :is(.disc-tab-psionics, .disc-tab-truenaming).disc-tab-active {
-    box-shadow: inset 0 -2px 0 var(--calm-cyan) !important;
-  }
-  html[data-sheet-shell="calm"] #btn-toggle-discipline-drawer {
-    height: 32px !important;
-    background: var(--calm-elevated) !important;
-    border-color: var(--calm-border) !important;
-    color: var(--calm-text-secondary) !important;
+    border: 1px dashed var(--calm-border-strong);
+    background: var(--calm-inset);
+    color: var(--calm-text-secondary);
+    font-size: 11.5px;
     font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+    transition: border-color 120ms ease, color 120ms ease;
   }
-  html[data-sheet-shell="calm"] #btn-toggle-discipline-drawer:hover {
-    color: var(--calm-text) !important;
-    border-color: var(--calm-border-strong) !important;
+  .calm-prep-open-split .calm-prep-open-row {
+    flex: 1 1 160px;
+    width: auto;
+  }
+  .calm-prep-open-row:hover {
+    border-color: var(--calm-accent);
+    color: var(--calm-text);
+  }
+  .calm-prep-open-row.is-domain {
+    flex: 0 0 auto;
+    border-color: var(--calm-emerald);
+    color: var(--calm-emerald);
+  }
+  .calm-prep-type-track {
+    align-self: flex-start;
   }
 
-  /* C. Hide Locked / Epic Slot Cards & Auto-Fit Unlocked Slot Matrix */
-  html[data-sheet-shell="calm"] #tab-spells .calm-slot-locked {
-    display: none !important;
+  /* 5 Subsystems Calm Card Grid */
+  .calm-prep-picker-wrap {
+    padding: 10px 12px 0;
   }
-  html[data-sheet-shell="calm"] #tab-spells :is(#compact-spell-slots-grid, #discipline-prepared-content .grid.grid-cols-2, #discipline-divine-content .grid.grid-cols-2) {
-    grid-template-columns: repeat(auto-fill, minmax(188px, 1fr)) !important;
-    gap: 8px !important;
+  .calm-prep-subsys-grid {
+    padding: 10px 12px 12px;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 8px;
+  }
+  .calm-prep-subsys-card {
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: var(--calm-inset);
+    border: 1px solid var(--calm-border);
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .calm-prep-subsys-top,
+  .calm-prep-subsys-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .calm-prep-aug-grp {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .calm-prep-mini-select {
+    height: 24px;
+    font-size: 11px;
+    padding: 0 6px;
   }
 
-  /* D. Low-Chrome Caster Headers & Restore Buttons */
-  html[data-sheet-shell="calm"] #tab-spells :is(
-    #discipline-view-spontaneous > .bg-gradient-to-r,
-    #discipline-view-prepared .bg-gradient-to-r,
-    #discipline-view-divine .bg-gradient-to-r,
-    #discipline-view-martial > .bg-gradient-to-r
-  ) {
-    background-image: none !important;
-    background-color: var(--calm-surface) !important;
-    border-color: var(--calm-border) !important;
-    box-shadow: var(--calm-shadow-sm) !important;
+  /* Slot 4 & Popover Helpers */
+  .calm-prep-atwill-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--calm-inset);
+    border: 1px solid var(--calm-border);
+    color: var(--calm-text-secondary);
+    cursor: default;
   }
-  html[data-sheet-shell="calm"] #tab-spells :is(#discipline-view-spontaneous > .bg-gradient-to-r, #discipline-view-prepared .bg-gradient-to-r) {
-    border-left: 3px solid var(--calm-violet) !important;
+  .calm-prep-e6-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin-bottom: 8px;
   }
-  html[data-sheet-shell="calm"] #tab-spells #discipline-view-divine .bg-gradient-to-r {
-    border-left: 3px solid var(--calm-emerald) !important;
+  .calm-prep-e6-subhead {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 2px 2px;
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--calm-text-secondary);
   }
-  html[data-sheet-shell="calm"] #tab-spells #discipline-view-martial > .bg-gradient-to-r {
-    border-left: 3px solid var(--calm-crimson) !important;
+  .calm-info-slot-spacer {
+    width: 18px;
+    height: 18px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
   }
-  html[data-sheet-shell="calm"] #tab-spells :is(
-    [data-action="spells:restore-all-prepared"],
-    [data-action="spells:restore-all-divine"],
-    [data-action="spells:restore-all-spontaneous"]
-  ) {
-    height: 32px !important;
-    background: var(--calm-elevated) !important;
-    border-color: var(--calm-border-strong) !important;
-    color: var(--calm-text) !important;
-    box-shadow: none !important;
+  .calm-row-more-spacer {
+    width: 26px;
+    height: 24px;
+    display: inline-block;
   }
-  html[data-sheet-shell="calm"] #tab-spells :is(
-    [data-action="spells:restore-all-prepared"],
-    [data-action="spells:restore-all-divine"],
-    [data-action="spells:restore-all-spontaneous"]
-  ):hover {
-    border-color: var(--calm-accent) !important;
+  .calm-pop-menu-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .calm-pop-menu-btn {
+    width: 100%;
+    min-height: 30px;
+    padding: 5px 8px;
+    border-radius: 6px;
+    background: var(--calm-inset);
+    border: 1px solid var(--calm-border);
+    color: var(--calm-text);
+    font-size: 12px;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    text-align: left;
+    cursor: pointer;
+    transition: border-color 120ms ease, background 120ms ease;
+  }
+  .calm-pop-menu-btn:hover {
+    background: var(--calm-surface);
+    border-color: var(--calm-border-strong);
+  }
+
+  /* Midnight theme flat card harmony */
+  html[data-sheet-theme="midnight"][data-sheet-shell="calm"] #calm-prep-root .calm-stacked-card {
+    box-shadow: none;
   }
 }
