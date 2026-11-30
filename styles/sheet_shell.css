@@ -3572,3 +3572,201 @@
     grid-column: 1 / -1;
   }
 }
+
+/* ============================================================================
+   9. PHASE 3A — CALM NON-PLAY LENSES (PREP, GEAR, BUILD) & CALM MODALS
+   ============================================================================ */
+
+@media (min-width: 1024px) {
+  /* A. Desktop Non-Play Lens 3-Theme Surface Harmonization */
+  html[data-sheet-shell="calm"] :is(#tab-spells, #tab-inventory, #tab-core, #tab-defense) :is(
+    .bg-dndCard,
+    .bg-slate-900,
+    .bg-slate-900\/80,
+    .bg-slate-900\/70,
+    .bg-slate-900\/60,
+    .bg-slate-900\/50
+  ) {
+    background-color: var(--calm-surface) !important;
+    border-color: var(--calm-border) !important;
+    border-radius: var(--calm-card-radius);
+    box-shadow: var(--calm-shadow-sm);
+  }
+
+  html[data-sheet-shell="calm"] :is(#tab-spells, #tab-inventory, #tab-core, #tab-defense) :is(
+    .bg-slate-950,
+    .bg-slate-950\/90,
+    .bg-slate-950\/80,
+    .bg-slate-950\/70,
+    .bg-slate-950\/60
+  ) {
+    background-color: var(--calm-inset) !important;
+    border-color: var(--calm-border) !important;
+  }
+
+  html[data-sheet-shell="calm"] :is(#tab-spells, #tab-inventory, #tab-core, #tab-defense) :is(
+    .bg-slate-800,
+    .bg-slate-800\/90,
+    .bg-slate-800\/80,
+    .bg-slate-800\/70
+  ) {
+    background-color: var(--calm-elevated) !important;
+    border-color: var(--calm-border-strong) !important;
+  }
+
+  html[data-sheet-shell="calm"] :is(#tab-spells, #tab-inventory, #tab-core, #tab-defense) :is(
+    .border-slate-800,
+    .border-slate-700,
+    .border-dndBorder
+  ) {
+    border-color: var(--calm-border) !important;
+  }
+
+  html[data-sheet-shell="calm"] :is(#tab-spells, #tab-inventory, #tab-core, #tab-defense) .divide-slate-800 > :not([hidden]) ~ :not([hidden]) {
+    border-color: var(--calm-border) !important;
+  }
+
+  html[data-sheet-shell="calm"] :is(#tab-spells, #tab-inventory, #tab-core, #tab-defense) :is(
+    input:not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="range"]),
+    select,
+    textarea
+  ) {
+    background-color: var(--calm-inset);
+    border-color: var(--calm-border-strong);
+    color: var(--calm-text);
+    border-radius: 7px;
+  }
+
+  html[data-sheet-shell="calm"] :is(#tab-spells, #tab-inventory, #tab-core, #tab-defense) :is(
+    input:not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="range"]):focus,
+    select:focus,
+    textarea:focus
+  ) {
+    border-color: var(--calm-accent);
+    outline: none;
+  }
+
+  html[data-sheet-shell="calm"] :is(#tab-spells, #tab-inventory, #tab-core, #tab-defense) table thead {
+    background-color: var(--calm-inset);
+    color: var(--calm-text-muted);
+  }
+
+  html[data-sheet-shell="calm"] :is(#tab-spells, #tab-inventory, #tab-core, #tab-defense) table tbody tr:hover {
+    background-color: var(--calm-elevated);
+  }
+
+  html[data-sheet-shell="calm"] :is(#tab-spells, #tab-inventory, #tab-core, #tab-defense) :is(.font-mono, td[data-num], .calm-num) {
+    font-variant-numeric: tabular-nums;
+  }
+
+  html[data-sheet-theme="midnight"][data-sheet-shell="calm"] :is(#tab-spells, #tab-inventory, #tab-core, #tab-defense) :is(
+    .bg-dndCard,
+    .bg-slate-900,
+    .bg-slate-900\/80,
+    .bg-slate-900\/70,
+    .bg-slate-900\/60,
+    .bg-slate-900\/50
+  ) {
+    box-shadow: none !important;
+  }
+}
+
+/* B. Calm Modals Standard (All Viewports under Calm Shell) */
+html[data-sheet-shell="calm"] :is(
+  #deferred-modals-root > [id$="-modal"],
+  #deferred-modals-root > [id^="modal-"],
+  #deferred-modals-root > [role="dialog"],
+  #dnd-ui-compendium-drawer,
+  #modal-master-db-editor,
+  #modal-spotlight-terminal,
+  #dndui-dialog
+) {
+  background-color: rgba(4, 7, 13, 0.78) !important;
+}
+
+html[data-sheet-shell="calm"] :is(
+  #deferred-modals-root > [id$="-modal"],
+  #deferred-modals-root > [id^="modal-"],
+  #deferred-modals-root > [role="dialog"],
+  #dnd-ui-compendium-drawer,
+  #modal-master-db-editor,
+  #modal-spotlight-terminal,
+  #dndui-dialog
+) :is(.bg-dndCard, > div.bg-slate-900, > div.bg-slate-950) {
+  background-color: var(--calm-surface) !important;
+  border-color: var(--calm-border-strong) !important;
+  border-radius: var(--calm-card-radius) !important;
+  color: var(--calm-text);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.72) !important;
+}
+
+html[data-sheet-shell="calm"] :is(
+  #deferred-modals-root > [id$="-modal"],
+  #deferred-modals-root > [id^="modal-"],
+  #deferred-modals-root > [role="dialog"],
+  #dnd-ui-compendium-drawer,
+  #modal-master-db-editor,
+  #modal-spotlight-terminal,
+  #dndui-dialog
+) :is(.bg-slate-950.border-b, .bg-slate-900\/80.border-b) {
+  background-color: var(--calm-elevated) !important;
+  border-color: var(--calm-border) !important;
+}
+
+html[data-sheet-shell="calm"] :is(
+  #deferred-modals-root > [id$="-modal"],
+  #deferred-modals-root > [id^="modal-"],
+  #deferred-modals-root > [role="dialog"],
+  #dnd-ui-compendium-drawer,
+  #modal-master-db-editor,
+  #modal-spotlight-terminal,
+  #dndui-dialog
+) :is(
+  input:not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="range"]),
+  select,
+  textarea
+) {
+  background-color: var(--calm-inset) !important;
+  border-color: var(--calm-border-strong) !important;
+  color: var(--calm-text) !important;
+}
+
+html[data-sheet-shell="calm"] :is(
+  #deferred-modals-root > [id$="-modal"],
+  #deferred-modals-root > [id^="modal-"],
+  #deferred-modals-root > [role="dialog"],
+  #dnd-ui-compendium-drawer,
+  #modal-master-db-editor,
+  #modal-spotlight-terminal,
+  #dndui-dialog
+) button.bg-slate-800 {
+  background-color: var(--calm-elevated) !important;
+  border: 1px solid var(--calm-border) !important;
+  color: var(--calm-text-secondary) !important;
+}
+
+html[data-sheet-shell="calm"] :is(
+  #deferred-modals-root > [id$="-modal"],
+  #deferred-modals-root > [id^="modal-"],
+  #deferred-modals-root > [role="dialog"],
+  #dnd-ui-compendium-drawer,
+  #modal-master-db-editor,
+  #modal-spotlight-terminal,
+  #dndui-dialog
+) button.bg-slate-800:hover {
+  color: var(--calm-text) !important;
+  border-color: var(--calm-border-strong) !important;
+}
+
+html[data-sheet-shell="calm"] #weapon-sets-editor {
+  background-color: var(--calm-elevated) !important;
+  border-color: var(--calm-border-strong) !important;
+  color: var(--calm-text) !important;
+  border-radius: var(--calm-card-radius) !important;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.65) !important;
+}
+
+html[data-sheet-shell="calm"] :is(.ui-spotlight-palette, #dnd-spotlight-overlay) {
+  background-color: var(--calm-elevated) !important;
+  border-color: var(--calm-border-strong) !important;
+}

@@ -555,6 +555,9 @@
 
     const wrapper = document.createElement('div');
     wrapper.id = 'dnd-ui-compendium-drawer';
+    wrapper.setAttribute('role', 'dialog');
+    wrapper.setAttribute('aria-modal', 'true');
+    wrapper.setAttribute('aria-label', 'Compendium & Add Item');
     wrapper.className = 'hidden fixed inset-0 z-[120] bg-black/85 backdrop-blur-sm flex items-center justify-center p-3 overflow-y-auto';
     wrapper.addEventListener('click', function (e) {
       if (e.target === wrapper) closeCompendiumDrawer();
@@ -1760,15 +1763,39 @@
   }
 
   // Shared Modal Accessibility (role="dialog", aria-modal="true") & Global Escape Key Dismissal
-  function initSharedModalAccessibility() {
-    if (typeof document === 'undefined') return;
-    const modalSelectors = '[id$="-modal"], [id^="modal-"]';
-    document.querySelectorAll(modalSelectors).forEach((el) => {
+  const MODAL_A11Y_SELECTORS = '[id$="-modal"], [id^="modal-"]';
+
+  function _applyModalA11y(rootNode) {
+    if (!rootNode || typeof rootNode.querySelectorAll !== 'function') return;
+    if (typeof rootNode.matches === 'function' && rootNode.matches(MODAL_A11Y_SELECTORS)) {
+      if (!rootNode.getAttribute('role')) rootNode.setAttribute('role', 'dialog');
+      if (!rootNode.getAttribute('aria-modal')) rootNode.setAttribute('aria-modal', 'true');
+    }
+    rootNode.querySelectorAll(MODAL_A11Y_SELECTORS).forEach((el) => {
       if (el && !el.getAttribute('role')) {
         el.setAttribute('role', 'dialog');
+      }
+      if (el && !el.getAttribute('aria-modal')) {
         el.setAttribute('aria-modal', 'true');
       }
     });
+  }
+
+  function initSharedModalAccessibility() {
+    if (typeof document === 'undefined') return;
+    _applyModalA11y(document);
+    const deferredRoot = document.getElementById('deferred-modals-root');
+    if (deferredRoot && !deferredRoot.dataset.a11yObserved && typeof MutationObserver === 'function') {
+      deferredRoot.dataset.a11yObserved = '1';
+      const obs = new MutationObserver((mutations) => {
+        for (const m of mutations) {
+          m.addedNodes.forEach((node) => {
+            if (node && node.nodeType === 1) _applyModalA11y(node);
+          });
+        }
+      });
+      obs.observe(deferredRoot, { childList: true, subtree: true });
+    }
   }
 
   if (typeof global.addEventListener === 'function') {
