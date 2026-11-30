@@ -570,7 +570,40 @@
       `;
     }
 
+    function renderCalmPrepBar(char = character) {
+      const bar = document.getElementById('calm-prep-command-bar');
+      if (!bar) return;
+      const sc = char && char.spellcasting ? char.spellcasting : {};
+      const routines = Array.isArray(sc.morningRoutines) ? sc.morningRoutines : [];
+      const enabledRoutines = routines.filter(r => r && r.enabled !== false);
+      const matrix = sc.spellMatrix || null;
+      const matrixLoaded = matrix && Array.isArray(matrix.spells) ? matrix.spells.filter(Boolean).length : 0;
+      const contingencies = (Array.isArray(sc.contingencies) ? sc.contingencies : []).filter(c => c && !c.triggered);
+
+      const routineBtnHtml = enabledRoutines.length > 0
+        ? `<button type="button" class="calm-prep-btn calm-prep-btn-primary" data-action="e6:run-morning-routine" title="Cast all enabled Morning Routine buff spells"><span>☀️</span><span>Run Morning Routine</span><span class="calm-prep-badge calm-num">${UI.escapeHtml(enabledRoutines.length)}</span></button><button type="button" class="calm-prep-btn" data-action="e6:open-routine-modal" title="Edit Morning Routine spells"><span>⚙️</span><span>Routine</span></button>`
+        : `<button type="button" class="calm-prep-btn" data-action="e6:open-routine-modal" title="Configure automatic post-Long Rest buff spells"><span>☀️</span><span>Morning Routine</span></button>`;
+
+      const matrixClass = matrix ? 'calm-prep-btn active' : 'calm-prep-btn';
+      const matrixBadge = matrix ? `<span class="calm-prep-badge calm-num">${UI.escapeHtml(matrixLoaded)}</span>` : '';
+      const ctgClass = contingencies.length > 0 ? 'calm-prep-btn active' : 'calm-prep-btn';
+      const ctgBadge = contingencies.length > 0 ? `<span class="calm-prep-badge calm-num">${UI.escapeHtml(contingencies.length)}</span>` : '';
+
+      bar.innerHTML = [
+        '<div class="calm-prep-group">',
+        routineBtnHtml,
+        `<button type="button" class="${UI.escapeAttr(matrixClass)}" data-action="e6:open-matrix-modal" title="Configure Spell Matrix"><span>🔷</span><span>Matrix</span>${matrixBadge}</button>`,
+        `<button type="button" class="${UI.escapeAttr(ctgClass)}" data-action="e6:open-contingency-modal" title="Configure Contingency / Craft Contingent Spell"><span>🔮</span><span>Contingency</span>${ctgBadge}</button>`,
+        '</div>',
+        '<div class="calm-prep-group">',
+        '<button type="button" class="calm-prep-btn" data-action="hud:short-rest" title="Short Rest (5-15 min)"><span>☕</span><span>Short Rest</span></button>',
+        '<button type="button" class="calm-prep-btn" data-action="hud:long-rest" title="Long Rest (8 Hours)"><span>🌙</span><span>Long Rest</span></button>',
+        '</div>'
+      ].join('');
+    }
+
     function renderDisciplineTopBar(char = character) {
+      renderCalmPrepBar(char);
       const tabsEl = document.getElementById('magic-discipline-tabs');
       const toggleWrap = document.getElementById('magic-discipline-drawer-toggle-wrap');
       const toggleBtn = document.getElementById('btn-toggle-discipline-drawer');
@@ -1159,7 +1192,7 @@
         } else {
           const reqClText = lvl >= 10 ? 'Epic (CL 21+)' : `CL ${Math.max(1, lvl * 2 - 1)}+`;
           matrixHtml += `
-            <div class="flex items-center justify-between bg-slate-950/50 border border-slate-800/70 rounded-xl px-2 sm:px-3 py-2 opacity-50 select-none transition w-full" title="${lvlLabel} locked (Requires ${reqClText})">
+            <div class="calm-slot-locked flex items-center justify-between bg-slate-950/50 border border-slate-800/70 rounded-xl px-2 sm:px-3 py-2 opacity-50 select-none transition w-full" title="${lvlLabel} locked (Requires ${reqClText})">
               <div class="flex flex-col min-w-0">
                 <div class="flex items-center gap-1 sm:gap-1.5 flex-wrap">
                   <span class="font-bold text-slate-500 text-[11px] sm:text-xs truncate">${lvlLabel}</span>
@@ -2822,7 +2855,7 @@
         } else {
           const reqClText = lvl >= 10 ? 'Epic (CL 21+)' : `CL ${Math.max(1, lvl * 2 - 1)}+`;
           matrixHtml += `
-            <div class="flex items-center justify-between bg-slate-950/50 border border-slate-800/70 rounded-xl px-3 py-2 opacity-50 select-none transition w-full" title="${lvlLabel} locked (Requires ${reqClText})">
+            <div class="calm-slot-locked flex items-center justify-between bg-slate-950/50 border border-slate-800/70 rounded-xl px-3 py-2 opacity-50 select-none transition w-full" title="${lvlLabel} locked (Requires ${reqClText})">
               <div class="flex flex-col min-w-0">
                 <div class="flex items-center gap-1.5 flex-wrap">
                   <span class="font-bold text-slate-500 text-xs whitespace-nowrap">${lvlLabel}</span>
@@ -4924,7 +4957,7 @@
         } else {
           const isSpont = activeSource.key === 'spontaneous';
           const reqClText = lvl >= 10 ? 'Epic (CL 21+)' : (lvl <= 1 ? 'CL 1+' : (isSpont ? `CL ${lvl * 2}+` : `CL ${lvl * 2 - 1}+`));
-          div.className = 'flex items-center justify-between bg-slate-950/50 border border-slate-800/70 rounded-xl px-2 sm:px-3 py-2 opacity-50 select-none transition w-full';
+          div.className = 'calm-slot-locked flex items-center justify-between bg-slate-950/50 border border-slate-800/70 rounded-xl px-2 sm:px-3 py-2 opacity-50 select-none transition w-full';
           div.title = `${lvlLabel} locked (Requires ${reqClText})`;
           div.innerHTML = `
             <div class="flex flex-col min-w-0">

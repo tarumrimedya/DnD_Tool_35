@@ -1764,20 +1764,23 @@
 
   // Shared Modal Accessibility (role="dialog", aria-modal="true") & Global Escape Key Dismissal
   const MODAL_A11Y_SELECTORS = '[id$="-modal"], [id^="modal-"]';
+  const MODAL_CHILD_ID_SUFFIX_RE = /-(title|body|header|footer|list|btn|input|icon|content|close|badge|tabs|search|grid|label|wrap|bar|msg|err|count|summary|status|preview|container|tbody|select)$/i;
+
+  function _isModalRootEl(el) {
+    if (!el || typeof el.matches !== 'function' || !el.matches(MODAL_A11Y_SELECTORS)) return false;
+    return !MODAL_CHILD_ID_SUFFIX_RE.test(String(el.id || ''));
+  }
 
   function _applyModalA11y(rootNode) {
     if (!rootNode || typeof rootNode.querySelectorAll !== 'function') return;
-    if (typeof rootNode.matches === 'function' && rootNode.matches(MODAL_A11Y_SELECTORS)) {
+    if (_isModalRootEl(rootNode)) {
       if (!rootNode.getAttribute('role')) rootNode.setAttribute('role', 'dialog');
       if (!rootNode.getAttribute('aria-modal')) rootNode.setAttribute('aria-modal', 'true');
     }
     rootNode.querySelectorAll(MODAL_A11Y_SELECTORS).forEach((el) => {
-      if (el && !el.getAttribute('role')) {
-        el.setAttribute('role', 'dialog');
-      }
-      if (el && !el.getAttribute('aria-modal')) {
-        el.setAttribute('aria-modal', 'true');
-      }
+      if (!_isModalRootEl(el)) return;
+      if (!el.getAttribute('role')) el.setAttribute('role', 'dialog');
+      if (!el.getAttribute('aria-modal')) el.setAttribute('aria-modal', 'true');
     });
   }
 

@@ -3770,3 +3770,191 @@ html[data-sheet-shell="calm"] :is(.ui-spotlight-palette, #dnd-spotlight-overlay)
   background-color: var(--calm-elevated) !important;
   border-color: var(--calm-border-strong) !important;
 }
+
+/* ============================================================================
+   10. PHASE 3B — CALM PREP LENS (#tab-spells, >=1024px)
+   ============================================================================ */
+
+.calm-prep-bar {
+  display: none;
+}
+
+@media (min-width: 1024px) {
+  /* A. Calm Prep Command Strip (Morning Routine, Matrix/Contingency, Rests) */
+  html[data-sheet-shell="calm"] .calm-prep-bar,
+  html[data-sheet-shell="calm"] #calm-prep-command-bar {
+    display: flex !important;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: var(--calm-card-radius);
+    background: var(--calm-inset);
+    border: 1px solid var(--calm-border);
+  }
+  .calm-prep-group {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .calm-prep-btn {
+    height: 32px;
+    padding: 0 11px;
+    border-radius: 7px;
+    background: var(--calm-elevated);
+    border: 1px solid var(--calm-border);
+    color: var(--calm-text-secondary);
+    font-size: 12px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: border-color 120ms ease, color 120ms ease, filter 120ms ease;
+  }
+  .calm-prep-btn:hover {
+    color: var(--calm-text);
+    border-color: var(--calm-border-strong);
+  }
+  .calm-prep-btn.active {
+    border-color: var(--calm-violet);
+    background: var(--calm-violet-soft);
+    color: var(--calm-text);
+  }
+  .calm-prep-btn-primary {
+    background: var(--calm-emerald);
+    border-color: transparent;
+    color: #ffffff;
+    font-weight: 700;
+  }
+  .calm-prep-btn-primary:hover {
+    color: #ffffff;
+    border-color: transparent;
+    filter: brightness(1.1);
+  }
+  .calm-prep-badge {
+    font-size: 10.5px;
+    font-weight: 700;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: rgba(0, 0, 0, 0.25);
+    color: inherit;
+  }
+
+  /* B. Calm Discipline Resource Rail (2px meter, no loud gradients) */
+  html[data-sheet-shell="calm"] #magic-discipline-topbar {
+    border-bottom-color: var(--calm-border) !important;
+  }
+  html[data-sheet-shell="calm"] #magic-discipline-topbar > div:first-child {
+    background: var(--calm-inset) !important;
+    border-color: var(--calm-border) !important;
+    padding: 4px !important;
+    border-radius: 9px !important;
+  }
+  html[data-sheet-shell="calm"] #magic-discipline-tabs.discipline-focused-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+  }
+  html[data-sheet-shell="calm"] #magic-discipline-topbar :is(.discipline-focused-btn, [class*="disc-tab-"]) {
+    background: transparent !important;
+    background-image: none !important;
+    box-shadow: none !important;
+    border: 1px solid transparent !important;
+    color: var(--calm-text-secondary) !important;
+    height: 36px;
+    border-radius: 7px;
+    flex: 0 1 auto !important;
+    min-width: 152px;
+    max-width: 240px;
+    padding: 0 12px;
+    transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+  }
+  html[data-sheet-shell="calm"] #magic-discipline-topbar :is(.discipline-focused-btn, [class*="disc-tab-"]):hover {
+    background: var(--calm-surface) !important;
+    color: var(--calm-text) !important;
+    border-color: var(--calm-border) !important;
+  }
+  html[data-sheet-shell="calm"] #magic-discipline-topbar :is(.discipline-focused-btn, [class*="disc-tab-"]).disc-tab-active {
+    background: var(--calm-elevated) !important;
+    color: var(--calm-text) !important;
+    border-color: var(--calm-border-strong) !important;
+    box-shadow: inset 0 -2px 0 var(--calm-accent) !important;
+  }
+  html[data-sheet-shell="calm"] #magic-discipline-topbar :is(.disc-tab-spontaneous, .disc-tab-prepared, .disc-tab-pact, .disc-tab-shadow).disc-tab-active {
+    box-shadow: inset 0 -2px 0 var(--calm-violet) !important;
+  }
+  html[data-sheet-shell="calm"] #magic-discipline-topbar :is(.disc-tab-divine, .disc-tab-incarnum).disc-tab-active {
+    box-shadow: inset 0 -2px 0 var(--calm-emerald) !important;
+  }
+  html[data-sheet-shell="calm"] #magic-discipline-topbar .disc-tab-martial.disc-tab-active {
+    box-shadow: inset 0 -2px 0 var(--calm-crimson) !important;
+  }
+  html[data-sheet-shell="calm"] #magic-discipline-topbar :is(.disc-tab-psionics, .disc-tab-truenaming).disc-tab-active {
+    box-shadow: inset 0 -2px 0 var(--calm-cyan) !important;
+  }
+  html[data-sheet-shell="calm"] #btn-toggle-discipline-drawer {
+    height: 32px !important;
+    background: var(--calm-elevated) !important;
+    border-color: var(--calm-border) !important;
+    color: var(--calm-text-secondary) !important;
+    font-weight: 600;
+  }
+  html[data-sheet-shell="calm"] #btn-toggle-discipline-drawer:hover {
+    color: var(--calm-text) !important;
+    border-color: var(--calm-border-strong) !important;
+  }
+
+  /* C. Hide Locked / Epic Slot Cards & Auto-Fit Unlocked Slot Matrix */
+  html[data-sheet-shell="calm"] #tab-spells .calm-slot-locked {
+    display: none !important;
+  }
+  html[data-sheet-shell="calm"] #tab-spells :is(#compact-spell-slots-grid, #discipline-prepared-content .grid.grid-cols-2, #discipline-divine-content .grid.grid-cols-2) {
+    grid-template-columns: repeat(auto-fill, minmax(188px, 1fr)) !important;
+    gap: 8px !important;
+  }
+
+  /* D. Low-Chrome Caster Headers & Restore Buttons */
+  html[data-sheet-shell="calm"] #tab-spells :is(
+    #discipline-view-spontaneous > .bg-gradient-to-r,
+    #discipline-view-prepared .bg-gradient-to-r,
+    #discipline-view-divine .bg-gradient-to-r,
+    #discipline-view-martial > .bg-gradient-to-r
+  ) {
+    background-image: none !important;
+    background-color: var(--calm-surface) !important;
+    border-color: var(--calm-border) !important;
+    box-shadow: var(--calm-shadow-sm) !important;
+  }
+  html[data-sheet-shell="calm"] #tab-spells :is(#discipline-view-spontaneous > .bg-gradient-to-r, #discipline-view-prepared .bg-gradient-to-r) {
+    border-left: 3px solid var(--calm-violet) !important;
+  }
+  html[data-sheet-shell="calm"] #tab-spells #discipline-view-divine .bg-gradient-to-r {
+    border-left: 3px solid var(--calm-emerald) !important;
+  }
+  html[data-sheet-shell="calm"] #tab-spells #discipline-view-martial > .bg-gradient-to-r {
+    border-left: 3px solid var(--calm-crimson) !important;
+  }
+  html[data-sheet-shell="calm"] #tab-spells :is(
+    [data-action="spells:restore-all-prepared"],
+    [data-action="spells:restore-all-divine"],
+    [data-action="spells:restore-all-spontaneous"]
+  ) {
+    height: 32px !important;
+    background: var(--calm-elevated) !important;
+    border-color: var(--calm-border-strong) !important;
+    color: var(--calm-text) !important;
+    box-shadow: none !important;
+  }
+  html[data-sheet-shell="calm"] #tab-spells :is(
+    [data-action="spells:restore-all-prepared"],
+    [data-action="spells:restore-all-divine"],
+    [data-action="spells:restore-all-spontaneous"]
+  ):hover {
+    border-color: var(--calm-accent) !important;
+  }
+}
