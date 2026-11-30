@@ -1123,11 +1123,14 @@
       });
     }
 
-    if (root.Sheet && root.Sheet.bus && typeof root.Sheet.bus.on === 'function') {
-      root.Sheet.bus.on('result', () => {
-        if (!_isCalmDesktop()) return;
-        renderTopbar();
-        renderRightRail();
+    if (root.Sheet && root.Sheet.regions) {
+      root.Sheet.regions.register('calm.topbar-dock', {
+        slices: ['result', 'theme'],
+        render: () => {
+          if (!_isCalmDesktop()) return;
+          renderTopbar();
+          renderRightRail();
+        }
       });
     }
 

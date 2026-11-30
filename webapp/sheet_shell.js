@@ -104,6 +104,9 @@
         _safeStorageSet(STORAGE_THEME_KEY, next);
       }
       _applyDomAttrs();
+      if (typeof bus !== 'undefined' && bus && typeof bus.emit === 'function') {
+        bus.emit(['theme'], { source: 'sheet:theme', theme: _themeName });
+      }
       return _themeName;
     }
   };
