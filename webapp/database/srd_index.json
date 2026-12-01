@@ -1,7 +1,7 @@
 {
   "schemaVersion": 3,
   "version": "3.0.0",
-  "compendiumHash": "2d0c9b5ef6337465",
+  "compendiumHash": "19e40bb18bd3999b",
   "generatedAt": "2026-11-15T19:43:51.694Z",
   "totalEntries": 8004,
   "chunks": {
@@ -32,7 +32,7 @@
     "srd_spells.json": {
       "count": 698,
       "bytes": 1954627,
-      "hash": "ae81b9b72e6bf4c5",
+      "hash": "afc914bb83651635",
       "eagerLoad": true
     },
     "srd_monsters.json": {
@@ -80,7 +80,7 @@
     "srd_feats_splat.json": {
       "count": 1767,
       "bytes": 2386847,
-      "hash": "c673a0290d765a2c",
+      "hash": "1dcc1b3521d1edc9",
       "eagerLoad": false
     },
     "srd_feats_epic.json": {

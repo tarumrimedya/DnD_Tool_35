@@ -336,6 +336,7 @@
 
     getState() {
       return {
+        rev: _docVersion,
         doc: _state.doc,
         session: _state.session,
         ui: _state.ui,
@@ -1912,10 +1913,8 @@
         const idHit = targetId && sp.id && String(sp.id) === targetId;
         const nameHit = targetName && String(sp.name || '').toLowerCase().trim() === targetName;
         if (!idHit && !nameHit) return false;
-        if (wantMm.length > 0) {
-          const spMm = normalizeMetamagicKeyList(sp.metamagic || sp.appliedMetamagic);
-          if (spMm.length !== wantMm.length || spMm.some((k, i) => k !== wantMm[i])) return false;
-        }
+        const spMm = normalizeMetamagicKeyList(sp.metamagic || sp.appliedMetamagic);
+        if (spMm.length !== wantMm.length || spMm.some((k, i) => k !== wantMm[i])) return false;
         return true;
       };
       const spell = list.find(matchesEntry) || null;
@@ -4999,6 +4998,17 @@
     if (payload.knownBonusOverride !== undefined && payload.knownBonusOverride !== null) {
       slot.knownBonus = Math.max(0, Number(payload.knownBonusOverride) || 0);
     }
+    if (payload.deltaTempBonus !== undefined && payload.deltaTempBonus !== null) {
+      const prevTemp = Math.max(0, Number(slot.tempBonus) || 0);
+      const nextTemp = Math.max(0, prevTemp + (Number(payload.deltaTempBonus) || 0));
+      const diff = nextTemp - prevTemp;
+      slot.tempBonus = nextTemp;
+      slot.daily = Math.max(0, (Number(slot.daily) || 0) + diff);
+      if (disc === 'divine') {
+        const curReg = slot.regularDaily !== undefined ? Number(slot.regularDaily) : Math.max(0, (Number(slot.daily) || 0) - diff - (Number(slot.domainDaily) || 0));
+        slot.regularDaily = Math.max(0, curReg + diff);
+      }
+    }
 
     const daily = Math.max(0, Number(slot.daily) || 0);
     if (payload.isDomain && disc === 'divine') {
@@ -5020,8 +5030,76 @@
       level: lvl,
       used: slot.used,
       daily: slot.daily,
+      tempBonus: slot.tempBonus || 0,
       domainUsed: slot.domainUsed || 0
     });
+    return doc;
+  });
+
+  // 2b. 'spells/setCastState' ({ discipline: 'prepared'|'divine', index, instanceId, isCast })
+  CharStore.registerReducer('spells/setCastState', (doc, action, stateObj) => {
+    ensureSpellsDocStructures(doc);
+    const payload = (action && action.payload) || {};
+    const disc = String(payload.discipline || 'prepared').toLowerCase() === 'divine' ? 'divine' : 'prepared';
+    const arr = disc === 'divine' ? doc.spellcasting.divineSpells : doc.spellcasting.preparedSpells;
+    if (!Array.isArray(arr)) {
+      setStoreOutcome(stateObj, { status: 'not_found' });
+      return doc;
+    }
+    let idx = Number(payload.index);
+    if (payload.instanceId) {
+      const byInst = arr.findIndex(s => s && s.instanceId === payload.instanceId);
+      if (byInst >= 0) idx = byInst;
+    }
+    const sp = (Number.isInteger(idx) && idx >= 0 && idx < arr.length) ? arr[idx] : null;
+    if (!sp) {
+      setStoreOutcome(stateObj, { status: 'not_found' });
+      return doc;
+    }
+    const prevCast = Boolean(sp.isCast || sp.cast);
+    const nextCast = Boolean(payload.isCast);
+    sp.isCast = nextCast;
+    sp.cast = nextCast;
+
+    // Apply incremental delta so manual slot stepper adjustments (`spells/adjustSlot`) are preserved
+    const engine = resolveRuleEngine();
+    const effSlotLvl = (sp.effectiveSlotLevel !== undefined)
+      ? Math.max(0, Number(sp.effectiveSlotLevel) || 0)
+      : ((engine && typeof engine.resolveMetamagic === 'function' && Array.isArray(sp.metamagic) && sp.metamagic.length > 0)
+        ? Math.max(0, Number(engine.resolveMetamagic(sp, doc)?.effectiveSlotLevel) || 0)
+        : Math.max(0, Number(sp.level) || 0));
+    const slot = ensureSlotEntryForDiscipline(doc, disc, effSlotLvl);
+    const daily = Math.max(0, Number(slot.daily) || 0);
+    if (prevCast !== nextCast) {
+      const delta = nextCast ? 1 : -1;
+      if (disc === 'divine' && sp.isDomainSpell) {
+        const domDaily = Math.max(0, Number(slot.domainDaily) || 0);
+        const curDomUsed = Math.max(0, Number(slot.domainUsed) || 0);
+        const nextDomUsed = Math.max(0, Math.min(domDaily, curDomUsed + delta));
+        const actualDelta = nextDomUsed - curDomUsed;
+        slot.domainUsed = nextDomUsed;
+        slot.used = Math.max(0, Math.min(daily, (Number(slot.used) || 0) + actualDelta));
+      } else {
+        slot.used = Math.max(0, Math.min(daily, (Number(slot.used) || 0) + delta));
+      }
+    }
+
+    setStoreOutcome(stateObj, {
+      status: 'cast_state_updated',
+      discipline: disc,
+      index: idx,
+      isCast: nextCast,
+      level: effSlotLvl
+    });
+    return doc;
+  });
+
+  // 2c. 'spells/setAutoRunRoutines' ({ autoRun: boolean })
+  CharStore.registerReducer('spells/setAutoRunRoutines', (doc, action, stateObj) => {
+    ensureSpellsDocStructures(doc);
+    const autoRun = Boolean(action && action.payload && action.payload.autoRun);
+    doc.spellcasting.autoRunMorningRoutine = autoRun;
+    setStoreOutcome(stateObj, { status: 'routine_setting_updated', autoRun });
     return doc;
   });
 
@@ -7354,14 +7432,25 @@
     doc.actionEconomy = { standard: true, move: true, swift: true, immediate: true };
     doc.tactical.spentActions = { standard: false, move: false, swift: false, immediate: false, fullRound: false };
 
-    // Spell slots & prepared/divine cast flags reset
+    // Spell slots & prepared/divine cast flags reset (also clears temporary bonus slots until rest)
     let refreshedSpells = 0;
+    const clearTempSlotBonus = (s, isDiv) => {
+      const tb = Number(s && s.tempBonus) || 0;
+      if (tb > 0) {
+        s.daily = Math.max(0, (Number(s.daily) || 0) - tb);
+        if (isDiv && s.regularDaily !== undefined) {
+          s.regularDaily = Math.max(0, Number(s.regularDaily) - tb);
+        }
+        delete s.tempBonus;
+      }
+    };
     if (opts.restoreSlots !== false && doc.spellcasting) {
       if (Array.isArray(doc.spellcasting.slots)) {
         doc.spellcasting.slots.forEach(function (s) {
           if (s) {
             if (Number(s.used) > 0) refreshedSpells += Number(s.used);
             s.used = 0;
+            clearTempSlotBonus(s, false);
           }
         });
       }
@@ -7370,6 +7459,7 @@
           if (s) {
             if (Number(s.used) > 0) refreshedSpells += Number(s.used);
             s.used = 0;
+            clearTempSlotBonus(s, false);
           }
         });
       }
@@ -7380,6 +7470,7 @@
             if (Number(s.domainUsed) > 0) refreshedSpells += Number(s.domainUsed);
             s.used = 0;
             s.domainUsed = 0;
+            clearTempSlotBonus(s, true);
           }
         });
       }
@@ -7563,7 +7654,7 @@
 
     // Sprint E6.1: Morning Routine auto-cast after Long Rest refreshes slots & clears expired buffs (1 atomic Undo step)
     let morningRoutine = { cast: [], skipped: [] };
-    if (opts.runMorningRoutine !== false) {
+    if (opts.runMorningRoutine !== false && doc.spellcasting?.autoRunMorningRoutine !== false) {
       morningRoutine = applyMorningRoutineOnDoc(doc, {
         manual: false,
         spellLookup: opts.routineSpellLookup || null
@@ -7672,13 +7763,21 @@
       return doc;
     }
     const id = p.id || `rtn_${Date.now()}_${Math.floor(Math.random() * 10000)}`;
+    const rawSlotLvl = p.slotLevel ?? p.level;
+    const slotLevel = (rawSlotLvl !== undefined && rawSlotLvl !== null && rawSlotLvl !== '' && Number.isFinite(Number(rawSlotLvl)))
+      ? Math.max(0, Math.floor(Number(rawSlotLvl)))
+      : 1;
+    const rawEffLvl = p.effectiveSlotLevel ?? rawSlotLvl;
+    const effectiveSlotLevel = (rawEffLvl !== undefined && rawEffLvl !== null && rawEffLvl !== '' && Number.isFinite(Number(rawEffLvl)))
+      ? Math.max(0, Math.floor(Number(rawEffLvl)))
+      : slotLevel;
     const routine = {
       id,
       spellId: p.spellId || null,
       spellName,
       discipline: String(p.discipline || 'spontaneous').toLowerCase(),
-      slotLevel: Math.max(0, Math.floor(Number(p.slotLevel ?? p.level) || 1)),
-      effectiveSlotLevel: Math.max(0, Math.floor(Number(p.effectiveSlotLevel ?? p.slotLevel ?? p.level) || 1)),
+      slotLevel,
+      effectiveSlotLevel,
       casterLevel: p.casterLevel ? Math.max(1, Math.floor(Number(p.casterLevel))) : null,
       metamagic: Array.isArray(p.metamagic) ? p.metamagic.slice() : [],
       chosenEnergy: p.chosenEnergy ? String(p.chosenEnergy).trim() : null,

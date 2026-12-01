@@ -57399,7 +57399,16 @@
     "save": "None",
     "sr": false,
     "powerPointsCost": null,
-    "effects": [],
+    "effects": [
+      {
+        "id": "ef-unlock-contingency",
+        "type": "effect",
+        "effectKind": "ruleSwitch",
+        "flag": "unlockContingency",
+        "label": "Contingency Subsystem",
+        "text": "Unlocks Contingency triggered spell subsystem (PHB p.213)"
+      }
+    ],
     "shortDescription": "Sets trigger condition for another spell.",
     "text": "You can place another spell upon your person so that it comes into effect under some condition you dictate when casting contingency. The contingency spell and the companion spell are cast at the same time. The 10-minute casting time is the minimum total for both castings; if the companion spell has a casting time longer than 10 minutes, use that instead.\n\nThe spell to be brought into effect by the contingency must be one that affects your person and be of a spell level no higher than one-third your caster level (rounded down, maximum 6th level).\n\nThe conditions needed to bring the spell into effect must be clear, although they can be general. In all cases, the contingency immediately brings into effect the companion spell, the latter being “cast” instantaneously when the prescribed circumstances occur. If complicated or convoluted conditions are prescribed, the whole spell combination (contingency and the companion magic) may fail when called on. The companion spell occurs based solely on the stated conditions, regardless of whether you want it to.\n\nYou can use only one contingency spell at a time; if a second is cast, the first one (if still active) is dispelled.\n\nMaterial Component: That of the companion spell, plus quicksilver and an eyelash of an ogre mage, rakshasa, or similar spell-using creature.\n\nFocus: A statuette of you carved from elephant ivory and decorated with gems (worth at least 1,500 gp). You must carry the focus for the contingency to work.",
     "tags": [
@@ -62219,7 +62228,16 @@
     "spellResistance": "No",
     "shortDescription": "Store one <=3rd-level spell (1d6 unhealable backlash damage while active) and release it as a swift action.",
     "description": "You prepare a magical matrix that allows you to store one of your spells (3rd level or lower, casting time <= 1 standard action) and use it later as a swift action. In the round after casting this spell, you cast the spell to be stored. You take 1d6 points of damage that cannot be healed while the matrix persists. You can discharge the stored spell as a swift action. Focus: A piece of amber with a minimum value of 500 gp.",
-    "effects": [],
+    "effects": [
+      {
+        "id": "ef-unlock-spell-matrix",
+        "type": "effect",
+        "effectKind": "ruleSwitch",
+        "flag": "unlockSpellMatrix",
+        "label": "Spell Matrix Subsystem",
+        "text": "Unlocks Spell Matrix storage and release subsystem (Spell Compendium p.199)"
+      }
+    ],
     "powers": [],
     "modes": [],
     "choices": []
@@ -62294,7 +62312,16 @@
     "spellResistance": "No",
     "shortDescription": "Store up to two <=3rd-level spells (2d6 unhealable backlash damage while active); release individually or as a 2-spell swift sequence.",
     "description": "As lesser spell matrix, except you can store up to two spells of 3rd level or lower (casting time <= 1 standard action) and take 2d6 points of damage that cannot be healed while the matrix persists. You can link the two stored spells into a sequence and discharge either a single spell or the linked sequence as a swift action. Focus: A piece of amber with a minimum value of 1,000 gp.",
-    "effects": [],
+    "effects": [
+      {
+        "id": "ef-unlock-spell-matrix",
+        "type": "effect",
+        "effectKind": "ruleSwitch",
+        "flag": "unlockSpellMatrix",
+        "label": "Spell Matrix Subsystem",
+        "text": "Unlocks Spell Matrix storage and sequence subsystem (Spell Compendium p.199)"
+      }
+    ],
     "powers": [],
     "modes": [],
     "choices": []
@@ -62369,7 +62396,16 @@
     "spellResistance": "No",
     "shortDescription": "Store up to three <=3rd-level spells (3d6 unhealable backlash damage while active); supports 2-spell swift sequence and conditional auto-trigger.",
     "description": "As spell matrix, except you can store up to three spells of 3rd level or lower (casting time <= 1 standard action) over 3 rounds and take 3d6 points of damage that cannot be healed while the matrix persists. You can link two stored spells into a sequence and may also set one stored spell or sequence to discharge automatically under a specified condition (as contingency, affecting only you). Focus: A piece of amber with a minimum value of 1,500 gp.",
-    "effects": [],
+    "effects": [
+      {
+        "id": "ef-unlock-spell-matrix",
+        "type": "effect",
+        "effectKind": "ruleSwitch",
+        "flag": "unlockSpellMatrix",
+        "label": "Spell Matrix Subsystem",
+        "text": "Unlocks Greater Spell Matrix storage, sequence, and auto-trigger subsystem (Spell Compendium p.200)"
+      }
+    ],
     "powers": [],
     "modes": [],
     "choices": []

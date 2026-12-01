@@ -3233,6 +3233,13 @@
     cursor: pointer;
     min-width: 0;
   }
+  .calm-play-row.calm-row-clean {
+    grid-template-columns: minmax(0, 1fr) auto 76px 26px;
+    padding: 6px 10px;
+  }
+  .calm-play-row.calm-row-clean.has-inline-act {
+    grid-template-columns: minmax(0, 1fr) auto auto 76px 26px;
+  }
   .calm-play-row:hover {
     border-color: var(--calm-border-strong);
   }
@@ -3286,20 +3293,62 @@
     margin-top: 1px;
   }
   .calm-row-tag {
+    height: auto;
+    padding: 0 4px;
+    border-radius: 0;
+    font-size: 11px;
+    font-weight: 600;
+    background: transparent;
+    color: var(--calm-text-muted);
+    border: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-end;
+    text-align: right;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .calm-row-inline-meta-btn {
     height: 24px;
+    min-width: 24px;
+    max-width: 112px;
     padding: 0 6px;
     border-radius: 5px;
     font-size: 10.5px;
     font-weight: 700;
-    background: var(--calm-elevated);
-    color: var(--calm-text-secondary);
+    background: transparent;
     border: 1px solid var(--calm-border);
+    color: var(--calm-text-secondary);
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    gap: 3px;
+    cursor: pointer;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+    transition: border-color 120ms ease, background 120ms ease, color 120ms ease;
+  }
+  @media (max-width: 639px) {
+    .calm-play-row.calm-row-clean.has-inline-act {
+      gap: 5px;
+    }
+    .calm-row-inline-meta-btn {
+      max-width: 68px;
+      font-size: 10px;
+      padding: 0 5px;
+    }
+  }
+  .calm-row-inline-meta-btn:hover {
+    border-color: var(--calm-border-strong);
+    background: var(--calm-elevated);
+    color: var(--calm-text);
+  }
+  .calm-row-inline-meta-btn.is-active {
+    background: var(--calm-violet-soft);
+    border-color: color-mix(in srgb, var(--calm-violet) 55%, transparent);
+    color: var(--calm-text);
   }
   .calm-cast-btn {
     height: 24px;
@@ -3679,9 +3728,19 @@ html[data-sheet-shell="calm"] :is(
   #dnd-ui-compendium-drawer,
   #modal-master-db-editor,
   #modal-spotlight-terminal,
-  #dndui-dialog
+  #dndui-dialog,
+  #preparedMetamagicModal,
+  #maneuver-ready-pool-modal,
+  #divineSpontaneousConfigModal,
+  #modal-e6-routine,
+  #modal-e6-matrix,
+  #modal-e6-matrix-preset,
+  #modal-e6-contingency,
+  #modal-e6-timer,
+  [data-calm-modal="1"]
 ) {
   background-color: rgba(4, 7, 13, 0.78) !important;
+  backdrop-filter: blur(4px);
 }
 
 html[data-sheet-shell="calm"] :is(
@@ -3691,8 +3750,35 @@ html[data-sheet-shell="calm"] :is(
   #dnd-ui-compendium-drawer,
   #modal-master-db-editor,
   #modal-spotlight-terminal,
-  #dndui-dialog
-) :is(.bg-dndCard, > div.bg-slate-900, > div.bg-slate-950) {
+  #dndui-dialog,
+  #preparedMetamagicModal,
+  #maneuver-ready-pool-modal,
+  #divineSpontaneousConfigModal,
+  #modal-e6-routine,
+  #modal-e6-matrix,
+  #modal-e6-matrix-preset,
+  #modal-e6-contingency,
+  #modal-e6-timer,
+  [data-calm-modal="1"]
+) :is(.bg-dndCard, .calm-modal-card),
+html[data-sheet-shell="calm"] :is(
+  #deferred-modals-root > [id$="-modal"],
+  #deferred-modals-root > [id^="modal-"],
+  #deferred-modals-root > [role="dialog"],
+  #dnd-ui-compendium-drawer,
+  #modal-master-db-editor,
+  #modal-spotlight-terminal,
+  #dndui-dialog,
+  #preparedMetamagicModal,
+  #maneuver-ready-pool-modal,
+  #divineSpontaneousConfigModal,
+  #modal-e6-routine,
+  #modal-e6-matrix,
+  #modal-e6-matrix-preset,
+  #modal-e6-contingency,
+  #modal-e6-timer,
+  [data-calm-modal="1"]
+) > :is(div.bg-slate-900, div.bg-slate-950) {
   background-color: var(--calm-surface) !important;
   border-color: var(--calm-border-strong) !important;
   border-radius: var(--calm-card-radius) !important;
@@ -3707,8 +3793,18 @@ html[data-sheet-shell="calm"] :is(
   #dnd-ui-compendium-drawer,
   #modal-master-db-editor,
   #modal-spotlight-terminal,
-  #dndui-dialog
-) :is(.bg-slate-950.border-b, .bg-slate-900\/80.border-b) {
+  #dndui-dialog,
+  #preparedMetamagicModal,
+  #maneuver-ready-pool-modal,
+  #divineSpontaneousConfigModal,
+  #modal-e6-routine,
+  #modal-e6-matrix,
+  #modal-e6-matrix-preset,
+  #modal-e6-contingency,
+  #modal-e6-timer,
+  [data-calm-modal="1"]
+) :is(.calm-modal-head, .calm-modal-foot, .bg-slate-950.border-b, .bg-slate-950.border-t, .bg-slate-900\/80.border-b, .bg-slate-900\/90.border-b, .bg-slate-900\/90.border-t, [class*="from-rose-950"]) {
+  background: var(--calm-elevated) !important;
   background-color: var(--calm-elevated) !important;
   border-color: var(--calm-border) !important;
 }
@@ -3720,7 +3816,16 @@ html[data-sheet-shell="calm"] :is(
   #dnd-ui-compendium-drawer,
   #modal-master-db-editor,
   #modal-spotlight-terminal,
-  #dndui-dialog
+  #dndui-dialog,
+  #preparedMetamagicModal,
+  #maneuver-ready-pool-modal,
+  #divineSpontaneousConfigModal,
+  #modal-e6-routine,
+  #modal-e6-matrix,
+  #modal-e6-matrix-preset,
+  #modal-e6-contingency,
+  #modal-e6-timer,
+  [data-calm-modal="1"]
 ) :is(
   input:not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="range"]),
   select,
@@ -3729,6 +3834,9 @@ html[data-sheet-shell="calm"] :is(
   background-color: var(--calm-inset) !important;
   border-color: var(--calm-border-strong) !important;
   color: var(--calm-text) !important;
+  border-radius: 7px;
+  padding-left: 10px;
+  padding-right: 10px;
 }
 
 html[data-sheet-shell="calm"] :is(
@@ -3738,11 +3846,25 @@ html[data-sheet-shell="calm"] :is(
   #dnd-ui-compendium-drawer,
   #modal-master-db-editor,
   #modal-spotlight-terminal,
-  #dndui-dialog
-) button.bg-slate-800 {
+  #dndui-dialog,
+  #preparedMetamagicModal,
+  #maneuver-ready-pool-modal,
+  #divineSpontaneousConfigModal,
+  #modal-e6-routine,
+  #modal-e6-matrix,
+  #modal-e6-matrix-preset,
+  #modal-e6-contingency,
+  #modal-e6-timer,
+  [data-calm-modal="1"]
+) :is(button.bg-slate-800, .calm-modal-btn-secondary) {
   background-color: var(--calm-elevated) !important;
   border: 1px solid var(--calm-border) !important;
   color: var(--calm-text-secondary) !important;
+  border-radius: 7px;
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
 }
 
 html[data-sheet-shell="calm"] :is(
@@ -3752,10 +3874,167 @@ html[data-sheet-shell="calm"] :is(
   #dnd-ui-compendium-drawer,
   #modal-master-db-editor,
   #modal-spotlight-terminal,
-  #dndui-dialog
-) button.bg-slate-800:hover {
+  #dndui-dialog,
+  #preparedMetamagicModal,
+  #maneuver-ready-pool-modal,
+  #divineSpontaneousConfigModal,
+  #modal-e6-routine,
+  #modal-e6-matrix,
+  #modal-e6-matrix-preset,
+  #modal-e6-contingency,
+  #modal-e6-timer,
+  [data-calm-modal="1"]
+) :is(button.bg-slate-800, .calm-modal-btn-secondary):hover {
   color: var(--calm-text) !important;
   border-color: var(--calm-border-strong) !important;
+}
+
+html[data-sheet-shell="calm"] .calm-modal-title {
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--calm-text);
+  margin: 0;
+}
+
+html[data-sheet-shell="calm"] .calm-modal-sub {
+  font-size: 11px;
+  color: var(--calm-text-secondary);
+  margin: 2px 0 0;
+}
+
+html[data-sheet-shell="calm"] .calm-modal-head {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--calm-border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+html[data-sheet-shell="calm"] .calm-modal-body {
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow-y: auto;
+}
+
+html[data-sheet-shell="calm"] .calm-modal-foot {
+  padding: 10px 16px;
+  border-top: 1px solid var(--calm-border);
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+html[data-sheet-shell="calm"] .calm-modal-close {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  background: var(--calm-inset);
+  border: 1px solid var(--calm-border);
+  color: var(--calm-text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+html[data-sheet-shell="calm"] .calm-modal-close:hover {
+  color: var(--calm-text);
+  border-color: var(--calm-border-strong);
+}
+
+html[data-sheet-shell="calm"] .calm-modal-btn-primary {
+  background-color: var(--calm-accent);
+  border: 1px solid var(--calm-accent);
+  color: #ffffff;
+  border-radius: 7px;
+  padding: 6px 14px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: filter 120ms ease;
+}
+
+html[data-sheet-shell="calm"] .calm-modal-btn-primary:hover:not(:disabled) {
+  filter: brightness(1.1);
+}
+
+html[data-sheet-shell="calm"] .calm-modal-btn-primary:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Calm overrides for #spell-maneuver-modal internals */
+html[data-sheet-shell="calm"] #spell-picker-command-bar {
+  background: var(--calm-inset) !important;
+  border-color: var(--calm-border-strong) !important;
+  box-shadow: none !important;
+}
+
+html[data-sheet-shell="calm"] #spell-picker-command-bar #spell-picker-search {
+  background-color: transparent !important;
+  border: none !important;
+  padding-left: 4px;
+}
+
+html[data-sheet-shell="calm"] #spell-picker-source-filter {
+  max-width: 170px;
+  white-space: nowrap;
+}
+
+html[data-sheet-shell="calm"] #spell-picker-icon-badge {
+  background: var(--calm-elevated) !important;
+  color: var(--calm-text-secondary) !important;
+  border: 1px solid var(--calm-border) !important;
+  box-shadow: none !important;
+}
+
+html[data-sheet-shell="calm"] #spell-picker-raw-badge,
+html[data-sheet-shell="calm"] #spell-picker-header-icon {
+  background: var(--calm-inset) !important;
+  border-color: var(--calm-border) !important;
+  color: var(--calm-text-secondary) !important;
+}
+
+html[data-sheet-shell="calm"] #spell-picker-results-container > div {
+  background-color: var(--calm-inset) !important;
+  border-color: var(--calm-border) !important;
+}
+
+html[data-sheet-shell="calm"] #spell-picker-results-container button {
+  background-color: var(--calm-accent) !important;
+  border-color: var(--calm-accent) !important;
+  color: #ffffff !important;
+}
+
+html[data-sheet-shell="calm"] #spell-picker-ai-btn {
+  background-color: var(--calm-elevated) !important;
+  border-color: var(--calm-border-strong) !important;
+  color: var(--calm-text) !important;
+}
+
+html[data-sheet-shell="calm"] .calm-search-input {
+  padding: 0 12px;
+  border-radius: 7px;
+  background: var(--calm-inset);
+  border: 1px solid var(--calm-border);
+  color: var(--calm-text);
+  font-size: 12px;
+  outline: none;
+  transition: border-color 120ms ease;
+}
+
+html[data-sheet-shell="calm"] .calm-search-input::placeholder {
+  color: var(--calm-text-muted);
+}
+
+html[data-sheet-shell="calm"] .calm-search-input:focus {
+  border-color: var(--calm-accent);
 }
 
 html[data-sheet-shell="calm"] #weapon-sets-editor {
@@ -3772,8 +4051,94 @@ html[data-sheet-shell="calm"] :is(.ui-spotlight-palette, #dnd-spotlight-overlay)
 }
 
 /* ============================================================================
-   11. PHASE 3B-NATIVE — CALM PREP LENS (#calm-prep-root, >=1024px)
+   11. PHASE 3 UNIFIED — CALM PREP v2 + SHARED 4-LENS POPOVER & LAYOUT STYLES
    ============================================================================ */
+
+html[data-sheet-shell="calm"] .calm-pop-subtitle {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--calm-text-secondary);
+  margin-bottom: 8px;
+}
+
+html[data-sheet-shell="calm"] .calm-pop-blocks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 8px;
+}
+
+html[data-sheet-shell="calm"] .calm-pop-block-chip {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: var(--calm-inset);
+  border: 1px solid var(--calm-border-strong);
+  color: var(--calm-text);
+}
+
+html[data-sheet-shell="calm"] .calm-pop-footer {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--calm-border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+html[data-sheet-shell="calm"] .calm-pop-scope-note {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--calm-text-muted);
+}
+
+html[data-sheet-shell="calm"] .calm-layout-section-head {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--calm-border);
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--calm-text-muted);
+}
+
+html[data-sheet-shell="calm"] .calm-layout-preview-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 6px;
+}
+
+html[data-sheet-shell="calm"] .calm-layout-vis-btn {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 700;
+  background: var(--calm-inset);
+  border: 1px solid var(--calm-border);
+  color: var(--calm-text-muted);
+  cursor: pointer;
+}
+
+html[data-sheet-shell="calm"] .calm-layout-vis-btn.active {
+  color: var(--calm-text);
+  border-color: var(--calm-border-strong);
+  background: var(--calm-surface);
+}
+
+html[data-sheet-shell="calm"] .calm-layout-row.is-hidden {
+  opacity: 0.58;
+}
 
 html[data-sheet-shell="calm"][data-calm-spells-owned="1"] #tab-spells > :not(#calm-prep-root) {
   display: none !important;
@@ -3791,82 +4156,57 @@ html[data-sheet-shell="calm"][data-calm-spells-owned="1"] #tab-spells > :not(#ca
     flex-direction: column;
     gap: 10px;
     min-width: 0;
+    padding-bottom: 96px;
   }
 
-  /* Semantic Left Stripe Tones (matching Play's 3px language) */
+  /* Semantic Left Stripe Tones */
   .calm-stacked-card.tone-violet { border-left: 3px solid var(--calm-violet); }
   .calm-stacked-card.tone-emerald { border-left: 3px solid var(--calm-emerald); }
   .calm-stacked-card.tone-crimson { border-left: 3px solid var(--calm-crimson); }
   .calm-stacked-card.tone-cyan { border-left: 3px solid var(--calm-cyan); }
   .calm-stacked-card.tone-accent { border-left: 3px solid var(--calm-accent); }
 
-  /* Slot 1: Single-Row Prep Rhythm Bar */
-  .calm-prep-rhythm-bar {
+  /* Slot 1: Prep Command Bar */
+  .calm-prep-command-bar {
     grid-template-columns: auto minmax(0, 1fr) auto;
     gap: 10px;
   }
-  .calm-prep-rhythm-left,
-  .calm-prep-rhythm-center,
-  .calm-prep-rhythm-right {
+  .calm-prep-cmd-left,
+  .calm-prep-cmd-center,
+  .calm-prep-cmd-right {
     display: flex;
     align-items: center;
     gap: 6px;
     min-width: 0;
-    flex-wrap: wrap;
   }
-  .calm-prep-rhythm-center {
-    justify-content: center;
+  .calm-prep-cmd-center {
+    flex-wrap: nowrap;
   }
-  .calm-prep-rhythm-right {
+  .calm-prep-cmd-right {
     justify-content: flex-end;
   }
-  .calm-prep-disc-rail {
+  .calm-prep-global-search {
+    height: 32px;
+    flex: 1 1 200px;
+    min-width: 140px;
+  }
+  .calm-prep-status-strip {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
-    padding: 2px;
-    border-radius: 8px;
-    background: var(--calm-inset);
-    border: 1px solid var(--calm-border);
+    gap: 5px;
+    flex-shrink: 0;
     flex-wrap: wrap;
   }
-  .calm-prep-disc-tab {
-    height: 36px;
-    padding: 0 10px;
-    border-radius: 6px;
-    border: 1px solid transparent;
-    background: transparent;
-    color: var(--calm-text-secondary);
-    font-size: 12px;
-    font-weight: 700;
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    cursor: pointer;
+  .calm-prep-status-pill {
     white-space: nowrap;
-    transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
   }
-  .calm-prep-disc-tab:hover {
-    color: var(--calm-text);
-    background: var(--calm-surface);
-  }
-  .calm-prep-disc-tab.active {
-    background: var(--calm-elevated);
-    color: var(--calm-text);
-    border-color: var(--calm-border-strong);
-  }
-  .calm-prep-disc-tab.tone-violet.active { box-shadow: inset 0 -2px 0 var(--calm-violet); }
-  .calm-prep-disc-tab.tone-emerald.active { box-shadow: inset 0 -2px 0 var(--calm-emerald); }
-  .calm-prep-disc-tab.tone-crimson.active { box-shadow: inset 0 -2px 0 var(--calm-crimson); }
-  .calm-prep-disc-tab.tone-cyan.active { box-shadow: inset 0 -2px 0 var(--calm-cyan); }
-  .calm-prep-disc-badge {
-    font-size: 10.5px;
-    font-weight: 700;
-    padding: 1px 6px;
-    border-radius: 999px;
-    background: var(--calm-surface);
-    border: 1px solid var(--calm-border);
+  .calm-prep-status-pill.is-muted {
     color: var(--calm-text-secondary);
+  }
+  .calm-prep-status-pill.is-active-violet {
+    background: var(--calm-violet-soft);
+    border-color: var(--calm-violet);
+    color: var(--calm-text);
   }
   .calm-prep-vital {
     font-size: 11.5px;
@@ -3902,86 +4242,111 @@ html[data-sheet-shell="calm"][data-calm-spells-owned="1"] #tab-spells > :not(#ca
     color: #ffffff;
   }
 
-  /* Slot 2: Unlocked Slot Battery & Filter Bar */
-  .calm-prep-summary-card {
-    padding: 10px 12px;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-  .calm-prep-battery {
+  /* Stacked Cards Grid (mirrors Play's 2-slot grid with auto Half -> Full safety) */
+  .calm-prep-cards-grid {
+    container-type: inline-size;
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
-    gap: 6px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    align-items: start;
   }
-  .calm-prep-slot-chip {
-    position: relative;
+  .calm-prep-cards-grid > .calm-card-slot {
+    grid-column: 1 / -1;
+    min-width: 0;
+  }
+  .calm-prep-cards-grid > .calm-card-slot.calm-span-half {
+    grid-column: span 1;
+  }
+  @container (max-width: 859px) {
+    .calm-prep-cards-grid > .calm-card-slot.calm-span-half {
+      grid-column: 1 / -1;
+    }
+  }
+
+  .calm-prep-card {
+    padding: 0;
     overflow: hidden;
-    padding: 7px 10px 9px;
-    border-radius: 8px;
-    background: var(--calm-inset);
-    border: 1px solid var(--calm-border);
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-    text-align: left;
-    cursor: pointer;
-    transition: border-color 120ms ease, background 120ms ease;
   }
-  .calm-prep-slot-chip:hover {
-    border-color: var(--calm-border-strong);
-    background: var(--calm-elevated);
-  }
-  .calm-prep-slot-chip.active {
-    background: var(--calm-elevated);
-    border-color: var(--calm-accent);
-  }
-  .calm-prep-slot-chip.depleted {
-    opacity: 0.55;
-  }
-  .calm-prep-slot-top,
-  .calm-prep-slot-bot {
+  .calm-prep-card-head {
+    min-height: 36px;
+    padding: 6px 14px;
+    border-bottom: 1px solid var(--calm-border);
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 4px;
-  }
-  .calm-prep-slot-lvl {
-    font-size: 11.5px;
-    font-weight: 700;
-    color: var(--calm-text);
-  }
-  .calm-prep-slot-dc {
-    font-size: 10px;
-    font-weight: 700;
-    color: var(--calm-text-muted);
-  }
-  .calm-prep-slot-cnt {
-    font-size: 11px;
-    font-weight: 700;
-    color: var(--calm-text-secondary);
-  }
-  .calm-prep-slot-meter {
-    position: absolute;
-    left: 0;
-    bottom: 0;
-    height: 2px;
-    background: var(--calm-violet);
-    transition: width 150ms ease;
-  }
-  .calm-prep-slot-chip.tone-emerald .calm-prep-slot-meter {
-    background: var(--calm-emerald);
-  }
-  .calm-prep-domain-strip {
-    display: flex;
+    gap: 8px;
     flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
-    padding-top: 2px;
   }
-  .calm-prep-toolbar {
+  .calm-prep-head-left,
+  .calm-prep-head-right {
     display: flex;
     align-items: center;
+    gap: 8px;
+    min-width: 0;
+    flex-wrap: wrap;
+  }
+  .calm-prep-head-right {
+    justify-content: flex-end;
+  }
+  .calm-prep-card-body {
+    padding: 12px 16px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .calm-slot-pill-btn {
+    cursor: pointer;
+    transition: border-color 120ms ease, background 120ms ease;
+  }
+  .calm-slot-pill-btn:hover {
+    border-color: var(--calm-accent);
+    background: var(--calm-elevated);
+  }
+
+  /* Prepared + Spellbook integrated layout */
+  .calm-prep-split-prepared {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    align-items: start;
+  }
+  @container (min-width: 1060px) {
+    .calm-prep-split-prepared:not(.is-narrow) {
+      grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    }
+    .calm-prep-pane-toggle {
+      display: none !important;
+    }
+  }
+  .calm-prep-split-prepared.is-narrow[data-pane="prepared"] .calm-prep-pane-sb,
+  .calm-prep-split-prepared.is-narrow[data-pane="spellbook"] .calm-prep-pane-prep {
+    display: none;
+  }
+  @container (max-width: 1059px) {
+    .calm-prep-split-prepared[data-pane="prepared"] .calm-prep-pane-sb,
+    .calm-prep-split-prepared[data-pane="spellbook"] .calm-prep-pane-prep {
+      display: none;
+    }
+  }
+  .calm-prep-pane-prep,
+  .calm-prep-pane-sb {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+  }
+  .calm-prep-pane-sb {
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: var(--calm-elevated);
+    border: 1px solid var(--calm-border);
+  }
+  .calm-prep-sb-head,
+  .calm-prep-subhead-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
     gap: 8px;
     flex-wrap: wrap;
   }
@@ -3990,129 +4355,22 @@ html[data-sheet-shell="calm"][data-calm-spells-owned="1"] #tab-spells > :not(#ca
     width: 100%;
     min-width: 0;
   }
-  .calm-prep-toolbar .calm-prep-search {
-    flex: 1 1 200px;
-    width: auto;
-    min-width: 160px;
-  }
-  .calm-prep-school {
-    height: 32px;
-    min-width: 136px;
-  }
-  .calm-prep-stance-bar,
-  .calm-prep-subsys-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    flex-wrap: wrap;
-  }
-  .calm-prep-stance-list,
-  .calm-prep-toolbar-actions,
-  .calm-prep-subsys-stats {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    flex-wrap: wrap;
-    min-width: 0;
-  }
-  .calm-prep-pp-track {
-    width: 100%;
-    height: 6px;
-    border-radius: 999px;
-    background: var(--calm-inset);
-    border: 1px solid var(--calm-border);
-    overflow: hidden;
-  }
-  .calm-prep-pp-fill {
-    height: 100%;
-    background: var(--calm-cyan);
-    transition: width 150ms ease;
-  }
 
-  /* Slot 3: Container-Query 1-Col / 2-Col Dual-Pool Grid */
-  .calm-prep-grid {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 10px;
-    align-items: start;
-  }
-  .calm-prep-grid.single {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  @container (min-width: 940px) {
-    .calm-prep-grid:not(.single) {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-  }
-  .calm-prep-card {
-    padding: 0;
-    overflow: hidden;
-  }
-  .calm-prep-card-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 10px 14px;
-    border-bottom: 1px solid var(--calm-border);
-  }
-  .calm-prep-card-body {
-    padding: 10px 12px 12px;
+  /* Martial & Subsystems */
+  .calm-prep-known-pool {
     display: flex;
     flex-direction: column;
-    gap: 10px;
-  }
-  .calm-prep-lvl-right {
-    display: inline-flex;
-    align-items: center;
     gap: 6px;
-    flex-wrap: wrap;
-  }
-  .calm-prep-open-split {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    flex-wrap: wrap;
-  }
-  .calm-prep-open-row {
-    flex: 0 0 auto;
-    width: 100%;
-    height: 30px;
-    padding: 0 10px;
-    border-radius: 7px;
-    border: 1px dashed var(--calm-border-strong);
-    background: var(--calm-inset);
-    color: var(--calm-text-secondary);
-    font-size: 11.5px;
-    font-weight: 600;
-    text-align: left;
-    cursor: pointer;
-    transition: border-color 120ms ease, color 120ms ease;
-  }
-  .calm-prep-open-split .calm-prep-open-row {
-    flex: 1 1 160px;
-    width: auto;
-  }
-  .calm-prep-open-row:hover {
-    border-color: var(--calm-accent);
-    color: var(--calm-text);
-  }
-  .calm-prep-open-row.is-domain {
-    flex: 0 0 auto;
-    border-color: var(--calm-emerald);
-    color: var(--calm-emerald);
+    padding-top: 6px;
+    border-top: 1px solid var(--calm-border);
   }
   .calm-prep-type-track {
     align-self: flex-start;
   }
-
-  /* 5 Subsystems Calm Card Grid */
   .calm-prep-picker-wrap {
-    padding: 10px 12px 0;
+    padding: 0;
   }
   .calm-prep-subsys-grid {
-    padding: 10px 12px 12px;
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
     gap: 8px;
@@ -4126,6 +4384,11 @@ html[data-sheet-shell="calm"][data-calm-spells-owned="1"] #tab-spells > :not(#ca
     flex-direction: column;
     justify-content: space-between;
     gap: 8px;
+    cursor: pointer;
+    transition: border-color 120ms ease;
+  }
+  .calm-prep-subsys-card:hover {
+    border-color: var(--calm-border-strong);
   }
   .calm-prep-subsys-top,
   .calm-prep-subsys-foot {
@@ -4145,8 +4408,6 @@ html[data-sheet-shell="calm"][data-calm-spells-owned="1"] #tab-spells > :not(#ca
     font-size: 11px;
     padding: 0 6px;
   }
-
-  /* Slot 4 & Popover Helpers */
   .calm-prep-atwill-pill {
     display: inline-flex;
     align-items: center;
@@ -4156,40 +4417,49 @@ html[data-sheet-shell="calm"][data-calm-spells-owned="1"] #tab-spells > :not(#ca
     color: var(--calm-text-secondary);
     cursor: default;
   }
-  .calm-prep-e6-actions {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    flex-wrap: wrap;
-    margin-bottom: 8px;
-  }
-  .calm-prep-e6-subhead {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 6px 2px 2px;
-    font-size: 11px;
-    font-weight: 700;
-    color: var(--calm-text-secondary);
-  }
-  .calm-info-slot-spacer {
-    width: 18px;
-    height: 18px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 11px;
-  }
   .calm-row-more-spacer {
     width: 26px;
     height: 24px;
     display: inline-block;
   }
-  .calm-pop-menu-list {
+
+  /* Command Bar Popovers (Routines / Matrix / Contingency / Slot Stepper) */
+  .calm-e6-pop-list,
+  .calm-pop-menu-list,
+  .calm-slot-stepper {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 5px;
+  }
+  .calm-e6-pop-row,
+  .calm-slot-step-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 8px;
+    border-radius: 6px;
+    background: var(--calm-inset);
+    border: 1px solid var(--calm-border);
+  }
+  .calm-e6-pop-row.is-off {
+    opacity: 0.58;
+  }
+  .calm-e6-pop-main {
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+  .calm-slot-step-lbl {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--calm-text);
+  }
+  .calm-slot-step-val {
+    min-width: 44px;
+    text-align: center;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--calm-text);
   }
   .calm-pop-menu-btn {
     width: 100%;

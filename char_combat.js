@@ -73,12 +73,14 @@
     window.spellModifiersExpanded = false;
     window.meleeReorderModeActive = false;
     window.rangedReorderModeActive = false;
+    let _selectedCombatSpellInstanceId = '';
 
     function switchCombatSpellCategory(category) {
       if (!['offense_spell', 'spell_control', 'spell_support'].includes(category)) {
         category = 'offense_spell';
       }
       window.currentActiveCombatSpellCategory = category;
+      _selectedCombatSpellInstanceId = '';
 
       // Update Sub-Tab Buttons UI
       const tabs = [
@@ -121,6 +123,7 @@
       if (!isCurInCategory && categorySpells.length > 0) {
         window.currentSelectedCombatSpellName = categorySpells[0].name;
         window.currentSelectedCombatSpellSource = categorySpells[0]._spellSource;
+        _selectedCombatSpellInstanceId = categorySpells[0].instanceId || '';
       }
 
       populateCombatSpells();
@@ -2168,9 +2171,10 @@
       }).join('');
     }
 
-    function selectCombatSpellDirect(spellName, sourceKey) {
+    function selectCombatSpellDirect(spellName, sourceKey, instanceId = '') {
       window.currentSelectedCombatSpellName = spellName;
       if (sourceKey) window.currentSelectedCombatSpellSource = sourceKey;
+      _selectedCombatSpellInstanceId = instanceId || '';
       hideSpellHoverTooltip();
       const select = document.getElementById('combat-active-spell-select');
       if (select) select.value = spellName;
@@ -2225,6 +2229,7 @@
         select.value = categorySpells[0].name;
         window.currentSelectedCombatSpellName = categorySpells[0].name;
         window.currentSelectedCombatSpellSource = categorySpells[0]._spellSource;
+        _selectedCombatSpellInstanceId = categorySpells[0].instanceId || '';
       }
     }
 
@@ -2232,6 +2237,7 @@
       const select = document.getElementById('combat-active-spell-select');
       if (select && select.value) {
         window.currentSelectedCombatSpellName = select.value;
+        _selectedCombatSpellInstanceId = '';
       }
       renderCombatCategorySpells();
       recalculateCombatSpell();
@@ -2244,12 +2250,23 @@
 
       const selName = window.currentSelectedCombatSpellName || (document.getElementById('combat-active-spell-select')?.value);
       const selSrc = window.currentSelectedCombatSpellSource;
+      const selInst = _selectedCombatSpellInstanceId;
       if (selName) {
+        if (selInst) {
+          const exactInst = allSpells.find(s =>
+            s &&
+            s.instanceId === selInst &&
+            s.name === selName &&
+            (!selSrc || s._spellSource === selSrc || getSpellSlotSource(s) === selSrc)
+          );
+          if (exactInst) return exactInst;
+        }
         if (selSrc) {
-          const match = allSpells.find(s => s.name === selName && (s._spellSource === selSrc || getSpellSlotSource(s) === selSrc));
+          const match = allSpells.find(s => s.name === selName && (s._spellSource === selSrc || getSpellSlotSource(s) === selSrc) && !(s.isCast || s.cast))
+            || allSpells.find(s => s.name === selName && (s._spellSource === selSrc || getSpellSlotSource(s) === selSrc));
           if (match) return match;
         }
-        const found = allSpells.find(s => s.name === selName);
+        const found = allSpells.find(s => s.name === selName && !(s.isCast || s.cast)) || allSpells.find(s => s.name === selName);
         if (found) return found;
       }
       return categorySpells[0] || allSpells[0] || null;
@@ -12633,36 +12650,37 @@
       };
       const t = toneMap[styleOpts.tone] || toneMap.indigo;
       const iconHtml = styleOpts.icon ? `<span class="text-lg shrink-0">${styleOpts.icon}</span>` : '';
-      const subHtml = styleOpts.subtitle ? `<p class="text-[10px] ${t.sub} font-mono truncate">${UI.escapeHtml(styleOpts.subtitle)}</p>` : '';
+      const subHtml = styleOpts.subtitle ? `<p class="calm-modal-sub text-[10px] ${t.sub} font-mono truncate">${UI.escapeHtml(styleOpts.subtitle)}</p>` : '';
       const submitLabel = UI.escapeHtml(styleOpts.submitLabel || 'Save');
 
       const overlay = document.createElement('div');
       overlay.id = modalId;
       overlay.setAttribute('role', 'dialog');
       overlay.setAttribute('aria-modal', 'true');
+      overlay.setAttribute('data-calm-modal', '1');
       overlay.className = 'fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 overflow-y-auto';
       overlay.style.zIndex = '9995';
       overlay.style.background = 'rgba(2, 6, 23, 0.85)';
       overlay.style.backdropFilter = 'blur(6px)';
       overlay.innerHTML = `
-        <div class="bg-dndCard border ${t.border} rounded-2xl shadow-2xl w-full overflow-hidden my-auto flex flex-col" style="max-width: 30rem; max-height: 90vh;">
-          <div class="px-4 py-3 bg-slate-950 border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">
+        <div class="calm-modal-card bg-dndCard border ${t.border} rounded-2xl shadow-2xl w-full overflow-hidden my-auto flex flex-col" style="max-width: 30rem; max-height: 90vh;">
+          <div class="calm-modal-head px-4 py-3 bg-slate-950 border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">
             <div class="flex items-center gap-2.5 min-w-0">
               ${iconHtml}
               <div class="min-w-0">
-                <h3 class="text-sm font-extrabold text-white truncate">${titleHtml}</h3>
+                <h3 class="calm-modal-title text-sm font-extrabold text-white truncate">${titleHtml}</h3>
                 ${subHtml}
               </div>
             </div>
-            <button type="button" data-e6-close="1" class="text-slate-400 hover:text-white bg-slate-800 hover:bg-slate-700 px-2 py-1 rounded-lg text-xs font-bold transition cursor-pointer shrink-0" aria-label="Close">✕</button>
+            <button type="button" data-e6-close="1" class="calm-modal-close text-slate-400 hover:text-white bg-slate-800 hover:bg-slate-700 px-2 py-1 rounded-lg text-xs font-bold transition cursor-pointer shrink-0" aria-label="Close">✕</button>
           </div>
           <form id="${UI.escapeAttr(modalId)}-form" class="flex flex-col flex-1 overflow-y-auto">
-            <div class="p-4 space-y-3 text-xs text-slate-200">
+            <div class="calm-modal-body p-4 space-y-3 text-xs text-slate-200">
               ${bodyHtml}
             </div>
-            <div class="px-4 py-3 bg-slate-950 border-t border-slate-800 flex items-center justify-end gap-2 shrink-0">
-              <button type="button" data-e6-close="1" class="ui-btn-sm bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700">Cancel</button>
-              <button type="submit" class="ui-btn-sm ${t.btn} shadow">${submitLabel}</button>
+            <div class="calm-modal-foot px-4 py-3 bg-slate-950 border-t border-slate-800 flex items-center justify-end gap-2 shrink-0">
+              <button type="button" data-e6-close="1" class="calm-modal-btn-secondary ui-btn-sm bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700">Cancel</button>
+              <button type="submit" class="calm-modal-btn-primary ui-btn-sm ${t.btn} shadow">${submitLabel}</button>
             </div>
           </form>
         </div>
@@ -12767,41 +12785,122 @@
       const weapons = (typeof RuleEngine !== 'undefined' && typeof RuleEngine.getBuffableWeapons === 'function')
         ? RuleEngine.getBuffableWeapons(character)
         : (Array.isArray(character?.weapons) ? character.weapons.filter(w => w && w.name) : []);
-      const spellOptions = charSpells.map(s => `<option value="${UI.escapeAttr(s.name)}">${UI.escapeHtml(s.name)} (Lvl ${s.level} ${s.discipline})</option>`).join('');
+      const ownedMeta = (typeof RuleEngine !== 'undefined' && typeof RuleEngine.getOwnedMetamagicFeats === 'function')
+        ? RuleEngine.getOwnedMetamagicFeats(character)
+        : [];
       const weaponOptions = weapons.map(w => `<option value="${UI.escapeAttr(w.name)}">${UI.escapeHtml(w.name)}</option>`).join('');
+
+      const inspectSpellMeta = (spellName) => {
+        const clean = String(spellName || '').trim();
+        const db = clean && typeof RuleEngine !== 'undefined' && RuleEngine.getMasterDbEntry
+          ? (RuleEngine.getMasterDbEntry({ name: clean }, 'Spell') || RuleEngine.getMasterDbEntry({ name: clean }, 'Power'))
+          : null;
+        const spec = db && typeof RuleEngine !== 'undefined' && RuleEngine.resolveSpellBuffSpec
+          ? RuleEngine.resolveSpellBuffSpec(db, character, Math.max(1, Number(character?.level) || 1))
+          : null;
+        const effects = Array.isArray(db?.effects) ? db.effects : [];
+        const choices = Array.isArray(db?.choices) ? db.choices : [];
+        const needsWeapon = Boolean(
+          (spec && spec.targetScope === 'weapon') ||
+          effects.some(ef => ef && (
+            String(ef.recipient || '').toLowerCase() === 'weapon' ||
+            String(ef.swapScope || '').toLowerCase() === 'weapon' ||
+            /\bweapon\b/i.test(String(ef.target || '')) ||
+            (Array.isArray(ef.targets) && ef.targets.some(t => /\bweapon\b/i.test(String(t))))
+          ))
+        );
+        const needsEnergy = Boolean(
+          (spec && spec.needsEnergyChoice) ||
+          effects.some(ef => ef && (ef.element === '@Choice' || ef.dmgType === '@Choice' || ef.energy === '@Choice')) ||
+          choices.some(c => c && /energy|element/i.test(String(c.id || c.name || c.prompt || '')))
+        );
+        return { db, spec, needsWeapon, needsEnergy };
+      };
+
       const preName = String(preset.spellName || '').trim();
-      const preDisc = String(preset.discipline || 'spontaneous');
-      const preLvl = (preset.slotLevel !== undefined && preset.slotLevel !== null && preset.slotLevel !== '') ? String(preset.slotLevel) : '';
+      const defaultDisc = charSpells.length > 0
+        ? charSpells[0].discipline
+        : ((character?.spellcasting?.preparedSpells?.length || character?.spellcasting?.spellbook?.length)
+          ? 'prepared'
+          : (character?.spellcasting?.divineSpells?.length ? 'divine' : 'spontaneous'));
+      const matchedPre = preName ? charSpells.find(s => s.name.toLowerCase() === preName.toLowerCase()) : null;
+      const initialSelectVal = matchedPre
+        ? matchedPre.name
+        : (preName ? '__custom__' : (charSpells.length > 0 ? charSpells[0].name : '__custom__'));
+      const initialSpellName = initialSelectVal === '__custom__' ? preName : initialSelectVal;
+      const initialCharHit = initialSelectVal === '__custom__' ? null : charSpells.find(s => s.name === initialSelectVal);
+      const preDisc = String(preset.discipline || initialCharHit?.discipline || defaultDisc || 'spontaneous');
+      const preLvl = (preset.slotLevel !== undefined && preset.slotLevel !== null && preset.slotLevel !== '')
+        ? String(preset.slotLevel)
+        : (initialCharHit ? String(initialCharHit.level) : '');
+
+      const discLabel = d => (d === 'prepared' ? 'Prepared' : (d === 'divine' ? 'Divine' : 'Spontaneous'));
+      const spellSelectOptions = charSpells.map(s => {
+        const isSel = initialSelectVal === s.name;
+        const selAttr = isSel ? ' selected' : '';
+        return `<option value="${UI.escapeAttr(s.name)}" data-disc="${UI.escapeAttr(s.discipline)}" data-level="${UI.escapeAttr(s.level)}"${selAttr}>${UI.escapeHtml(s.name)} (Lv ${UI.escapeHtml(s.level)} · ${UI.escapeHtml(discLabel(s.discipline))})</option>`;
+      }).join('');
+      const initialCaps = initialSelectVal === '__custom__'
+        ? { needsWeapon: weapons.length > 0, needsEnergy: true }
+        : inspectSpellMeta(initialSpellName);
+
+      const mmHiddenInit = preDisc === 'noSlot' || initialSelectVal === '__custom__';
+      const metamagicSectionHtml = ownedMeta.length > 0 ? `
+        <div id="e6-routine-mm-wrap" class="${mmHiddenInit ? 'hidden ' : ''}space-y-1.5 pt-1">
+          <label class="block text-[10px] font-black uppercase tracking-wider text-slate-400">Metamagic</label>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            ${ownedMeta.map(f => {
+              const adj = f.variableSlot ? 'Var Slot' : `+${f.slotAdj} Slot`;
+              return `
+                <label class="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg bg-slate-950/80 border border-slate-800 hover:border-amber-500 cursor-pointer transition">
+                  <span class="flex items-center gap-2 min-w-0">
+                    <input type="checkbox" name="mmFeat" value="${UI.escapeAttr(f.featId)}" class="rounded" style="accent-color: #f59e0b;" />
+                    <span class="text-[11px] font-semibold text-slate-200 truncate">${UI.escapeHtml(f.name)}</span>
+                  </span>
+                  <span class="text-[10px] font-mono text-slate-400 shrink-0">(${UI.escapeHtml(adj)})</span>
+                </label>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      ` : '';
+
       const body = `
         <div>
-          <label class="block text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1">Spell Name</label>
-          <input name="spellName" list="e6-routine-spell-list" required value="${UI.escapeAttr(preName)}" placeholder="Primal Senses, Greater Mighty Wallop, Mage Armor..." class="ui-input-md w-full px-2.5 bg-slate-950 border border-slate-700 text-slate-100 focus:outline-none focus:border-amber-500" />
-          <datalist id="e6-routine-spell-list">${spellOptions}</datalist>
+          <label class="block text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1">Spell / Daily Buff</label>
+          <select name="spellPick" id="e6-routine-spell-pick" class="ui-input-md w-full px-2.5 bg-slate-950 border border-slate-700 text-slate-100 focus:outline-none focus:border-amber-500">
+            ${spellSelectOptions}
+            <option value="__custom__"${initialSelectVal === '__custom__' ? ' selected' : ''}>Other / Item / Wand Buff...</option>
+          </select>
+          ${charSpells.length === 0 ? '<p class="text-[11px] text-slate-400 mt-1">No spells found on sheet yet — add spells in Prep first or enter an item/wand buff below.</p>' : ''}
+          <div id="e6-routine-custom-wrap" class="${initialSelectVal === '__custom__' ? 'mt-2' : 'hidden mt-2'}">
+            <input name="customSpellName" id="e6-routine-custom-name" value="${UI.escapeAttr(initialSelectVal === '__custom__' ? preName : '')}" placeholder="Enter item or wand buff name..." class="ui-input-md w-full px-2.5 bg-slate-950 border border-slate-700 text-slate-100 focus:outline-none focus:border-amber-500" />
+          </div>
         </div>
         <div class="grid grid-cols-2 gap-3">
           <div>
             <label class="block text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1">Slot Discipline</label>
-            <select name="discipline" class="ui-input-md w-full px-2.5 bg-slate-950 border border-slate-700 text-slate-100 focus:outline-none focus:border-amber-500">
-              <option value="spontaneous"${preDisc === 'spontaneous' ? ' selected' : ''}>Spontaneous Slot</option>
+            <select name="discipline" id="e6-routine-disc" class="ui-input-md w-full px-2.5 bg-slate-950 border border-slate-700 text-slate-100 focus:outline-none focus:border-amber-500">
               <option value="prepared"${preDisc === 'prepared' ? ' selected' : ''}>Prepared Slot</option>
+              <option value="spontaneous"${preDisc === 'spontaneous' ? ' selected' : ''}>Spontaneous Slot</option>
               <option value="divine"${preDisc === 'divine' ? ' selected' : ''}>Divine Slot</option>
               <option value="noSlot"${preDisc === 'noSlot' ? ' selected' : ''}>No Slot (Wand / Item / Free)</option>
             </select>
           </div>
           <div>
             <label class="block text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1">Slot Level (Auto if blank)</label>
-            <input name="slotLevel" type="number" min="0" max="9" value="${UI.escapeAttr(preLvl)}" placeholder="Auto" class="ui-input-md w-full px-2.5 bg-slate-950 border border-slate-700 text-slate-100 font-mono focus:outline-none focus:border-amber-500" />
+            <input name="slotLevel" id="e6-routine-slot-lvl" type="number" min="0" max="9" value="${UI.escapeAttr(preLvl)}" placeholder="Auto" class="ui-input-md w-full px-2.5 bg-slate-950 border border-slate-700 text-slate-100 font-mono focus:outline-none focus:border-amber-500" />
           </div>
         </div>
-        <div class="grid grid-cols-2 gap-3">
-          <div>
+        <div id="e6-routine-opt-row" class="${(initialCaps.needsWeapon || initialCaps.needsEnergy) ? 'grid grid-cols-1 sm:grid-cols-2 gap-3' : 'hidden grid grid-cols-1 sm:grid-cols-2 gap-3'}">
+          <div id="e6-routine-weapon-wrap" class="${initialCaps.needsWeapon ? '' : 'hidden'}">
             <label class="block text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1">Target Weapon (Optional)</label>
             <select name="targetWeapon" class="ui-input-md w-full px-2.5 bg-slate-950 border border-slate-700 text-slate-100 focus:outline-none focus:border-amber-500">
               <option value="">None / Self</option>
               ${weaponOptions}
             </select>
           </div>
-          <div>
+          <div id="e6-routine-energy-wrap" class="${initialCaps.needsEnergy ? '' : 'hidden'}">
             <label class="block text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1">Energy Choice (Optional)</label>
             <select name="chosenEnergy" class="ui-input-md w-full px-2.5 bg-slate-950 border border-slate-700 text-slate-100 focus:outline-none focus:border-amber-500">
               <option value="">None</option>
@@ -12813,30 +12912,52 @@
             </select>
           </div>
         </div>
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
-          <label class="flex items-center gap-2 px-2.5 py-2 rounded-lg bg-slate-950/80 border border-slate-800 hover:border-amber-500 cursor-pointer transition">
-            <input type="checkbox" name="extendSpell" value="1" class="rounded" style="accent-color: #f59e0b;" />
-            <span class="text-[11px] font-semibold text-slate-200">Extend Spell (×2, +1 Slot)</span>
-          </label>
-          <label class="flex items-center gap-2 px-2.5 py-2 rounded-lg bg-slate-950/80 border border-slate-800 hover:border-amber-500 cursor-pointer transition">
-            <input type="checkbox" name="autoCast" value="1" checked class="rounded" style="accent-color: #f59e0b;" />
-            <span class="text-[11px] font-semibold text-slate-200">Auto-Cast after Long Rest</span>
-          </label>
-        </div>
+        ${metamagicSectionHtml}
+        <label class="flex items-center gap-2 px-2.5 py-2 rounded-lg bg-slate-950/80 border border-slate-800 hover:border-amber-500 cursor-pointer transition">
+          <input type="checkbox" name="autoCast" value="1" checked class="rounded" style="accent-color: #f59e0b;" />
+          <span class="text-[11px] font-semibold text-slate-200">Auto-Cast after Long Rest</span>
+        </label>
       `;
       openE6SimpleModal('modal-e6-routine', 'Add Morning Buff Routine', body, (fd) => {
-        const spellName = String(fd.get('spellName') || '').trim();
+        const picked = String(fd.get('spellPick') || '').trim();
+        const spellName = (picked === '__custom__' || !picked)
+          ? String(fd.get('customSpellName') || '').trim()
+          : picked;
+        if (!spellName) {
+          showToast('Please select a spell or enter a custom buff name.', 'amber');
+          return true;
+        }
         const dbHit = (typeof RuleEngine !== 'undefined' && RuleEngine.getMasterDbEntry)
           ? RuleEngine.getMasterDbEntry({ name: spellName }, 'Spell')
           : null;
         const charHit = charSpells.find(s => s.name.toLowerCase() === spellName.toLowerCase()) || null;
-        const isExtended = fd.get('extendSpell') === '1';
+        const chosenDisc = String(fd.get('discipline') || 'spontaneous');
+        const mmFeatIds = (chosenDisc === 'noSlot' || picked === '__custom__')
+          ? []
+          : fd.getAll('mmFeat').map(x => String(x || '').trim()).filter(Boolean);
+        const metamagic = mmFeatIds.map(featId => ({ featId }));
         const derivedLvl = charHit ? Number(charHit.level) : (dbHit && Number.isFinite(Number(dbHit.level)) ? Number(dbHit.level) : null);
         const rawSlotLvl = String(fd.get('slotLevel') || '').trim();
         const typedLvl = rawSlotLvl !== '' ? Math.max(0, Number(rawSlotLvl) || 0) : null;
         const baseLvl = (derivedLvl !== null)
           ? (typedLvl !== null ? Math.max(derivedLvl, typedLvl) : derivedLvl)
           : (typedLvl !== null ? typedLvl : 1);
+        let effectiveSlotLevel = baseLvl;
+        if (metamagic.length > 0 && typeof RuleEngine !== 'undefined' && typeof RuleEngine.resolveMetamagic === 'function') {
+          const mmRes = RuleEngine.resolveMetamagic(
+            { level: baseLvl, name: spellName, id: (charHit && charHit.id) || (dbHit && dbHit.id) || '' },
+            character,
+            { metamagicOverride: metamagic }
+          );
+          if (mmRes && Number.isFinite(Number(mmRes.effectiveSlotLevel))) {
+            effectiveSlotLevel = Number(mmRes.effectiveSlotLevel);
+          }
+        }
+        const wepWrap = document.getElementById('e6-routine-weapon-wrap');
+        const enWrap = document.getElementById('e6-routine-energy-wrap');
+        const targetWeapon = (wepWrap && !wepWrap.classList.contains('hidden')) ? (String(fd.get('targetWeapon') || '') || null) : null;
+        const chosenEnergy = (enWrap && !enWrap.classList.contains('hidden')) ? (String(fd.get('chosenEnergy') || '') || null) : null;
+
         CharStore.dispatch({
           type: 'spells/addRoutine',
           payload: {
@@ -12844,10 +12965,10 @@
             spellName: (dbHit && dbHit.name) || spellName,
             discipline: String(fd.get('discipline') || 'spontaneous'),
             slotLevel: baseLvl,
-            effectiveSlotLevel: isExtended ? Math.min(9, baseLvl + 1) : baseLvl,
-            metamagic: isExtended ? ['extend'] : [],
-            targetWeapon: String(fd.get('targetWeapon') || '') || null,
-            chosenEnergy: String(fd.get('chosenEnergy') || '') || null,
+            effectiveSlotLevel,
+            metamagic,
+            targetWeapon,
+            chosenEnergy,
             consumeSlot: String(fd.get('discipline')) !== 'noSlot',
             autoCastOnLongRest: fd.get('autoCast') === '1',
             enabled: true
@@ -12856,6 +12977,50 @@
         });
         renderAll({ skipRecompute: true });
       }, null, { tone: 'amber', icon: '☀️', subtitle: 'Auto-Cast Daily Buffs After Long Rest', submitLabel: 'Save Routine' });
+
+      const modalEl = document.getElementById('modal-e6-routine');
+      const pickEl = modalEl ? modalEl.querySelector('#e6-routine-spell-pick') : null;
+      const discSelectEl = modalEl ? modalEl.querySelector('#e6-routine-disc') : null;
+      const syncMmVisibility = () => {
+        const mmWrap = modalEl ? modalEl.querySelector('#e6-routine-mm-wrap') : null;
+        if (!mmWrap) return;
+        const isNoSlot = (discSelectEl && discSelectEl.value === 'noSlot') || (pickEl && pickEl.value === '__custom__');
+        mmWrap.classList.toggle('hidden', Boolean(isNoSlot));
+      };
+      if (discSelectEl) {
+        discSelectEl.addEventListener('change', syncMmVisibility);
+      }
+      if (pickEl) {
+        pickEl.addEventListener('change', () => {
+          const val = String(pickEl.value || '');
+          const isCustom = val === '__custom__';
+          const customWrap = modalEl.querySelector('#e6-routine-custom-wrap');
+          const discEl = discSelectEl;
+          const lvlEl = modalEl.querySelector('#e6-routine-slot-lvl');
+          const optRow = modalEl.querySelector('#e6-routine-opt-row');
+          const wepWrap = modalEl.querySelector('#e6-routine-weapon-wrap');
+          const enWrap = modalEl.querySelector('#e6-routine-energy-wrap');
+          if (customWrap) customWrap.classList.toggle('hidden', !isCustom);
+          if (isCustom) {
+            if (discEl) discEl.value = 'noSlot';
+            if (lvlEl) lvlEl.value = '';
+            if (wepWrap) wepWrap.classList.toggle('hidden', weapons.length === 0);
+            if (enWrap) enWrap.classList.remove('hidden');
+            if (optRow) optRow.classList.remove('hidden');
+          } else {
+            const match = charSpells.find(s => s.name === val);
+            if (match) {
+              if (discEl) discEl.value = match.discipline;
+              if (lvlEl) lvlEl.value = String(match.level);
+            }
+            const caps = inspectSpellMeta(val);
+            if (wepWrap) wepWrap.classList.toggle('hidden', !caps.needsWeapon);
+            if (enWrap) enWrap.classList.toggle('hidden', !caps.needsEnergy);
+            if (optRow) optRow.classList.toggle('hidden', !caps.needsWeapon && !caps.needsEnergy);
+          }
+          syncMmVisibility();
+        });
+      }
     }
 
     function getSavedSpellPreset(spellId) {

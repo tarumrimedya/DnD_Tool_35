@@ -766,11 +766,13 @@
         const itemSlotBonus = Number(character?.bonusSpellSlotsByLevel?.[spellLvl]) || 0;
         const prev = prevSlots.find(s => Number(s.level) === spellLvl);
         const dmBonus = prev ? (Number(prev.dmBonus) || 0) : 0;
-        const daily = Math.max(0, base + bonus + itemSlotBonus + dmBonus);
+        const tempBonus = prev ? Math.max(0, Number(prev.tempBonus) || 0) : 0;
+        const daily = Math.max(0, base + bonus + itemSlotBonus + dmBonus + tempBonus);
         return {
           level: spellLvl,
           daily,
           dmBonus,
+          ...(tempBonus > 0 ? { tempBonus } : {}),
           used: prev ? Math.min(daily, Number(prev.used) || 0) : 0,
           known: daily
         };
@@ -1035,7 +1037,8 @@
         const bonus = (spellLvl >= 1 && wisMod >= spellLvl) ? Math.floor((wisMod - spellLvl) / 4) + 1 : 0;
         const prev = prevSlots.find(s => Number(s.level) === spellLvl);
         const dmBonus = prev ? (Number(prev.dmBonus) || 0) : 0;
-        const regularDaily = Math.max(0, base + bonus + dmBonus);
+        const tempBonus = prev ? Math.max(0, Number(prev.tempBonus) || 0) : 0;
+        const regularDaily = Math.max(0, base + bonus + dmBonus + tempBonus);
         const domainDaily = (hasDomainSlot && spellLvl >= 1 && spellLvl <= 9) ? 1 : 0;
         const daily = regularDaily + domainDaily;
         const domainUsed = prev ? Math.min(domainDaily, Math.max(0, Number(prev.domainUsed) || 0)) : 0;
@@ -1047,6 +1050,7 @@
           domainDaily,
           domainUsed,
           dmBonus,
+          ...(tempBonus > 0 ? { tempBonus } : {}),
           used,
           known: daily
         };
@@ -2334,17 +2338,20 @@
 
       const modal = document.createElement('div');
       modal.id = 'divineSpontaneousConfigModal';
+      modal.setAttribute('role', 'dialog');
+      modal.setAttribute('aria-modal', 'true');
+      modal.setAttribute('data-calm-modal', '1');
       modal.className = 'fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4';
       modal.innerHTML = `
-        <div class="bg-slate-900 border border-amber-500/60 rounded-xl shadow-2xl w-full max-w-md overflow-hidden">
-          <div class="px-4 py-3 bg-slate-950 border-b border-slate-800 flex items-center justify-between">
-            <h3 class="text-sm font-extrabold text-amber-300 flex items-center gap-2">
+        <div class="calm-modal-card bg-slate-900 border border-amber-500/60 rounded-xl shadow-2xl w-full max-w-md overflow-hidden">
+          <div class="calm-modal-head px-4 py-3 bg-slate-950 border-b border-slate-800 flex items-center justify-between">
+            <h3 class="calm-modal-title text-sm font-extrabold text-amber-300 flex items-center gap-2">
               <span>✨</span>
               <span>Divine Spontaneous Casting (3.5e RAW)</span>
             </h3>
-            <button type="button" data-action="spells:close-spontaneous-config" class="text-slate-400 hover:text-white text-sm font-bold px-2 py-0.5 rounded cursor-pointer">✕</button>
+            <button type="button" data-action="spells:close-spontaneous-config" class="calm-modal-close text-slate-400 hover:text-white text-sm font-bold px-2 py-0.5 rounded cursor-pointer">✕</button>
           </div>
-          <div class="p-4 space-y-3 text-xs text-slate-200">
+          <div class="calm-modal-body p-4 space-y-3 text-xs text-slate-200">
             ${profile.hasCleric ? `
               <div class="space-y-2 p-3 rounded-lg bg-slate-950/80 border border-slate-800">
                 <div class="font-bold text-amber-300">Cleric Spontaneous Casting</div>
@@ -2404,9 +2411,9 @@
               </div>
             ` : ''}
           </div>
-          <div class="px-4 py-3 bg-slate-950 border-t border-slate-800 flex justify-end gap-2">
-            <button type="button" data-action="spells:close-spontaneous-config" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold cursor-pointer">Cancel</button>
-            <button type="button" data-action="spells:apply-spontaneous-config" class="px-3.5 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-600 text-white text-xs font-bold cursor-pointer">Save</button>
+          <div class="calm-modal-foot px-4 py-3 bg-slate-950 border-t border-slate-800 flex justify-end gap-2">
+            <button type="button" data-action="spells:close-spontaneous-config" class="calm-modal-btn-secondary px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold cursor-pointer">Cancel</button>
+            <button type="button" data-action="spells:apply-spontaneous-config" class="calm-modal-btn-primary px-3.5 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-600 text-white text-xs font-bold cursor-pointer">Save</button>
           </div>
         </div>
       `;
@@ -3936,6 +3943,9 @@
 
       const overlay = document.createElement('div');
       overlay.id = 'preparedMetamagicModal';
+      overlay.setAttribute('role', 'dialog');
+      overlay.setAttribute('aria-modal', 'true');
+      overlay.setAttribute('data-calm-modal', '1');
       overlay.className = 'fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4';
       overlay.dataset.mode = isPrepareMode ? 'prepare' : 'edit';
       overlay.dataset.discipline = disc;
@@ -3971,21 +3981,21 @@
         : `<p class="text-xs text-slate-400 py-3">No metamagic feats owned. Add metamagic feats (e.g. Empower Spell, Quicken Spell, Heighten Spell) in the Feats tab.</p>`;
 
       overlay.innerHTML = `
-        <div class="bg-dndCard border border-purple-700/60 rounded-xl shadow-2xl w-full max-w-md overflow-hidden">
-          <div class="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
+        <div class="calm-modal-card bg-dndCard border border-purple-700/60 rounded-xl shadow-2xl w-full max-w-md overflow-hidden">
+          <div class="calm-modal-head px-4 py-3 border-b border-slate-800 flex items-center justify-between">
             <div>
-              <h3 class="text-sm font-bold text-white">✨ Metamagic — ${UI.escapeHtml(spell.name)}</h3>
-              <p class="text-[11px] text-slate-400">Base Level ${baseLevel} • ${UI.escapeHtml(disc === 'divine' ? 'Divine' : 'Prepared')}</p>
+              <h3 class="calm-modal-title text-sm font-bold text-white">✨ Metamagic — ${UI.escapeHtml(spell.name)}</h3>
+              <p class="calm-modal-sub text-[11px] text-slate-400">Base Level ${baseLevel} • ${UI.escapeHtml(disc === 'divine' ? 'Divine' : 'Prepared')}</p>
             </div>
-            <button type="button" data-action="spells:metamagic-modal-close" class="text-slate-400 hover:text-white text-sm px-2 py-1 cursor-pointer">✕</button>
+            <button type="button" data-action="spells:metamagic-modal-close" class="calm-modal-close text-slate-400 hover:text-white text-sm px-2 py-1 cursor-pointer">✕</button>
           </div>
-          <div class="p-4 space-y-2 max-h-72 overflow-y-auto">
+          <div class="calm-modal-body p-4 space-y-2 max-h-72 overflow-y-auto">
             ${featRowsHtml}
           </div>
           <div id="preparedMetamagicPreview" class="px-4 py-2.5 bg-slate-950/80 border-t border-slate-800 text-xs font-mono text-slate-300"></div>
-          <div class="px-4 py-3 border-t border-slate-800 flex items-center justify-end gap-2">
-            <button type="button" data-action="spells:metamagic-modal-close" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer">Cancel</button>
-            <button type="button" data-action="spells:metamagic-modal-apply" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-purple-700 hover:bg-purple-600 text-white cursor-pointer">Apply Metamagic</button>
+          <div class="calm-modal-foot px-4 py-3 border-t border-slate-800 flex items-center justify-end gap-2">
+            <button type="button" data-action="spells:metamagic-modal-close" class="calm-modal-btn-secondary px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer">${ownedFeats.length > 0 ? 'Cancel' : 'Close'}</button>
+            ${ownedFeats.length > 0 ? '<button type="button" data-action="spells:metamagic-modal-apply" class="calm-modal-btn-primary px-3 py-1.5 rounded-lg text-xs font-bold bg-purple-700 hover:bg-purple-600 text-white cursor-pointer">Apply Metamagic</button>' : ''}
           </div>
         </div>
       `;
@@ -6199,11 +6209,18 @@
       if (!modal) {
         modal = document.createElement('div');
         modal.id = 'maneuver-ready-pool-modal';
+        modal.setAttribute('role', 'dialog');
+        modal.setAttribute('aria-modal', 'true');
+        modal.setAttribute('data-calm-modal', '1');
         modal.className = 'fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-4 overflow-y-auto hidden';
         modal.addEventListener('click', (e) => {
           if (e.target === modal) closeReadyManeuverFromPoolModal();
         });
         document.body.appendChild(modal);
+      } else {
+        modal.setAttribute('role', 'dialog');
+        modal.setAttribute('aria-modal', 'true');
+        modal.setAttribute('data-calm-modal', '1');
       }
 
       const initInfo = getInitiatorInfo();
@@ -6232,7 +6249,7 @@
               First learn maneuvers into your <strong>Pool: Maneuvers &amp; Stances Known</strong>, then ready them into your active combat slots.
             </p>
             <div class="pt-2 flex flex-wrap items-center justify-center gap-2">
-              <button type="button" data-action="spells:learn-maneuver-from-ready-modal" class="px-3.5 py-2 bg-rose-700 hover:bg-rose-600 text-white rounded-lg text-xs font-bold transition shadow border border-rose-500 cursor-pointer inline-flex items-center gap-1.5">
+              <button type="button" data-action="spells:learn-maneuver-from-ready-modal" class="calm-modal-btn-primary px-3.5 py-2 bg-rose-700 hover:bg-rose-600 text-white rounded-lg text-xs font-bold transition shadow border border-rose-500 cursor-pointer inline-flex items-center gap-1.5">
                 <span>⚔️</span>
                 <span>+ Learn New Maneuver to Known Pool (${known.length}/${initInfo.maxKnownManeuvers || 0})</span>
               </button>
@@ -6270,26 +6287,23 @@
       }
 
       modal.innerHTML = `
-        <div class="bg-slate-950 border border-rose-500/70 rounded-2xl max-w-xl w-full shadow-2xl overflow-hidden flex flex-col">
-          <div class="bg-gradient-to-r from-rose-950/80 via-slate-900 to-slate-950 px-4 py-3 border-b border-slate-800 flex items-center justify-between gap-3">
+        <div class="calm-modal-card bg-slate-950 border border-rose-500/70 rounded-2xl max-w-xl w-full shadow-2xl overflow-hidden flex flex-col">
+          <div class="calm-modal-head bg-slate-950 px-4 py-3 border-b border-slate-800 flex items-center justify-between gap-3">
             <div class="flex items-center gap-2.5">
-              <div class="w-8 h-8 rounded-lg bg-rose-900/70 border border-rose-500/60 flex items-center justify-center text-base">⚡</div>
+              <div class="w-8 h-8 rounded-lg bg-slate-900 border border-slate-700 flex items-center justify-center text-base">⚡</div>
               <div>
-                <h3 class="text-xs md:text-sm font-extrabold text-white">Ready Maneuver: Slot #${slotIdx + 1}</h3>
-                <p class="text-[11px] text-slate-400">Select from your Known Maneuver Pool (${readied.length} / ${maxReadied} Readied)</p>
+                <h3 class="calm-modal-title text-xs md:text-sm font-extrabold text-white">Ready Maneuver: Slot #${slotIdx + 1}</h3>
+                <p class="calm-modal-sub text-[11px] text-slate-400">Select from your Known Maneuver Pool (${readied.length} / ${maxReadied} Readied)</p>
               </div>
             </div>
-            <button type="button" data-action="spells:close-ready-maneuver-modal" class="w-7 h-7 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-white border border-slate-700 flex items-center justify-center text-xs cursor-pointer">✕</button>
+            <button type="button" data-action="spells:close-ready-maneuver-modal" class="calm-modal-close w-7 h-7 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-white border border-slate-700 flex items-center justify-center text-xs cursor-pointer">✕</button>
           </div>
-          <div class="p-4 space-y-2.5 overflow-y-auto flex-1">
+          <div class="calm-modal-body p-4 space-y-2.5 overflow-y-auto flex-1">
             ${bodyHtml}
           </div>
-          <div class="bg-slate-900/90 px-4 py-2.5 border-t border-slate-800 flex items-center justify-between gap-2">
-            <button type="button" data-action="spells:learn-maneuver-from-ready-modal" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-rose-950 text-rose-300 hover:text-white border border-rose-800/60 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer">
-              <span>📚</span>
-              <span>+ Learn New Maneuver to Pool (${known.length}/${initInfo.maxKnownManeuvers || 0})</span>
-            </button>
-            <button type="button" data-action="spells:close-ready-maneuver-modal" class="px-3.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 text-xs font-bold transition cursor-pointer">Close</button>
+          <div class="calm-modal-foot bg-slate-900/90 px-4 py-2.5 border-t border-slate-800 flex items-center ${unreadied.length > 0 ? 'justify-between' : 'justify-end'} gap-2">
+            ${unreadied.length > 0 ? `<button type="button" data-action="spells:learn-maneuver-from-ready-modal" class="calm-modal-btn-secondary px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-rose-950 text-rose-300 hover:text-white border border-rose-800/60 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer"><span>📚</span><span>+ Learn New Maneuver to Pool (${known.length}/${initInfo.maxKnownManeuvers || 0})</span></button>` : ''}
+            <button type="button" data-action="spells:close-ready-maneuver-modal" class="calm-modal-btn-secondary px-3.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 text-xs font-bold transition cursor-pointer">Close</button>
           </div>
         </div>
       `;
@@ -7508,21 +7522,33 @@
     function applySpellPickerModalTheme(palette) {
       if (!palette) return;
       const type = window._currentSpellPickerType || 'Spell';
+      const isCalm = document.documentElement.getAttribute('data-sheet-shell') === 'calm';
+      const pickerModal = document.getElementById('spell-maneuver-modal');
+      if (pickerModal) {
+        if (isCalm) pickerModal.setAttribute('data-calm-modal', '1');
+        else pickerModal.removeAttribute('data-calm-modal');
+      }
 
       const modalCard = document.getElementById('spell-picker-modal-card');
       if (modalCard) {
-        modalCard.className = `bg-dndCard border ${palette.modalBorder} rounded-2xl max-w-2xl w-full shadow-2xl overflow-hidden my-auto max-h-[92vh] flex flex-col`;
+        modalCard.className = isCalm
+          ? 'calm-modal-card bg-dndCard border rounded-2xl max-w-2xl w-full shadow-2xl overflow-hidden my-auto max-h-[92vh] flex flex-col'
+          : `bg-dndCard border ${palette.modalBorder} rounded-2xl max-w-2xl w-full shadow-2xl overflow-hidden my-auto max-h-[92vh] flex flex-col`;
       }
 
       const headerIcon = document.getElementById('spell-picker-header-icon');
       if (headerIcon) {
         headerIcon.textContent = palette.icon;
-        headerIcon.className = `w-8 h-8 rounded-lg ${palette.headerIconBox} border flex items-center justify-center text-lg shadow-inner`;
+        headerIcon.className = isCalm
+          ? 'w-8 h-8 rounded-lg border flex items-center justify-center text-lg'
+          : `w-8 h-8 rounded-lg ${palette.headerIconBox} border flex items-center justify-center text-lg shadow-inner`;
       }
 
       const rawBadge = document.getElementById('spell-picker-raw-badge');
       if (rawBadge) {
-        rawBadge.className = `text-[10px] font-semibold ${palette.rawBadge} border px-2 py-0.5 rounded-full`;
+        rawBadge.className = isCalm
+          ? 'text-[10px] font-semibold border px-2 py-0.5 rounded-full'
+          : `text-[10px] font-semibold ${palette.rawBadge} border px-2 py-0.5 rounded-full`;
       }
 
       const titleTextEl = document.getElementById('spell-picker-modal-title-text');
@@ -7534,7 +7560,9 @@
         } else if (palette.key === 'divine') {
           titleTextEl.textContent = 'Prepare Divine Spell';
         } else if (palette.key === 'prepared') {
-          titleTextEl.textContent = 'Add Prepared / Spellbook Spell';
+          titleTextEl.textContent = isCalm
+            ? (_spellPickerPoolOverride === 'spellbook' ? 'Scribe to Spellbook' : 'Prepare Spell')
+            : 'Add Prepared / Spellbook Spell';
         } else {
           titleTextEl.textContent = 'Add Spontaneous Spell';
         }
@@ -7544,7 +7572,6 @@
       ['Spell', 'Maneuver', 'Stance'].forEach(t => {
         const btn = document.getElementById(`spell-picker-tab-${t.toLowerCase()}`);
         if (btn) {
-          // Hide Maneuver/Stance tabs when opened for Spells, and hide Spell tab when opened for Martial
           if (modalMode === 'spell' && t !== 'Spell') {
             btn.style.display = 'none';
           } else if (modalMode === 'martial' && t === 'Spell') {
@@ -7563,33 +7590,55 @@
       const spellTabBtn = document.getElementById('spell-picker-tab-spell');
       if (spellTabBtn) {
         spellTabBtn.innerHTML = `${type === 'Spell' ? palette.icon : '\uD83D\uDD2E'} Spell`;
+        if (spellTabBtn.parentElement) {
+          spellTabBtn.parentElement.style.display = (isCalm && modalMode === 'spell') ? 'none' : '';
+        }
       }
 
       const cmdBar = document.getElementById('spell-picker-command-bar');
       if (cmdBar) {
-        cmdBar.className = `ui-spotlight-well ${palette.cmdWell || 'ui-spotlight-purple border-purple-400/75'} rounded-xl p-1.5 flex flex-col sm:flex-row items-stretch sm:items-center gap-2 border`;
+        cmdBar.className = isCalm
+          ? 'rounded-xl p-1.5 flex flex-col sm:flex-row items-stretch sm:items-center gap-2 border'
+          : `ui-spotlight-well ${palette.cmdWell || 'ui-spotlight-purple border-purple-400/75'} rounded-xl p-1.5 flex flex-col sm:flex-row items-stretch sm:items-center gap-2 border`;
       }
 
       const cmdIconBadge = document.getElementById('spell-picker-icon-badge');
       if (cmdIconBadge) {
-        cmdIconBadge.className = `w-8 h-8 rounded-lg ${palette.cmdIconBadge || 'bg-purple-600 text-white'} font-black flex items-center justify-center text-sm shrink-0 shadow`;
+        cmdIconBadge.className = isCalm
+          ? 'w-8 h-8 rounded-lg font-black flex items-center justify-center text-sm shrink-0'
+          : `w-8 h-8 rounded-lg ${palette.cmdIconBadge || 'bg-purple-600 text-white'} font-black flex items-center justify-center text-sm shrink-0 shadow`;
       }
 
       ['spell-picker-source-filter', 'spell-picker-level-filter'].forEach(id => {
         const el = document.getElementById(id);
         if (el) {
-          el.className = `h-8 bg-slate-950/95 border ${palette.cmdSelect || 'border-purple-500/40 text-purple-200'} rounded-lg px-2 text-xs font-semibold focus:outline-none cursor-pointer`;
+          el.className = isCalm
+            ? 'h-8 border rounded-lg px-2 text-xs font-semibold focus:outline-none cursor-pointer'
+            : `h-8 bg-slate-950/95 border ${palette.cmdSelect || 'border-purple-500/40 text-purple-200'} rounded-lg px-2 text-xs font-semibold focus:outline-none cursor-pointer`;
         }
       });
 
       const cmdLookupBtn = document.getElementById('spell-picker-ai-lookup-btn');
       if (cmdLookupBtn) {
-        cmdLookupBtn.className = `h-8 px-3 rounded-lg ${palette.cmdLookupBtn || 'bg-purple-600 hover:bg-purple-500 text-white border-purple-400/60'} border font-bold text-xs flex items-center gap-1.5 shrink-0 shadow transition cursor-pointer`;
+        cmdLookupBtn.style.display = isCalm ? 'none' : '';
+        if (!isCalm) {
+          cmdLookupBtn.className = `h-8 px-3 rounded-lg ${palette.cmdLookupBtn || 'bg-purple-600 hover:bg-purple-500 text-white border-purple-400/60'} border font-bold text-xs flex items-center gap-1.5 shrink-0 shadow transition cursor-pointer`;
+        }
       }
 
       const aiBtn = document.getElementById('spell-picker-ai-btn');
       if (aiBtn) {
-        aiBtn.className = `${palette.aiBtn} px-2.5 py-1 rounded-lg border font-bold transition flex items-center gap-1 cursor-pointer`;
+        aiBtn.className = isCalm
+          ? 'calm-modal-btn-secondary px-2.5 py-1 rounded-lg border font-bold transition flex items-center gap-1 cursor-pointer'
+          : `${palette.aiBtn} px-2.5 py-1 rounded-lg border font-bold transition flex items-center gap-1 cursor-pointer`;
+        aiBtn.innerHTML = isCalm
+          ? '<span>🔮</span><span>Craft with Rule Master</span>'
+          : '<span>🧙‍♂️🤖</span><span>Craft with Rule Master</span>';
+      }
+
+      const srcAutoOpt = document.querySelector('#spell-picker-source-filter option[value="auto"]');
+      if (srcAutoOpt) {
+        srcAutoOpt.textContent = isCalm ? '🎯 Auto (Class)' : '🎯 Auto (Match Character Class)';
       }
     }
 
@@ -7604,8 +7653,9 @@
         if (type === 'Spell') {
           if (sourceFilter.dataset.mode !== 'spell') {
             sourceFilter.dataset.mode = 'spell';
+            const isCalmOpt = document.documentElement.getAttribute('data-sheet-shell') === 'calm';
             sourceFilter.innerHTML = `
-              <option value="auto">🎯 Auto (Match Character Class)</option>
+              <option value="auto">${isCalmOpt ? '🎯 Auto (Class)' : '🎯 Auto (Match Character Class)'}</option>
               <option value="cleric">✝️ Cleric Spells</option>
               <option value="char_domains">⚜️ My Selected Domains</option>
               <option value="domain">⚜️ All Cleric Domains</option>
@@ -8038,10 +8088,13 @@
       const targetHint = document.getElementById('spell-picker-target-hint');
       if (targetHint) {
         if (type === 'Spell') {
-          let poolLabel = '\u26A1 Spontaneous Spells (Sorcerer / Bard)';
+          let poolLabel = '\uD83D\uDD2E Spontaneous Known Spells (Sorcerer / Bard)';
           let badgeColor = 'text-purple-300 bg-purple-950/80 border-purple-800';
-          if (targetPool === 'prepared') {
-            poolLabel = '\uD83D\uDCD6 Spellbook (Wizard / Prepared)';
+          if (_spellPickerPoolOverride === 'spellbook') {
+            poolLabel = '\uD83D\uDCD8 Spellbook (Scribe Known Spell)';
+            badgeColor = 'text-cyan-300 bg-cyan-950/80 border-cyan-800';
+          } else if (targetPool === 'prepared') {
+            poolLabel = '\uD83D\uDCD6 Prepared Spells (Daily Slot)';
             badgeColor = 'text-cyan-300 bg-cyan-950/80 border-cyan-800';
           } else if (targetPool === 'divine') {
             if (window._spellPickerIsDomainSlot || effectiveSource === 'char_domains' || effectiveSource === 'domain') {
@@ -9450,8 +9503,9 @@
         }
         const prev = prevSlots.find(s => Number(s.level) === spellLvl);
         const dmBonus = prev ? (Number(prev.dmBonus) || 0) : 0;
+        const tempBonus = prev ? Math.max(0, Number(prev.tempBonus) || 0) : 0;
         const knownBonus = prev ? (Number(prev.knownBonus) || 0) : 0;
-        const dailyTotal = Math.max(0, dailyBase + bonus + dmBonus);
+        const dailyTotal = Math.max(0, dailyBase + bonus + dmBonus + tempBonus);
         const usedVal = prev ? Math.min(dailyTotal, Math.max(0, Number(prev.used) || 0)) : 0;
         const baseKnown = knownArr[spellLvl] ?? (spellLvl === 0 ? 4 : 1);
         const knownTotal = Math.max(0, baseKnown + knownBonus);
@@ -9462,6 +9516,7 @@
           knownBonus: knownBonus,
           daily: dailyTotal,
           dmBonus: dmBonus,
+          ...(tempBonus > 0 ? { tempBonus } : {}),
           used: usedVal
         };
       });

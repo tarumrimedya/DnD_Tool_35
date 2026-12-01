@@ -1074,7 +1074,7 @@
         },
         "flag": {
           "type": "string",
-          "description": "ruleSwitch only: one of noAutoFailFortSaveOnNat1, shieldToTouchAc, monkeyGrip, naturalSpell, uncannyDodge, ignoreArmorSpeedPenalty, oneHandedOffHandAsLight, tacticalSlider, powerAttackPenaltyToAc, or a documented engine flag."
+          "description": "ruleSwitch only: one of noAutoFailFortSaveOnNat1, shieldToTouchAc, monkeyGrip, naturalSpell, uncannyDodge, ignoreArmorSpeedPenalty, oneHandedOffHandAsLight, tacticalSlider, powerAttackPenaltyToAc, unlockSpellMatrix, unlockContingency, or a documented engine flag."
         },
         "params": {
           "type": "object",

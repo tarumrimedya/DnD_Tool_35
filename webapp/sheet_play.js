@@ -97,6 +97,9 @@
   }
 
   function _normalizeCardLayout(raw) {
+    if (root.UI && root.UI.Calm && root.UI.Calm.Layout) {
+      return root.UI.Calm.Layout.normalize(raw, DEFAULT_CARD_ORDER);
+    }
     const rawOrder = Array.isArray(raw && raw.order) ? raw.order : [];
     const seen = new Set();
     const order = [];
@@ -121,6 +124,9 @@
   }
 
   function _getCardLayout(doc) {
+    if (root.UI && root.UI.Calm && root.UI.Calm.Layout) {
+      return root.UI.Calm.Layout.load(STORAGE_CARD_LAYOUT_KEY, doc, DEFAULT_CARD_ORDER);
+    }
     try {
       const raw = localStorage.getItem(STORAGE_CARD_LAYOUT_KEY);
       if (raw) {
@@ -136,6 +142,10 @@
   }
 
   function _saveCardLayout(doc, cfg) {
+    if (root.UI && root.UI.Calm && root.UI.Calm.Layout) {
+      root.UI.Calm.Layout.save(STORAGE_CARD_LAYOUT_KEY, doc, cfg, DEFAULT_CARD_ORDER);
+      return;
+    }
     try {
       const raw = localStorage.getItem(STORAGE_CARD_LAYOUT_KEY);
       const map = (raw ? JSON.parse(raw) : null) || {};
@@ -185,14 +195,17 @@
   }
 
   function _shortActionLabel(raw) {
+    if (root.UI && root.UI.Calm && typeof root.UI.Calm.formatActionLabel === 'function') {
+      return root.UI.Calm.formatActionLabel(raw);
+    }
     const s = String(raw || 'Standard Action').trim();
     if (/swift/i.test(s)) return 'Swift';
-    if (/immediate/i.test(s)) return 'Immed.';
+    if (/immediate/i.test(s)) return 'Immediate';
     if (/free/i.test(s)) return 'Free';
-    if (/full/i.test(s)) return 'Full';
+    if (/full[- ]?round/i.test(s)) return 'Full-Round';
     if (/move/i.test(s)) return 'Move';
-    if (/standard/i.test(s)) return 'Std';
-    return s.length > 10 ? s.slice(0, 9) + '…' : s;
+    if (/standard/i.test(s)) return 'Standard';
+    return s.length > 14 ? s.slice(0, 13) + '…' : s;
   }
 
   function _getDoc() {
@@ -297,33 +310,38 @@
       ? root.RuleEngine.resolveSpellBuffSpec(sp, doc, cl)
       : null;
 
-    const parts = [];
-    if (buffSpec && buffSpec.isBuffSpell && buffSpec.summaryText) {
-      parts.push(buffSpec.summaryText);
-      if (buffSpec.durationText) parts.push(buffSpec.durationText);
-    } else if (effType === 'heal' || effType === 'temp_hp') {
-      const fFn = _fn('resolveSpellEffectiveFormula');
-      const formula = fFn ? fFn(sp, cl) : '';
-      if (formula) parts.push(`${effType === 'temp_hp' ? 'Temp HP ' : 'Heal '}${formula}`);
-    } else if (scaling && scaling.diceFormula) {
-      const proj = (scaling.projectiles > 1 && scaling.projectileName) ? `${scaling.projectiles}× ` : '';
-      parts.push(`${proj}${scaling.diceFormula}`);
-    } else if (params.dice) {
-      parts.push(params.dice);
+    let summary = '';
+    if (root.UI && root.UI.Calm && typeof root.UI.Calm.summarizeBlocks === 'function') {
+      summary = root.UI.Calm.summarizeBlocks(sp, { doc, cl, params, effType, scaling }).text || '';
     }
-
-    if (params.attackType && params.attackType !== 'None') parts.push(params.attackType);
-    else if (params.save && params.save !== 'None') parts.push(params.save);
-
-    if (parts.length === 0) {
-      const desc = String(sp.shortDescription || sp.benefit || sp.summary || sp.description || '').trim();
-      if (desc) parts.push(desc.length > 48 ? desc.slice(0, 45) + '…' : desc);
-      else if (params.school) parts.push(params.school);
+    if (!summary) {
+      const parts = [];
+      if (buffSpec && buffSpec.isBuffSpell && buffSpec.summaryText) {
+        parts.push(buffSpec.summaryText);
+        if (buffSpec.durationText) parts.push(buffSpec.durationText);
+      } else if (effType === 'heal' || effType === 'temp_hp') {
+        const fFn = _fn('resolveSpellEffectiveFormula');
+        const formula = fFn ? fFn(sp, cl) : '';
+        if (formula) parts.push(`${effType === 'temp_hp' ? 'Temp HP ' : 'Heal '}${formula}`);
+      } else if (scaling && scaling.diceFormula) {
+        const proj = (scaling.projectiles > 1 && scaling.projectileName) ? `${scaling.projectiles}× ` : '';
+        parts.push(`${proj}${scaling.diceFormula}`);
+      } else if (params.dice) {
+        parts.push(params.dice);
+      }
+      if (params.attackType && params.attackType !== 'None') parts.push(params.attackType);
+      else if (params.save && params.save !== 'None') parts.push(params.save);
+      if (parts.length === 0) {
+        const desc = String(sp.shortDescription || sp.benefit || sp.summary || sp.description || '').trim();
+        if (desc) parts.push(desc.length > 48 ? desc.slice(0, 45) + '…' : desc);
+        else if (params.school) parts.push(params.school);
+      }
+      summary = parts.filter(Boolean).slice(0, 3).join(' · ') || 'Cast spell';
     }
 
     const entry = {
       params,
-      summary: parts.filter(Boolean).slice(0, 3).join(' · ') || 'Cast spell'
+      summary: summary || 'Cast spell'
     };
     if (_spellMetaCache.size > 300) _spellMetaCache.clear();
     _spellMetaCache.set(cKey, entry);
@@ -1267,6 +1285,7 @@
         }
       });
 
+      const useCalmRows = Boolean(root.UI && root.UI.Calm && typeof root.UI.Calm.buildSpellRowHtml === 'function');
       const rowsHtml = lvlSpells.map(sp => {
         const srcKey = sp._spellSource || (typeof root.getSpellSlotSource === 'function' ? root.getSpellSlotSource(sp) : 'spontaneous');
         const isSelected = Boolean(activeName && sp.name === activeName && (!activeSrc || srcKey === activeSrc));
@@ -1293,8 +1312,32 @@
         const idxInAll = allSpells.indexOf(sp);
         const spellRole = effCategoryFn ? effCategoryFn(sp) : 'spell_support';
         const castRoleClass = spellRole === 'offense_spell'
-          ? ' calm-cast-offense'
-          : (spellRole === 'spell_control' ? ' calm-cast-control' : ' calm-cast-support');
+          ? 'calm-cast-offense'
+          : (spellRole === 'spell_control' ? 'calm-cast-control' : 'calm-cast-support');
+
+        if (useCalmRows) {
+          return root.UI.Calm.buildSpellRowHtml({
+            name: sp.name,
+            summary,
+            metaTag: _shortActionLabel(metaActionText),
+            selected: isSelected,
+            spent: isAlreadyCast,
+            disabled: isAlreadyCast,
+            castLabel: isAlreadyCast ? 'Cast ✓' : 'Cast',
+            castClass: castRoleClass,
+            tags: [
+              srcShort ? { label: srcShort, cls: 'calm-src-tag' } : null,
+              mmTag ? { label: mmTag, cls: 'calm-meta-tag' } : null
+            ],
+            rowAction: 'play:select-spell',
+            rowData: { spellName: sp.name, sourceKey: srcKey },
+            castAction: 'play:cast-spell',
+            castData: { spellName: sp.name, sourceKey: srcKey, instanceId: sp.instanceId || '' },
+            moreAction: 'play:row-more',
+            moreTitle: 'Spell details',
+            moreData: { moreKind: 'spell', spellIdx: idxInAll, spellName: sp.name, sourceKey: srcKey, instanceId: sp.instanceId || '' }
+          });
+        }
 
         return `
           <div class="calm-play-row${isSelected ? ' selected' : ''}${isAlreadyCast ? ' spent' : ''}"
@@ -1312,10 +1355,11 @@
             </div>
             <span class="calm-row-tag">${_escHtml(_shortActionLabel(metaActionText))}</span>
             <button type="button"
-              class="calm-cast-btn${castRoleClass} calm-rollable"
+              class="calm-cast-btn ${castRoleClass} calm-rollable"
               data-action="play:cast-spell"
               data-spell-name="${_escAttr(sp.name)}"
               data-source-key="${_escAttr(srcKey)}"
+              data-instance-id="${_escAttr(sp.instanceId || '')}"
               ${isAlreadyCast ? 'disabled' : ''}>
               ${isAlreadyCast ? 'Cast ✓' : 'Cast'}
             </button>
@@ -1324,8 +1368,13 @@
         `;
       }).join('');
 
-      return `
-        <div class="calm-spell-lvl-group">
+      const headHtml = (root.UI && root.UI.Calm && typeof root.UI.Calm.buildLevelHeadHtml === 'function')
+        ? root.UI.Calm.buildLevelHeadHtml({
+            title: lvlTitle,
+            dcText,
+            slotPills: slotPills.length > 0 ? slotPills : ['<span class="calm-slot-pill empty">0 Slots</span>']
+          })
+        : `
           <div class="calm-play-lvl-head">
             <div class="calm-lvl-head-left">
               <span class="calm-lvl-title">${_escHtml(lvlTitle)}</span>
@@ -1333,6 +1382,11 @@
             </div>
             <div class="calm-lvl-slots">${slotPills.length > 0 ? slotPills.join('') : '<span class="calm-slot-pill empty">0 Slots</span>'}</div>
           </div>
+        `;
+
+      return `
+        <div class="calm-spell-lvl-group">
+          ${headHtml}
           <div class="calm-spell-rows">${rowsHtml}</div>
         </div>
       `;
@@ -1861,16 +1915,18 @@
     return { mm, finalLvl };
   }
 
-  function _handleSmartSpellCast(anchorEl, spellName, sourceKey) {
+  function _handleSmartSpellCast(anchorEl, spellName, sourceKey, instanceId = '') {
     _closePopover();
     const doc = _getDoc();
     if (!doc) return;
 
     if (typeof root.selectCombatSpellDirect === 'function') {
-      root.selectCombatSpellDirect(spellName, sourceKey || 'spontaneous');
+      root.selectCombatSpellDirect(spellName, sourceKey || 'spontaneous', instanceId);
     }
     const allSpells = _fn('getAllCharacterCombatSpells') ? root.getAllCharacterCombatSpells() : [];
-    const spell = allSpells.find(s => s && s.name === spellName && (!sourceKey || s._spellSource === sourceKey)) ||
+    const spell = (instanceId && allSpells.find(s => s && s.instanceId === instanceId)) ||
+      allSpells.find(s => s && s.name === spellName && (!sourceKey || s._spellSource === sourceKey) && !(s.isCast || s.cast)) ||
+      allSpells.find(s => s && s.name === spellName && (!sourceKey || s._spellSource === sourceKey)) ||
       (_fn('getSelectedCombatSpell') ? root.getSelectedCombatSpell() : null);
     if (!spell) return;
 
@@ -2321,26 +2377,36 @@
       const cl = _fn('getEffectiveSpellCasterLevel') ? root.getEffectiveSpellCasterLevel(spell) : (Number(doc?.level) || 1);
       const params = _fn('getSpellCriticalParams') ? root.getSpellCriticalParams(spell) : {};
       const dc = _fn('getCombatSpellSaveDc') ? root.getCombatSpellSaveDc(spell, 0) : '';
-      const rangeStr = _fn('formatSpellRangeExact') ? root.formatSpellRangeExact(spell.range || params.range || '', cl) : (spell.range || params.range || '');
-      const desc = String(spell.description || spell.shortDescription || spell.benefit || spell.summary || 'No description available.');
 
-      const metaRows = [
-        spell.level !== undefined ? { label: 'Level', value: String(spell.level) } : null,
-        (params.school || spell.school) ? { label: 'School', value: String(params.school || spell.school) } : null,
-        (params.action || spell.castingTime) ? { label: 'Casting Time', value: String(params.action || spell.castingTime) } : null,
-        rangeStr ? { label: 'Range', value: String(rangeStr) } : null,
-        (spell.target || params.target) ? { label: 'Target', value: String(spell.target || params.target) } : null,
-        (spell.duration || spell.durationText) ? { label: 'Duration', value: String(spell.duration || spell.durationText) } : null,
-        (params.save && params.save !== 'None') ? { label: 'Saving Throw', value: `${params.save}${dc ? ` (DC ${dc})` : ''}` } : null,
-        params.sr ? { label: 'Spell Resist.', value: String(params.sr) } : null
-      ].filter(Boolean);
-
-      const html = `
-        <div class="calm-pop-meta-grid">
-          ${metaRows.map(r => `<span class="calm-pop-meta-lbl">${_escHtml(r.label)}</span><span class="calm-pop-meta-val">${_escHtml(r.value)}</span>`).join('')}
-        </div>
-        <div class="calm-pop-desc">${_escHtml(desc)}</div>
-      `;
+      let html = '';
+      if (root.UI && root.UI.Calm && typeof root.UI.Calm.buildSpellInfoPopoverHtml === 'function') {
+        html = root.UI.Calm.buildSpellInfoPopoverHtml(spell, {
+          doc,
+          cl,
+          dc,
+          params,
+          showCrafterLink: false
+        });
+      } else {
+        const rangeStr = _fn('formatSpellRangeExact') ? root.formatSpellRangeExact(spell.range || params.range || '', cl) : (spell.range || params.range || '');
+        const desc = String(spell.description || spell.shortDescription || spell.benefit || spell.summary || 'No description available.');
+        const metaRows = [
+          spell.level !== undefined ? { label: 'Level', value: String(spell.level) } : null,
+          (params.school || spell.school) ? { label: 'School', value: String(params.school || spell.school) } : null,
+          (params.action || spell.castingTime) ? { label: 'Casting Time', value: String(params.action || spell.castingTime) } : null,
+          rangeStr ? { label: 'Range', value: String(rangeStr) } : null,
+          (spell.target || params.target) ? { label: 'Target', value: String(spell.target || params.target) } : null,
+          (spell.duration || spell.durationText) ? { label: 'Duration', value: String(spell.duration || spell.durationText) } : null,
+          (params.save && params.save !== 'None') ? { label: 'Saving Throw', value: `${params.save}${dc ? ` (DC ${dc})` : ''}` } : null,
+          params.sr ? { label: 'Spell Resist.', value: String(params.sr) } : null
+        ].filter(Boolean);
+        html = `
+          <div class="calm-pop-meta-grid">
+            ${metaRows.map(r => `<span class="calm-pop-meta-lbl">${_escHtml(r.label)}</span><span class="calm-pop-meta-val">${_escHtml(r.value)}</span>`).join('')}
+          </div>
+          <div class="calm-pop-desc">${_escHtml(desc)}</div>
+        `;
+      }
       _showPopover(el, `🔮 ${spell.name}`, html);
     }
 
@@ -2349,7 +2415,7 @@
     root.Actions.register('play:cast-spell', (el, data, ev) => {
       if (ev) ev.stopPropagation();
       if (data && data.spellName) {
-        _handleSmartSpellCast(el, data.spellName, data.sourceKey || 'spontaneous');
+        _handleSmartSpellCast(el, data.spellName, data.sourceKey || 'spontaneous', data.instanceId || '');
       }
     });
 
@@ -2538,6 +2604,14 @@
       const cfg = _getCardLayout(doc);
       const visibleSet = new Set(_getVisibleCardIds(doc));
       const visibleOrder = cfg.order.filter(id => visibleSet.has(id));
+      if (root.UI && root.UI.Calm && root.UI.Calm.Layout && typeof root.UI.Calm.Layout.buildPopoverHtml === 'function') {
+        return root.UI.Calm.Layout.buildPopoverHtml({
+          prefix: 'play',
+          visibleOrder,
+          spans: cfg.spans,
+          cardMeta: CARD_META
+        });
+      }
       return `
         <div class="calm-layout-list">
           ${visibleOrder.map((id, idx) => {

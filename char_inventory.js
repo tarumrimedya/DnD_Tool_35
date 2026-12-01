@@ -1391,8 +1391,9 @@
       if (!character) return;
       syncInventoryStore();
       // Build spellLookup for enabled Morning Routines so the pure store reducer has full V3 spell specs
+      const autoRunPref = character?.spellcasting?.autoRunMorningRoutine !== false;
       const routineSpellLookup = {};
-      const routines = Array.isArray(character?.spellcasting?.routines) ? character.spellcasting.routines : [];
+      const routines = autoRunPref && Array.isArray(character?.spellcasting?.routines) ? character.spellcasting.routines : [];
       routines.forEach(r => {
         if (!r || r.enabled === false || r.autoCastOnLongRest === false) return;
         const found = (typeof RuleEngine !== 'undefined' && RuleEngine.getMasterDbEntry)
@@ -1402,7 +1403,7 @@
       });
       CharStore.dispatch({
         type: 'hud/longRest',
-        payload: { isFullHeal: Boolean(isFullHeal), runMorningRoutine: true, routineSpellLookup },
+        payload: { isFullHeal: Boolean(isFullHeal), runMorningRoutine: autoRunPref, routineSpellLookup },
         meta: { label: isFullHeal ? 'Long Rest (Full Recovery)' : 'Long Rest (8h Natural Healing)' }
       });
       const out = (typeof CharStore.getLastOutcome === 'function' ? CharStore.getLastOutcome() : null) || {};

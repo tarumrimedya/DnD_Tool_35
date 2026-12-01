@@ -408,7 +408,7 @@ const RuleEngine = {
         addClass(row.className || row.class || '', 1);
       });
     } else if (includeNpc || !ch.isNpc) {
-      if (includeObjectClassLevels && ch.classLevels && typeof ch.classLevels === 'object' && !Array.isArray(ch.classLevels)) {
+      if (includeObjectClassLevels && ch.classLevels && typeof ch.classLevels === 'object' && !Array.isArray(ch.classLevels) && Object.keys(ch.classLevels).length > 0) {
         Object.entries(ch.classLevels).forEach(([k, v]) => addClass(k, Number(v) || 0));
       } else if (Array.isArray(ch.classLevels) && ch.classLevels.length > 0) {
         ch.classLevels.forEach(cl => {
@@ -19134,12 +19134,13 @@ const RuleEngine = {
             const bonus = (spellLvl >= 1 && castMod >= spellLvl) ? Math.floor((castMod - spellLvl) / 4) + 1 : 0;
             const prev = prevSlots.find(s => Number(s.level) === spellLvl);
             const dmBonus = prev ? (Number(prev.dmBonus) || 0) : 0;
-            const daily = Math.max(0, Number(rawBase) + bonus + dmBonus);
+            const tempBonus = prev ? Math.max(0, Number(prev.tempBonus) || 0) : 0;
+            const daily = Math.max(0, Number(rawBase) + bonus + dmBonus + tempBonus);
             if (daily <= 0 && dmBonus <= 0) return;
             const knownRow = primarySpontClass.def?.casting?.spellsKnown?.[String(tblLvl)];
             const baseKnown = Array.isArray(knownRow) && knownRow[spellLvl] != null ? Number(knownRow[spellLvl]) : daily;
             const used = prev ? Math.min(daily, Math.max(0, Number(prev.used) || 0)) : 0;
-            built.push({ level: spellLvl, daily, total: daily, bonus, dmBonus, used, known: baseKnown });
+            built.push({ level: spellLvl, daily, total: daily, bonus, dmBonus, ...(tempBonus > 0 ? { tempBonus } : {}), used, known: baseKnown });
           });
           // ELH p.57: Improved Spell Capacity epic slots (above class max spell level)
           const epicCapSpontTbl = this.getEpicSpellCapacitySlots(w, 'spontaneous', primaryCasterTradition);
@@ -19193,8 +19194,9 @@ const RuleEngine = {
         const bonus = (spellLvl > 0 && cMod >= spellLvl) ? (1 + Math.floor((cMod - spellLvl) / 4)) : 0;
         const prev = prevSlots.find(s => Number(s.level) === spellLvl);
         const dmBonus = prev ? (Number(prev.dmBonus) || 0) : 0;
+        const tempBonus = prev ? Math.max(0, Number(prev.tempBonus) || 0) : 0;
         const knownBonus = prev ? (Number(prev.knownBonus) || 0) : 0;
-        const dailyTotal = Math.max(0, dailyBase + bonus + dmBonus);
+        const dailyTotal = Math.max(0, dailyBase + bonus + dmBonus + tempBonus);
         const usedVal = prev ? Math.min(dailyTotal, Math.max(0, Number(prev.used) || 0)) : 0;
         const baseKnown = knownArr[spellLvl] ?? (spellLvl === 0 ? 4 : 1);
         const knownTotal = Math.max(0, baseKnown + knownBonus);
@@ -19207,6 +19209,7 @@ const RuleEngine = {
           total: dailyTotal,
           bonus,
           dmBonus,
+          ...(tempBonus > 0 ? { tempBonus } : {}),
           used: usedVal
         };
       });
@@ -19277,13 +19280,15 @@ const RuleEngine = {
         const itemSlotBonus = Number(w.bonusSpellSlotsByLevel?.[spellLvl]) || 0;
         const prev = prevSlots.find(s => Number(s.level) === spellLvl);
         const dmBonus = prev ? (Number(prev.dmBonus) || 0) : 0;
-        const daily = Math.max(0, base + bonus + itemSlotBonus + dmBonus);
+        const tempBonus = prev ? Math.max(0, Number(prev.tempBonus) || 0) : 0;
+        const daily = Math.max(0, base + bonus + itemSlotBonus + dmBonus + tempBonus);
         return {
           level: spellLvl,
           daily,
           total: daily,
           bonus: bonus + itemSlotBonus,
           dmBonus,
+          ...(tempBonus > 0 ? { tempBonus } : {}),
           used: prev ? Math.min(daily, Number(prev.used) || 0) : 0,
           known: daily
         };
@@ -19363,7 +19368,8 @@ const RuleEngine = {
             const bonus = (spellLvl >= 1 && wMod >= spellLvl) ? Math.floor((wMod - spellLvl) / 4) + 1 : 0;
             const prev = prevSlots.find(s => Number(s.level) === spellLvl);
             const dmBonus = prev ? (Number(prev.dmBonus) || 0) : 0;
-            const regularDaily = Math.max(0, Number(rawBase) + bonus + dmBonus);
+            const tempBonus = prev ? Math.max(0, Number(prev.tempBonus) || 0) : 0;
+            const regularDaily = Math.max(0, Number(rawBase) + bonus + dmBonus + tempBonus);
             const domainDaily = (hasDomainCap && spellLvl >= 1 && spellLvl <= 9) ? 1 : 0;
             const daily = regularDaily + domainDaily;
             if (daily <= 0 && dmBonus <= 0) return;
@@ -19379,6 +19385,7 @@ const RuleEngine = {
               domainUsed,
               bonus,
               dmBonus,
+              ...(tempBonus > 0 ? { tempBonus } : {}),
               used,
               known: daily
             });
@@ -19409,7 +19416,8 @@ const RuleEngine = {
         const bonus = (spellLvl >= 1 && wMod >= spellLvl) ? Math.floor((wMod - spellLvl) / 4) + 1 : 0;
         const prev = prevSlots.find(s => Number(s.level) === spellLvl);
         const dmBonus = prev ? (Number(prev.dmBonus) || 0) : 0;
-        const regularDaily = Math.max(0, base + bonus + dmBonus);
+        const tempBonus = prev ? Math.max(0, Number(prev.tempBonus) || 0) : 0;
+        const regularDaily = Math.max(0, base + bonus + dmBonus + tempBonus);
         const domainDaily = (hasDomainCap && spellLvl >= 1 && spellLvl <= 9) ? 1 : 0;
         const daily = regularDaily + domainDaily;
         const domainUsed = prev ? Math.min(domainDaily, Math.max(0, Number(prev.domainUsed) || 0)) : 0;
@@ -19424,6 +19432,7 @@ const RuleEngine = {
           domainUsed,
           bonus,
           dmBonus,
+          ...(tempBonus > 0 ? { tempBonus } : {}),
           used,
           known: daily
         };
@@ -23122,6 +23131,89 @@ const RuleEngine = {
       specialAbilities: Array.isArray(s.combat?.specialAttacks) ? s.combat.specialAttacks : [],
       hpActionType: 'hud/adjustHp',
       rawCompanion: null
+    };
+  },
+
+  /**
+   * Determines data-driven E6 subsystem availability (Spell Matrix / Contingency) from V3
+   * `unlockSpellMatrix` / `unlockContingency` ruleSwitch blocks on ruleFlags, character
+   * spell lists, character feats, or active runtime state so unlearned characters keep zero clutter.
+   */
+  getUnlockedPrepSubsystems(doc, derived = null) {
+    const w = doc || {};
+    const d = derived || {};
+    const flags = d.ruleFlags || w.ruleFlags || {};
+    let hasMatrixSwitch = Boolean(flags.unlockSpellMatrix || d.legoEval?.ruleFlags?.unlockSpellMatrix);
+    let hasContingencySwitch = Boolean(flags.unlockContingency || d.legoEval?.ruleFlags?.unlockContingency);
+
+    const scanEffects = (effs) => {
+      if (!Array.isArray(effs)) return;
+      for (const ef of effs) {
+        if (!ef || typeof ef !== 'object') continue;
+        if (ef.type === 'effect' && ef.effectKind === 'ruleSwitch') {
+          if (ef.flag === 'unlockSpellMatrix') hasMatrixSwitch = true;
+          if (ef.flag === 'unlockContingency') hasContingencySwitch = true;
+        }
+      }
+    };
+
+    const comp = (typeof window !== 'undefined' && window.SrdCompendium)
+      || (typeof SrdCompendium !== 'undefined' ? SrdCompendium : null);
+
+    const sc = w.spellcasting || {};
+    if (!hasMatrixSwitch || !hasContingencySwitch) {
+      const spellLists = [sc.knownSpells, sc.spellsKnown, sc.preparedSpells, sc.divineSpells, sc.spellbook];
+      for (const list of spellLists) {
+        if (!Array.isArray(list)) continue;
+        for (const sp of list) {
+          if (!sp || typeof sp !== 'object') continue;
+          scanEffects(sp.effects);
+          const ov = typeof this.resolveCustomEntryOverride === 'function'
+            ? this.resolveCustomEntryOverride(sp, w, { family: 'spell' })
+            : null;
+          if (ov && Array.isArray(ov.effects)) scanEffects(ov.effects);
+          const refId = sp.baseEntryId || sp.id || '';
+          let matchedComp = null;
+          if (refId && comp && typeof comp.getById === 'function') {
+            matchedComp = comp.getById(refId);
+            if (matchedComp && Array.isArray(matchedComp.effects)) scanEffects(matchedComp.effects);
+          }
+          if (!matchedComp && typeof this.getMasterDbEntry === 'function') {
+            const db = this.getMasterDbEntry(sp, 'Spell');
+            if (db && Array.isArray(db.effects)) scanEffects(db.effects);
+          }
+          if (hasMatrixSwitch && hasContingencySwitch) break;
+        }
+        if (hasMatrixSwitch && hasContingencySwitch) break;
+      }
+    }
+
+    if ((!hasMatrixSwitch || !hasContingencySwitch) && Array.isArray(w.feats)) {
+      for (const f of w.feats) {
+        if (!f) continue;
+        if (typeof f === 'object') scanEffects(f.effects);
+        const fId = typeof f === 'object' ? (f.baseEntryId || f.id || '') : '';
+        let matchedComp = null;
+        if (fId && comp && typeof comp.getById === 'function') {
+          matchedComp = comp.getById(fId);
+          if (matchedComp && Array.isArray(matchedComp.effects)) scanEffects(matchedComp.effects);
+        }
+        if (!matchedComp && typeof this.getMasterDbEntry === 'function') {
+          const dbF = this.getMasterDbEntry(f, 'Feat');
+          if (dbF && Array.isArray(dbF.effects)) scanEffects(dbF.effects);
+        }
+        if (hasMatrixSwitch && hasContingencySwitch) break;
+      }
+    }
+
+    const hasActiveMatrix = Boolean(sc.matrix && sc.matrix.active);
+    const hasActiveContingency = Array.isArray(sc.contingencies) && sc.contingencies.some(c => c && !c.discharged);
+
+    return {
+      spellMatrix: hasMatrixSwitch || hasActiveMatrix,
+      contingency: hasContingencySwitch || hasActiveContingency,
+      hasActiveMatrix,
+      hasActiveContingency
     };
   },
 
