@@ -122,7 +122,9 @@
     DEFAULT_CARD_ORDER.forEach(id => {
       spans[id] = rawSpans[id] === 'half' ? 'half' : 'full';
     });
-    return { order, spans };
+    const rawHidden = Array.isArray(raw && raw.hidden) ? raw.hidden : [];
+    const hidden = rawHidden.filter(id => DEFAULT_CARD_ORDER.includes(id));
+    return { order, spans, hidden };
   }
 
   function _getCardLayout(doc) {
@@ -1155,6 +1157,20 @@
     if (comp && _drawers.companion && compHpMeta) {
       const { curHp, maxHp, compStats } = compHpMeta;
       const attacks = Array.isArray(compStats?.attacks) ? compStats.attacks : (Array.isArray(comp.attacks) ? comp.attacks : []);
+      const saves = compStats?.saves || {};
+      const acObj = compStats?.ac || {};
+      const initBonus = Number(compStats?.initiative ?? compStats?.abilityMods?.dex ?? 0) || 0;
+      const abScores = compStats?.abilities || {};
+      const abMods = compStats?.abilityMods || {};
+      const compSkills = Array.isArray(compStats?.skills) ? compStats.skills : [];
+      const compFeats = Array.isArray(compStats?.monsterFeats) ? compStats.monsterFeats : [];
+      const compSpecials = Array.isArray(compStats?.specialAbilities) ? compStats.specialAbilities : [];
+      const compTricks = [
+        ...(Array.isArray(compStats?.progression?.tricks) ? compStats.progression.tricks : []),
+        ...(Array.isArray(compStats?.progression?.customTricks) ? compStats.progression.customTricks : [])
+      ].filter(Boolean);
+      const abList = ['str', 'dex', 'con', 'int', 'wis', 'cha'];
+
       companionDrawerHtml = `
         <section class="calm-play-drawer open">
           <button type="button" class="calm-drawer-head" data-action="play:toggle-drawer" data-drawer="companion" aria-expanded="true">
@@ -1169,13 +1185,17 @@
                 `).join('')}
               </div>
             ` : ''}
-            <div class="calm-comp-hp-row">
-              <span class="calm-sec-label">HP <strong class="calm-num">${_escHtml(curHp)}/${_escHtml(maxHp)}</strong></span>
-              <div class="calm-comp-hp-btns">
-                <button type="button" class="calm-mini-btn" data-action="combat:adjust-companion-hp" data-delta="-5">-5</button>
-                <button type="button" class="calm-mini-btn" data-action="combat:adjust-companion-hp" data-delta="-1">-1</button>
-                <button type="button" class="calm-mini-btn" data-action="combat:adjust-companion-hp" data-delta="1">+1</button>
-                <button type="button" class="calm-mini-btn" data-action="combat:adjust-companion-hp" data-delta="5">+5</button>
+            <div class="calm-comp-top-bar">
+              <div class="calm-comp-vitals">
+                ${acObj.total !== undefined ? `<span class="calm-comp-vital-pill calm-num" title="Touch ${_escAttr(acObj.touch ?? '?')} · Flat-Footed ${_escAttr(acObj.flatFooted ?? '?')}">AC ${_escHtml(acObj.total)} <small>(T${_escHtml(acObj.touch ?? '?')} / FF${_escHtml(acObj.flatFooted ?? '?')})</small></span>` : ''}
+                ${compStats?.speed !== undefined ? `<span class="calm-comp-vital-pill calm-num">Spd ${_escHtml(compStats.speed)} ft</span>` : ''}
+                ${compStats?.bab !== undefined ? `<span class="calm-comp-vital-pill calm-num">BAB ${_escHtml(_fmtSigned(compStats.bab))}</span>` : ''}
+              </div>
+              <div class="calm-comp-rolls">
+                <button type="button" class="calm-mini-btn calm-rollable" data-action="combat:roll-companion-check" data-kind="init" data-label="Initiative" data-bonus="${_escAttr(initBonus)}">Init ${_escHtml(_fmtSigned(initBonus))}</button>
+                <button type="button" class="calm-mini-btn calm-rollable" data-action="combat:roll-companion-check" data-kind="save" data-key="fort" data-label="Fortitude Save" data-bonus="${_escAttr(saves.fort || 0)}">Fort ${_escHtml(_fmtSigned(saves.fort || 0))}</button>
+                <button type="button" class="calm-mini-btn calm-rollable" data-action="combat:roll-companion-check" data-kind="save" data-key="ref" data-label="Reflex Save" data-bonus="${_escAttr(saves.ref || 0)}">Ref ${_escHtml(_fmtSigned(saves.ref || 0))}</button>
+                <button type="button" class="calm-mini-btn calm-rollable" data-action="combat:roll-companion-check" data-kind="save" data-key="will" data-label="Will Save" data-bonus="${_escAttr(saves.will || 0)}">Will ${_escHtml(_fmtSigned(saves.will || 0))}</button>
                 <button type="button" class="calm-cast-btn calm-rollable" data-action="combat:roll-companion-full-attack">Full Atk</button>
               </div>
             </div>
@@ -1188,6 +1208,38 @@
                     <span class="calm-iter-hand">${_escHtml(atk.damage || '1d6')}</span>
                   </button>
                 `).join('')}
+              </div>
+            ` : ''}
+            ${Object.keys(abScores).length > 0 ? `
+              <div class="calm-comp-abilities">
+                ${abList.map(k => {
+                  const sc = abScores[k];
+                  const mod = abMods[k] !== undefined ? abMods[k] : (sc !== undefined ? Math.floor((Number(sc) - 10) / 2) : null);
+                  if (sc === undefined && mod === null) return '';
+                  return `<span class="calm-comp-ab-chip calm-num"><strong>${_escHtml(k.toUpperCase())}</strong> ${_escHtml(sc ?? '—')} (${_escHtml(mod !== null ? _fmtSigned(mod) : '—')})</span>`;
+                }).filter(Boolean).join('')}
+              </div>
+            ` : ''}
+            ${compSkills.length > 0 ? `
+              <div class="calm-comp-subsec">
+                <span class="calm-sec-label">Skills</span>
+                <div class="calm-comp-chips">
+                  ${compSkills.map(sk => {
+                    const skName = sk.name || sk.id || 'Skill';
+                    const skBonus = Number(sk.total ?? sk.bonus ?? 0) || 0;
+                    return `<button type="button" class="calm-comp-skill-btn calm-rollable" data-action="combat:roll-companion-check" data-kind="skill" data-label="${_escAttr(skName)}" data-bonus="${_escAttr(skBonus)}">${_escHtml(skName)} <span class="calm-num">${_escHtml(_fmtSigned(skBonus))}</span></button>`;
+                  }).join('')}
+                </div>
+              </div>
+            ` : ''}
+            ${(compSpecials.length > 0 || compFeats.length > 0 || compTricks.length > 0) ? `
+              <div class="calm-comp-subsec">
+                <span class="calm-sec-label">Traits, Feats &amp; Tricks</span>
+                <div class="calm-comp-chips">
+                  ${compSpecials.map(sa => `<span class="calm-comp-tag is-special" title="${_escAttr(typeof sa === 'object' ? (sa.text || sa.summary || sa.name || '') : sa)}">✨ ${_escHtml(typeof sa === 'object' ? (sa.name || 'Trait') : sa)}</span>`).join('')}
+                  ${compFeats.map(ft => `<span class="calm-comp-tag is-feat">⚔️ ${_escHtml(typeof ft === 'object' ? (ft.name || 'Feat') : ft)}</span>`).join('')}
+                  ${compTricks.map(tr => `<span class="calm-comp-tag is-trick">🐾 ${_escHtml(tr)}</span>`).join('')}
+                </div>
               </div>
             ` : ''}
           </div>
@@ -1342,11 +1394,10 @@
         }
 
         return `
-          <div class="calm-play-row${isSelected ? ' selected' : ''}${isAlreadyCast ? ' spent' : ''}"
+          <div class="calm-play-row calm-row-clean${isSelected ? ' selected' : ''}${isAlreadyCast ? ' spent' : ''}"
             data-action="play:select-spell"
             data-spell-name="${_escAttr(sp.name)}"
             data-source-key="${_escAttr(srcKey)}">
-            <button type="button" class="calm-info-btn" data-action="play:spell-info" data-spell-idx="${_escAttr(idxInAll)}" data-spell-name="${_escAttr(sp.name)}" data-source-key="${_escAttr(srcKey)}" title="Spell details">ⓘ</button>
             <div class="calm-play-row-main">
               <div class="calm-play-row-top">
                 <span class="calm-row-name">${_escHtml(sp.name)}</span>
@@ -1523,14 +1574,12 @@
           const blk = (m.effects || []).find(e => e && e.type === 'roll' && (!e.kind || e.kind === 'Damage'));
           const dice = blk?.dice || m.damageDice || '';
           const rawDesc = String(m.shortDescription || m.benefit || m.notes || '').trim();
-          const hasLongDesc = rawDesc.length > 72;
           const summary = [dice ? `+${dice}` : '', rawDesc ? (rawDesc.length > 160 ? rawDesc.slice(0, 157) + '…' : rawDesc) : '']
             .filter(Boolean).join(' · ') || disc;
 
           return `
-            <div class="calm-play-row calm-man-row${expended ? ' spent' : ''}${hasLongDesc ? '' : ' calm-man-no-info'}">
-              ${hasLongDesc ? `<button type="button" class="calm-info-btn" data-action="play:maneuver-info" data-idx="${_escAttr(idx)}" title="Maneuver details">ⓘ</button>` : '<span class="calm-info-spacer" aria-hidden="true"></span>'}
-              <div class="calm-play-row-main">
+            <div class="calm-play-row calm-row-clean calm-man-row${expended ? ' spent' : ''}">
+              <div class="calm-play-row-main" role="button" tabindex="0" data-action="play:maneuver-info" data-idx="${_escAttr(idx)}">
                 <div class="calm-play-row-top">
                   <span class="calm-row-name">${_escHtml(m.name)}</span>
                   <span class="calm-src-tag">${_escHtml(disc)}</span>
@@ -2085,6 +2134,7 @@
     };
     const currentIds = Array.from(slots.cardsGrid.children).map(el => el.getAttribute('data-card-id'));
     const orderDiffers = currentIds.length !== cfg.order.length || cfg.order.some((id, idx) => currentIds[idx] !== id);
+    const hiddenSet = new Set(Array.isArray(cfg.hidden) ? cfg.hidden : []);
     cfg.order.forEach((id, idx) => {
       const el = slotById[id];
       if (!el) return;
@@ -2093,7 +2143,7 @@
       el.classList.toggle('calm-span-full', !isHalf);
       el.style.order = String(idx);
       const hasContent = _slotHasContent[id] !== undefined ? _slotHasContent[id] : Boolean(el.firstChild);
-      el.hidden = !hasContent;
+      el.hidden = !hasContent || hiddenSet.has(id);
       if (orderDiffers) {
         slots.cardsGrid.appendChild(el);
       }
@@ -2629,6 +2679,8 @@
           prefix: 'play',
           visibleOrder,
           spans: cfg.spans,
+          hidden: cfg.hidden,
+          allowHide: true,
           cardMeta: CARD_META
         });
       }
@@ -2704,6 +2756,21 @@
       if (!doc || !DEFAULT_CARD_ORDER.includes(cardId)) return;
       const cfg = _getCardLayout(doc);
       cfg.spans[cardId] = span;
+      _saveCardLayout(doc, cfg);
+      const mount = document.getElementById('calm-play-root');
+      if (mount) _applyCardLayout(doc, _ensurePlayShell(mount));
+      _refreshOpenLayoutPopover(doc, null);
+    });
+
+    root.Actions.register('play:layout-toggle', (_el, data) => {
+      const doc = _getDoc();
+      const cardId = data && data.cardId;
+      if (!doc || !DEFAULT_CARD_ORDER.includes(cardId)) return;
+      const cfg = _getCardLayout(doc);
+      const hid = new Set(Array.isArray(cfg.hidden) ? cfg.hidden : []);
+      if (hid.has(cardId)) hid.delete(cardId);
+      else hid.add(cardId);
+      cfg.hidden = Array.from(hid);
       _saveCardLayout(doc, cfg);
       const mount = document.getElementById('calm-play-root');
       if (mount) _applyCardLayout(doc, _ensurePlayShell(mount));

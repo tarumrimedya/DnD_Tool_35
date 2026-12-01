@@ -17608,6 +17608,33 @@
       Actions.register('combat:roll-companion-tactical', (el, data, event) => {
         if (data.tactical) rollCompanionTactical(data.tactical);
       });
+      Actions.register('combat:roll-companion-check', (el, data, event) => {
+        const comp = typeof getActiveCombatCompanion === 'function' ? getActiveCombatCompanion() : null;
+        const compName = comp?.name || 'Companion';
+        const label = String((data && data.label) || 'Check');
+        const kind = String((data && data.kind) || 'check');
+        const bonus = Number(data && data.bonus) || 0;
+        const d20 = Math.floor(Math.random() * 20) + 1;
+        const total = d20 + bonus;
+        const icon = kind === 'init' ? '⚡' : (kind === 'save' ? '🛡️' : '🐾');
+        const emitToast = () => {
+          if (typeof showDiceTopToast === 'function') {
+            const escName = typeof UI !== 'undefined' && typeof UI.escapeHtml === 'function' ? UI.escapeHtml(compName) : compName;
+            const escLbl = typeof UI !== 'undefined' && typeof UI.escapeHtml === 'function' ? UI.escapeHtml(label) : label;
+            showDiceTopToast({
+              icon,
+              title: `${escName} ${escLbl}`,
+              breakdown: `d20: ${d20} ${bonus >= 0 ? '+ ' + bonus : '- ' + Math.abs(bonus)}`,
+              total
+            });
+          }
+        };
+        if (window.Dice3D && typeof window.Dice3D.roll === 'function') {
+          window.Dice3D.roll([{ type: 'd20', value: d20 }], emitToast);
+        } else {
+          emitToast();
+        }
+      });
       Actions.register('combat:open-wild-shape-modal', (el, data, event) => {
         openWildShapeModal();
       });

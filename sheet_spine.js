@@ -131,7 +131,10 @@
 
   function _readPinPref() {
     try {
-      return localStorage.getItem(STORAGE_RIGHT_PIN_KEY) === '1';
+      const saved = localStorage.getItem(STORAGE_RIGHT_PIN_KEY);
+      if (saved === '1') return true;
+      if (saved === '0') return false;
+      return typeof window !== 'undefined' && window.innerWidth >= 1280;
     } catch (err) {
       if (typeof reportError === 'function') reportError('sheet_spine:pinPref', err);
       return false;
@@ -214,7 +217,7 @@
       </nav>
       <div class="calm-tb-right">
         <button type="button" id="calm-dice-fab" class="calm-tb-btn calm-tb-dice${isDockOpen ? ' active' : ''}" data-action="calm:dice-toggle" aria-expanded="${isDockOpen ? 'true' : 'false'}" title="Open Live Roll Log &amp; 3D Dice Tray">
-          ${d20BtnSvg}<span>Dice &amp; Log</span>${hasLiveResult && !isDockOpen ? '<span class="calm-live-dot" aria-hidden="true"></span>' : ''}
+          ${d20BtnSvg}<span>Dice &amp; Logs</span>${hasLiveResult && !isDockOpen ? '<span class="calm-live-dot" aria-hidden="true"></span>' : ''}
         </button>
         <button type="button" class="calm-tb-btn" data-action="hud:open-quest-notebook" title="Open Quest Logs &amp; Mindmap">📝 Notes</button>
         <button type="button" class="calm-tb-btn" data-action="hud:open-settings-modal" title="Settings, Theme (${_escAttr(themeLabel)}) &amp; Dice Speed">⚙️</button>
@@ -607,7 +610,7 @@
     const dockHeadHtml = `
       <div class="calm-dock-head">
         <div class="calm-dock-tabs" role="tablist" aria-label="Right Dock Mode">
-          <button type="button" role="tab" aria-selected="${_rightTab === 'live' ? 'true' : 'false'}" class="calm-dock-tab${_rightTab === 'live' ? ' active' : ''}" data-action="calm:right-tab" data-tab="live">📊 Live</button>
+          <button type="button" role="tab" aria-selected="${_rightTab === 'live' ? 'true' : 'false'}" class="calm-dock-tab${_rightTab === 'live' ? ' active' : ''}" data-action="calm:right-tab" data-tab="live">📜 Logs</button>
           <button type="button" role="tab" aria-selected="${_rightTab === 'dice' ? 'true' : 'false'}" class="calm-dock-tab${_rightTab === 'dice' ? ' active' : ''}" data-action="calm:right-tab" data-tab="dice">${d20TabSvg} Dice</button>
         </div>
         <button type="button" class="calm-btn-s" style="height:24px; padding:0 8px;" data-action="calm:unpin-right" title="Close Right Dock">✕</button>

@@ -823,7 +823,12 @@
     const acfChip = acfLabel
       ? `<button type="button" class="calm-tool-btn calm-tool-btn-sm" data-action="spells:open-spontaneous-config" title="Configure Divine Spontaneous Casting">${_escHtml(acfLabel)}${locked ? ' 🔒' : ''}</button>`
       : '';
-    const domChip = `<button type="button" class="calm-tool-btn calm-tool-btn-sm" data-action="spells:open-domain-picker-modal" title="Manage Cleric Domains">${doms.length > 0 ? _escHtml(doms.join(' / ')) : '+ Domains'}</button>`;
+    const canUseDomains = (root.RuleEngine && typeof root.RuleEngine.hasDomainCapability === 'function')
+      ? root.RuleEngine.hasDomainCapability(doc, { allowLazyLoad: false })
+      : (doms.length > 0);
+    const domChip = (canUseDomains || doms.length > 0)
+      ? `<button type="button" class="calm-tool-btn calm-tool-btn-sm" data-action="spells:open-domain-picker-modal" title="Manage Cleric Domains">${doms.length > 0 ? _escHtml(doms.join(' / ')) : '+ Domains'}</button>`
+      : '';
 
     const spells = Array.isArray(doc?.spellcasting?.divineSpells) ? doc.spellcasting.divineSpells : [];
     const unlockedLvls = slots.filter(s => s && ((Number(s.daily) || 0) > 0 || (Number(s.domainDaily) || 0) > 0)).map(s => Number(s.level));
@@ -956,7 +961,7 @@
           return String(item.type || '').toLowerCase().includes(typeFilter);
         });
 
-        const knownRows = knownAll.map(({ item, idx, isStance }) => {
+        const buildKnownRowHtml = ({ item, idx, isStance }) => {
           const nm = String(item.name || '');
           const isReadied = !isStance && readiedNames.has(nm.toLowerCase().trim());
           const isActStance = isStance && activeStance.toLowerCase() === nm.toLowerCase().trim();
@@ -979,7 +984,51 @@
             moreTitle: 'Library options',
             moreData: { pool: isStance ? 'stance' : 'known', name: nm, idx }
           });
-        }).join('');
+        };
+
+        const maneuverItems = knownAll.filter(x => !x.isStance);
+        const stanceItems = knownAll.filter(x => x.isStance);
+        const byLvl = {};
+        let highestKnownLvl = 0;
+        maneuverItems.forEach(entry => {
+          const lv = Math.max(1, Number(entry.item.level) || 1);
+          if (lv > highestKnownLvl) highestKnownLvl = lv;
+          if (!byLvl[lv]) byLvl[lv] = [];
+          byLvl[lv].push(entry);
+        });
+        const maxGroupLvl = Math.max(Number(init.maxManeuverLvl) || 1, highestKnownLvl, 1);
+        const groupsParts = [];
+
+        if (typeFilter !== 'stance') {
+          for (let lv = 1; lv <= maxGroupLvl; lv++) {
+            const itemsAtLv = byLvl[lv] || [];
+            if ((typeFilter !== 'all' || _state.search.trim().length > 0) && itemsAtLv.length === 0) continue;
+            if (itemsAtLv.length === 0 && lv > (init.maxManeuverLvl || 1)) continue;
+            const totalKnownAtLv = known.filter(m => m && Math.max(1, Number(m.level) || 1) === lv).length;
+            const countText = `${totalKnownAtLv} known`;
+            const headHtml = root.UI.Calm.buildLevelHeadHtml({
+              title: `Lv ${lv}`,
+              dcText: `IL ${lv * 2 - 1}+`,
+              slotPills: [`<span class="calm-slot-pill">${_escHtml(countText)}</span>`],
+              rightHtml: `<button type="button" class="calm-tool-btn calm-tool-btn-sm" data-action="spells:open-maneuver-picker" data-picker-type="Maneuver" data-level="${_escAttr(lv)}">+ Learn</button>`
+            });
+            const rowsHtml = itemsAtLv.map(buildKnownRowHtml).join('');
+            groupsParts.push(`<div class="calm-spell-lvl-group">${headHtml}<div class="calm-spell-rows">${rowsHtml || '<div class="calm-empty-note">No Level ' + _escHtml(lv) + ' maneuvers known yet.</div>'}</div></div>`);
+          }
+        }
+
+        if (typeFilter === 'all' || typeFilter === 'stance') {
+          if (!_state.search.trim() || stanceItems.length > 0) {
+            const stHeadHtml = root.UI.Calm.buildLevelHeadHtml({
+              title: 'Stances',
+              dcText: 'Always Active',
+              slotPills: [`<span class="calm-slot-pill">${_escHtml(stances.length)}/${_escHtml(init.maxKnownStances || 0)} known</span>`],
+              rightHtml: '<button type="button" class="calm-tool-btn calm-tool-btn-sm" data-action="spells:open-maneuver-picker" data-picker-type="Stance" data-level="all">+ Learn</button>'
+            });
+            const stRowsHtml = stanceItems.map(buildKnownRowHtml).join('');
+            groupsParts.push(`<div class="calm-spell-lvl-group">${stHeadHtml}<div class="calm-spell-rows">${stRowsHtml || '<div class="calm-empty-note">No stances known yet.</div>'}</div></div>`);
+          }
+        }
 
         const typeChips = [
           { id: 'all', label: 'All' },
@@ -992,7 +1041,7 @@
         knownSectionHtml = `
           <div class="calm-prep-known-pool">
             <div class="calm-seg-track calm-prep-type-track">${typeChips}</div>
-            <div class="calm-spell-rows">${knownRows || '<div class="calm-empty-note">No maneuvers match this filter.</div>'}</div>
+            ${groupsParts.join('') || '<div class="calm-empty-note">No maneuvers match this filter.</div>'}
           </div>
         `;
       }
@@ -1018,9 +1067,10 @@
         <div class="calm-prep-card-head">
           <div class="calm-prep-head-left">
             <span class="calm-card-title">⚔️ Martial Maneuvers &amp; Stances</span>
-            <span class="calm-prep-vital calm-num">${_escHtml(init.adeptClass)} · IL ${_escHtml(init.il)} · Max L${_escHtml(init.maxManeuverLvl)}</span>
+            <span class="calm-prep-vital calm-num">${_escHtml(init.adeptClass)} · IL ${_escHtml(init.il)} · Max L${_escHtml(init.maxManeuverLvl)} · Known ${_escHtml(known.length)}/${_escHtml(init.maxKnownManeuvers || 0)} · Stances ${_escHtml(stances.length)}/${_escHtml(init.maxKnownStances || 0)}</span>
           </div>
           <div class="calm-prep-head-right">
+            <button type="button" class="calm-tool-btn calm-tool-btn-sm" data-action="spells:open-maneuver-picker" data-picker-type="Maneuver" data-level="all">+ Learn</button>
             <button type="button" class="calm-tool-btn calm-tool-btn-sm" data-action="spells:open-ready-maneuver-modal" data-slot-idx="0">+ Ready</button>
             <button type="button" class="calm-collapse-btn" data-action="prep:toggle-collapse" data-card="martial" aria-expanded="${isCollapsed ? 'false' : 'true'}">${_escHtml(colLbl)}</button>
           </div>
@@ -1426,6 +1476,10 @@
     }
     if (!_isPrepLensActive()) return;
 
+    const savedScrollY = (typeof window !== 'undefined' && Array.isArray(onlySlots) && onlySlots.length > 0)
+      ? window.scrollY
+      : null;
+
     const doc = _getDoc();
     if (!doc) return;
     const sig = _getCharSignature(doc);
@@ -1464,6 +1518,9 @@
       });
     });
     _dirtyCards.clear();
+    if (savedScrollY !== null && typeof window !== 'undefined' && typeof window.scrollTo === 'function' && Math.abs(window.scrollY - savedScrollY) > 2) {
+      window.scrollTo(window.scrollX || 0, savedScrollY);
+    }
   }
 
   function scheduleRender(opts) {
@@ -1976,7 +2033,7 @@
       const nm = String((data && data.name) || '');
       const isStance = pool === 'stance';
       const items = [
-        !isStance ? `<button type="button" class="calm-pop-menu-btn" data-action="spells:toggle-maneuver-readied" data-name="${_escAttr(escape(nm))}"><span>⚔️ ${_escHtml(pool === 'readied' ? 'Unready from Deck' : 'Ready in Deck')}</span></button>` : '',
+        pool === 'readied' ? `<button type="button" class="calm-pop-menu-btn" data-action="spells:toggle-maneuver-readied" data-name="${_escAttr(escape(nm))}"><span>⚔️ Unready from Deck</span></button>` : '',
         `<button type="button" class="calm-pop-menu-btn" data-action="spells:delete-maneuver" data-name="${_escAttr(escape(nm))}" data-stance="${isStance ? 'true' : 'false'}"><span>🗑️ Forget</span></button>`
       ].filter(Boolean).join('');
       _showPopover(el, nm || 'Maneuver', `<div class="calm-pop-menu-list">${items}</div>`);

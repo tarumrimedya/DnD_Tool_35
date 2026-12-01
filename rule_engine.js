@@ -5894,6 +5894,14 @@ const RuleEngine = {
         if (colonHead && !/^(Benefit|Normal|Special|Prerequisite|Prerequisites|Save|Range|Duration|Effect|Target|Casting Time)$/i.test(colonHead[1].trim())) {
           inferredName = colonHead[1].trim();
           bodyText = colonHead[2].trim();
+        } else {
+          const commaHead = fullInput.match(/^([A-Za-z][A-Za-z0-9'’\-\s]{2,42}),\s+(?=(?:dmg|damage|deals?|\d+d\d+|[+\-]\d+|dc\b|save\b|gains?\b|grants?\b))/i);
+          if (commaHead) {
+            const candHead = commaHead[1].trim();
+            if (!/^(?:when|while|if|once|each|per|every|after|before|until|unless|during|as|at|on|in|for|by|with|without|against|vs\.?|deals?|gains?|grants?|takes?)\b/i.test(candHead)) {
+              inferredName = candHead.replace(/(^|[\s\-])([a-z])/g, (_, pre, ch) => pre + ch.toUpperCase());
+            }
+          }
         }
       }
     }
@@ -6417,6 +6425,52 @@ const RuleEngine = {
         effects.push(wrapQualifier(rBlk, tailQual));
         recordSpan(dm.index, dm[0].length);
       }
+
+      // 7a. Standalone / Shorthand Damage Dice ("dragon breath, dmg 4d8", "dmg 4d8 fire", "deals 4d8 fire damage")
+      const isAlreadyCovered = (start, end) => (
+        (activePowerSpan && start < activePowerSpan[1] && end > activePowerSpan[0])
+        || matchedSpans.some(([s, e]) => start < e && end > s)
+      );
+      const dmgNorm = {
+        acid: 'Acid', fire: 'Fire', cold: 'Cold', electricity: 'Electricity', electric: 'Electricity',
+        lightning: 'Electricity', sonic: 'Sonic', force: 'Force', positive: 'Positive', negative: 'Negative',
+        holy: 'Holy', unholy: 'Unholy', divine: 'Divine', precision: 'Precision', sneak: 'Precision',
+        slashing: 'Slashing', piercing: 'Piercing', bludgeoning: 'Bludgeoning', untyped: 'Untyped'
+      };
+      const standalonePrefixRx = /\b(?:dmg|damage)\s*[:=]?\s*(\d+)d(\d+)(?:\s*([+-]\s*\d+))?(?:\s+(acid|fire|cold|electricity|electric|lightning|sonic|force|positive|negative|holy|unholy|divine|precision|sneak|slashing|piercing|bludgeoning|untyped))?/gi;
+      while ((dm = standalonePrefixRx.exec(cleanProse))) {
+        const end = dm.index + dm[0].length;
+        if (isAlreadyCovered(dm.index, end)) continue;
+        const dtKey = (dm[4] || 'untyped').toLowerCase();
+        effects.push({
+          type: 'roll',
+          kind: 'Damage',
+          count: Number(dm[1]) || 1,
+          die: 'd' + dm[2],
+          flat: dm[3] ? (Number(dm[3].replace(/\s+/g, '')) || 0) : 0,
+          dmgType: dmgNorm[dtKey] || 'Untyped',
+          scaling: 'flat'
+        });
+        recordSpan(dm.index, dm[0].length);
+      }
+      const standaloneSuffixRx = /\b(?:deals?\s+)?(\d+)d(\d+)(?:\s*([+-]\s*\d+))?\s+(?:points?\s+of\s+)?(?:(acid|fire|cold|electricity|electric|lightning|sonic|force|positive|negative|holy|unholy|divine|precision|sneak|slashing|piercing|bludgeoning|untyped)\s+)?(?:damage|dmg)\b(?:\s+(?:against\s+[^.;,()]+|vs\.?\s+[^.;,()]+|when\s+[^.;,()]+|while\s+[^.;,()]+))?/gi;
+      while ((dm = standaloneSuffixRx.exec(cleanProse))) {
+        const end = dm.index + dm[0].length;
+        if (isAlreadyCovered(dm.index, end)) continue;
+        const dtKey = (dm[4] || 'untyped').toLowerCase();
+        const tailQual = (dm[0].match(/\b(?:against\s+[^.;,()]+|vs\.?\s+[^.;,()]+|when\s+[^.;,()]+|while\s+[^.;,()]+)$/i) || [])[0] || '';
+        const rBlk = {
+          type: 'roll',
+          kind: 'Damage',
+          count: Number(dm[1]) || 1,
+          die: 'd' + dm[2],
+          flat: dm[3] ? (Number(dm[3].replace(/\s+/g, '')) || 0) : 0,
+          dmgType: dmgNorm[dtKey] || 'Untyped',
+          scaling: 'flat'
+        };
+        effects.push(wrapQualifier(rBlk, tailQual));
+        recordSpan(dm.index, dm[0].length);
+      }
     }
 
     // 7b. Flat Temporary HP ("gain 15 temporary HP" / "15 temporary hit points")
@@ -6506,7 +6560,7 @@ const RuleEngine = {
     // Clause-level coverage diagnostics (prevents swallowing complex trailing clauses in multi-sentence rules)
     const matchedClauses = [];
     const unparsedClauses = [];
-    const MECH_SIGNAL_RX = /\b(?:bonus|penalty|\d+d\d+|[+\-–−]\d+|swift\s+action|immediate\s+action|move\s+action|standard\s+action|full-round\s+action|free\s+action|extra\s+(?:melee\s+|ranged\s+)?attack|additional\s+attack|saving\s+throw|fortitude|reflex|(?<!\bat\s)will\s+save|armor\s+class|\bac\b|reroll|immun(?:e|ity)|resistance|damage\s+reduction|spell\s+resistance|instead\s+of|in\s+place\s+of|temporary\s+(?:hit\s+points?|hp)|fast\s+healing|regeneration|touch\s+attack|ray\s+of)\b/i;
+    const MECH_SIGNAL_RX = /(?:\/\s*(?:caster\s+)?(?:level|lvl|cl)\b|\b(?:bonus|penalty|\d+d\d+|[+\-–−]\d+|per\s+(?:caster\s+|character\s+|class\s+)?level|swift\s+action|immediate\s+action|move\s+action|standard\s+action|full-round\s+action|free\s+action|extra\s+(?:melee\s+|ranged\s+)?attack|additional\s+attack|saving\s+throw|fortitude|reflex|(?<!\bat\s)will\s+save|armor\s+class|\bac\b|reroll|immun(?:e|ity)|resistance|damage\s+reduction|spell\s+resistance|instead\s+of|in\s+place\s+of|temporary\s+(?:hit\s+points?|hp)|fast\s+healing|regeneration|touch\s+attack|ray\s+of)\b)/i;
     const COND_REMNANT_RX = /\b(?:while|when|whenever|if\s+(?:you|the|your|a|an|it)|vs\.?|against|during|as\s+long\s+as|only\s+(?:while|when|if|in|on|against))\b/i;
     const hasWhenBlock = effects.some(b => b && b.type === 'when');
     let searchCursor = 0;
@@ -19332,23 +19386,7 @@ const RuleEngine = {
     const wisMod = this.getAbilityMod(wisVal);
     const divClMode = isDivBoon ? 'Character Level (Homebrew)' : rawClMode;
 
-    const hasDomainCap = (() => {
-      const rNames = [];
-      activeProg.forEach(p => { if (p.className || p.class) rNames.push(String(p.className || p.class).toLowerCase().trim()); });
-      if (rNames.length === 0 && Array.isArray(w.classProgression)) {
-        w.classProgression.forEach(cp => { if (cp?.className || cp?.name) rNames.push(String(cp.className || cp.name).toLowerCase().trim()); });
-      }
-      if (rNames.length === 0 && typeof w.classes === 'string' && w.classes) {
-        w.classes.split(/[\/,]/).forEach(s => rNames.push(s.toLowerCase().trim()));
-      }
-      if (rNames.length === 0 && typeof w.class === 'string' && w.class) {
-        rNames.push(w.class.toLowerCase().trim());
-      }
-      if (rNames.some(c => ['cleric', 'creric', 'priest', 'radiant servant', 'contemplative', 'church inquisitor', 'divine oracle', 'warpriest'].some(k => c.includes(k)))) {
-        return true;
-      }
-      return chosenDomains.length > 0;
-    })();
+    const hasDomainCap = this.hasDomainCapability(w, { chosenDomains, allowLazyLoad: false });
 
     // 4. Pure Slot Calculations
     const primaryCasterTradition = ((wizLvls > 0 || hasPrepared) && prepCl >= spontCl && prepCl >= divCl && prepCl > 0)
@@ -20289,6 +20327,71 @@ const RuleEngine = {
         activeStance: canKeepManeuvers ? (w.tomeOfBattle?.activeStance || w.activeStance || '') : ''
       }
     };
+  },
+
+  /**
+   * Pure V3 domain capability resolver (Workstream 2).
+   * Reads `spellcasting.domainsCount` / `bonusDomains` / `domainSlotsPerLevel` from V3 class definitions
+   * so Clerics & domain PrCs grant domain slots while pure Druid/Paladin/Ranger/Blackguard return false.
+   */
+  hasDomainCapability(char, opts = {}) {
+    if (!char || typeof char !== 'object') return false;
+    const allowLazy = opts.allowLazyLoad !== undefined ? Boolean(opts.allowLazyLoad) : false;
+    const rawNames = [];
+    if (typeof this.getActiveClassLevels === 'function') {
+      const clsMap = this.getActiveClassLevels(char, { includeNpc: true });
+      Object.entries(clsMap).forEach(([cName, cLvl]) => {
+        if (cName && (Number(cLvl) || 0) > 0) rawNames.push(String(cName).trim());
+      });
+    }
+    if (rawNames.length === 0 && Array.isArray(char.levelProgression)) {
+      char.levelProgression.filter(p => p && p.active !== false).forEach(p => {
+        const nm = p.className || p.class;
+        if (nm) rawNames.push(String(nm).trim());
+      });
+    }
+    if (rawNames.length === 0 && Array.isArray(char.classProgression)) {
+      char.classProgression.forEach(cp => {
+        const nm = cp?.className || cp?.name;
+        if (nm) rawNames.push(String(nm).trim());
+      });
+    }
+    if (rawNames.length === 0 && typeof char.classes === 'string' && char.classes) {
+      char.classes.split(/[\/,]/).forEach(s => { if (s.trim()) rawNames.push(s.trim()); });
+    }
+    if (rawNames.length === 0 && typeof char.class === 'string' && char.class) {
+      rawNames.push(char.class.trim());
+    }
+
+    let explicitAny = false;
+    for (const cName of rawNames) {
+      const cDef = typeof this.getClassDef === 'function' ? this.getClassDef(cName, char, { allowLazyLoad: allowLazy }) : null;
+      const rawRec = cDef?.raw || cDef;
+      const sc = rawRec?.spellcasting || cDef?.casting || rawRec?.casting || null;
+      if (sc && (sc.domainsCount !== undefined || sc.bonusDomains !== undefined || sc.domainSlotsPerLevel !== undefined)) {
+        explicitAny = true;
+        if ((Number(sc.domainsCount) || 0) > 0 || (Number(sc.bonusDomains) || 0) > 0 || (Number(sc.domainSlotsPerLevel) || 0) > 0) {
+          return true;
+        }
+        continue;
+      }
+      const low = cName.toLowerCase();
+      if (['cleric', 'cloistered', 'radiant servant', 'contemplative', 'church inquisitor', 'divine oracle', 'warpriest'].some(k => low.includes(k))) {
+        return true;
+      }
+    }
+
+    const chosenDoms = Array.isArray(opts.chosenDomains)
+      ? opts.chosenDomains.filter(Boolean)
+      : (Array.isArray(char.spellcasting?.domains) ? char.spellcasting.domains.filter(Boolean) : []);
+    if (chosenDoms.length > 0 && !explicitAny) {
+      return true;
+    }
+    // Check explicit divineSlots.domainDaily only if no explicit V3 class said 0 domains
+    if (!explicitAny && Array.isArray(char.spellcasting?.divineSlots) && char.spellcasting.divineSlots.some(s => (Number(s?.domainDaily) || 0) > 0)) {
+      return true;
+    }
+    return false;
   },
 
   /**

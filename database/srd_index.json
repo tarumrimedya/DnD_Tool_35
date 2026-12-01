@@ -1,7 +1,7 @@
 {
   "schemaVersion": 3,
   "version": "3.0.0",
-  "compendiumHash": "19e40bb18bd3999b",
+  "compendiumHash": "a6c6bfffdc0a7ad9",
   "generatedAt": "2026-11-15T19:43:51.694Z",
   "totalEntries": 8004,
   "chunks": {
@@ -20,7 +20,7 @@
     "srd_classes_races.json": {
       "count": 337,
       "bytes": 1678585,
-      "hash": "8011a1f7bc0f44bd",
+      "hash": "c7342325bdba1e6a",
       "eagerLoad": true
     },
     "srd_combat_rules.json": {
@@ -32,7 +32,7 @@
     "srd_spells.json": {
       "count": 698,
       "bytes": 1954627,
-      "hash": "afc914bb83651635",
+      "hash": "dc8e0c8f65a35299",
       "eagerLoad": true
     },
     "srd_monsters.json": {
@@ -98,7 +98,7 @@
     },
     "srd_classes_splat.json": {
       "count": 416,
-      "hash": "98acbe7daedc35d9",
+      "hash": "4b5bed5d4c9b0e7c",
       "bytes": 1214878,
       "eagerLoad": false
     },
