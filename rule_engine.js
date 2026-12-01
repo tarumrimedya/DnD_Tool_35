@@ -167,202 +167,336 @@ const RuleEngine = {
     return s;
   },
 
+  _CL_CHAOTIC_SPELLS: new Set(['protection from law', 'magic circle against law', 'chaos hammer', 'word of chaos', 'cloak of chaos', 'dispel law', 'summon monster (chaotic)']),
+  _CL_LAWFUL_SPELLS: new Set(['protection from chaos', 'magic circle against chaos', "order's wrath", 'dictum', 'shield of law', 'dispel chaos', 'calm emotions']),
+  _CL_GOOD_SPELLS: new Set(['protection from evil', 'magic circle against evil', 'aid', 'holy smite', 'holy word', 'holy aura', 'dispel evil', 'bless water', 'consecrate', 'hallow']),
+  _CL_EVIL_SPELLS: new Set(['protection from good', 'magic circle against good', 'unholy blight', 'blasphemy', 'unholy aura', 'dispel good', 'curse water', 'desecrate', 'unhallow', 'death knell', 'animate dead', 'create undead', 'create greater undead']),
+
+  /**
+   * Initialize a per-derive scratch cache for the active character evaluation pass.
+   * Re-entrant calls increment `depth` so nested helpers never tear down an outer cache prematurely.
+   */
+  _beginDeriveCache(workingChar, customDb) {
+    if (this._deriveCache) {
+      this._deriveCache.depth += 1;
+      return false;
+    }
+    const dbArr = Array.isArray(customDb) ? customDb : (Array.isArray(this._activeCustomDb) ? this._activeCustomDb : null);
+    this._deriveCache = {
+      depth: 1,
+      version: 1,
+      charRef: workingChar || null,
+      customDbRef: dbArr,
+      customDbLen: dbArr ? dbArr.length : 0,
+      customDbById: null,
+      customDbByName: null,
+      formulaBase: null,
+      formulaBaseVersion: -1,
+      masterDbRaw: new Map(),
+      masterDbEval: new Map(),
+      ruleFlags: null,
+      ruleFlagsVersion: -1,
+      clBonusCandidates: null,
+      clBonusCandidatesVersion: -1
+    };
+    return true;
+  },
+
+  _bumpDeriveCacheVersion() {
+    if (!this._deriveCache) return;
+    this._deriveCache.version += 1;
+    this._deriveCache.masterDbEval.clear();
+  },
+
+  _endDeriveCache() {
+    if (!this._deriveCache) return;
+    this._deriveCache.depth -= 1;
+    if (this._deriveCache.depth <= 0) {
+      this._deriveCache = null;
+    }
+  },
+
+  _getCustomDbIndex(db) {
+    if (!Array.isArray(db) || db.length === 0) return null;
+    const cache = this._deriveCache;
+    if (!cache) return null;
+    if (cache.customDbRef !== db || cache.customDbLen !== db.length) {
+      cache.customDbRef = db;
+      cache.customDbLen = db.length;
+      cache.customDbById = null;
+      cache.customDbByName = null;
+    }
+    if (!cache.customDbById || !cache.customDbByName) {
+      const byId = new Map();
+      const byName = new Map();
+      const pushName = (k, entry) => {
+        if (!k) return;
+        let arr = byName.get(k);
+        if (!arr) { arr = []; byName.set(k, arr); }
+        arr.push(entry);
+      };
+      for (let i = 0; i < db.length; i++) {
+        const m = db[i];
+        if (!m || typeof m !== 'object') continue;
+        if (m.id && !byId.has(m.id)) byId.set(m.id, m);
+        if (m.name) pushName(String(m.name).toLowerCase().trim(), m);
+        if (m.masterDbName) pushName(String(m.masterDbName).toLowerCase().trim(), m);
+        if (Array.isArray(m.aliases)) {
+          for (let j = 0; j < m.aliases.length; j++) {
+            const ak = String(m.aliases[j] || '').toLowerCase().trim();
+            if (ak) pushName(ak, m);
+          }
+        }
+      }
+      cache.customDbById = byId;
+      cache.customDbByName = byName;
+    }
+    return cache;
+  },
+
   // Build live formula evaluation context from a character object
   buildFormulaContext(character, extra = {}) {
     const ch = character || this._activeCharacter || (typeof window !== 'undefined' ? window.character : null) || {};
-    const hasProgRows = Array.isArray(ch.levelProgression) && ch.levelProgression.length > 0;
-    const activeProg = hasProgRows
-      ? ch.levelProgression.filter(r => r && r.active !== false)
-      : [];
-    const level = hasProgRows ? activeProg.length : (Math.max(1, Number(ch.level) || 1));
-    const cl = Math.max(1, Number(ch.spellcasting?.cl ?? ch.casterLevel) || level);
-    const ml = Math.max(1, Number(ch.psionics?.manifesterLevel ?? ch.psionics?.ml ?? ch.manifesterLevel) || cl);
-    const il = Math.max(1, Number(ch.initiatorLevel ?? ch.martial?.initiatorLevel) || level);
-    const ebl = Math.max(1, Number(ch.pactMagic?.effectiveBinderLevel ?? ch.pact?.effectiveBinderLevel ?? ch.pactMagic?.binderLevel) || level);
-    const ecl = Math.max(level, Number(ch.ecl) || (level + (Number(ch.levelAdjustment) || 0)));
-    const bab = Number(ch.bab) || 0;
+    const ext = (extra && typeof extra === 'object') ? extra : {};
+    const cache = this._deriveCache;
+    let base = (cache && cache.charRef === ch && cache.formulaBaseVersion === cache.version) ? cache.formulaBase : null;
 
-    const classLevels = {};
-    const canonicalClassLevels = {};
-    const addClassLvl = (rawName, count) => {
-      const rawC = String(rawName || '').toLowerCase().trim();
-      const cnt = Number(count) || 0;
-      if (!rawC || cnt <= 0) return;
-      canonicalClassLevels[rawC] = (canonicalClassLevels[rawC] || 0) + cnt;
-      classLevels[rawC] = (classLevels[rawC] || 0) + cnt;
-      const cKey = rawC.replace(/[\s-]+/g, '_');
-      if (cKey !== rawC) classLevels[cKey] = classLevels[rawC];
-      const hyphKey = rawC.replace(/\s+/g, '-');
-      if (hyphKey !== rawC && hyphKey !== cKey) classLevels[hyphKey] = classLevels[rawC];
-      const strippedBase = rawC.replace(/\s*\([^)]+\)\s*/g, '').trim();
-      if (strippedBase && strippedBase !== rawC) {
-        classLevels[strippedBase] = (classLevels[strippedBase] || 0) + cnt;
+    if (!base) {
+      const hasProgRows = Array.isArray(ch.levelProgression) && ch.levelProgression.length > 0;
+      const activeProg = hasProgRows
+        ? ch.levelProgression.filter(r => r && r.active !== false)
+        : [];
+      const level = hasProgRows ? activeProg.length : (Math.max(1, Number(ch.level) || 1));
+      const cl = Math.max(1, Number(ch.spellcasting?.cl ?? ch.casterLevel) || level);
+      const ml = Math.max(1, Number(ch.psionics?.manifesterLevel ?? ch.psionics?.ml ?? ch.manifesterLevel) || cl);
+      const il = Math.max(1, Number(ch.initiatorLevel ?? ch.martial?.initiatorLevel) || level);
+      const ebl = Math.max(1, Number(ch.pactMagic?.effectiveBinderLevel ?? ch.pact?.effectiveBinderLevel ?? ch.pactMagic?.binderLevel) || level);
+      const ecl = Math.max(level, Number(ch.ecl) || (level + (Number(ch.levelAdjustment) || 0)));
+      const bab = Number(ch.bab) || 0;
+
+      const classLevels = {};
+      const canonicalClassLevels = {};
+      const addClassLvl = (rawName, count) => {
+        const rawC = String(rawName || '').toLowerCase().trim();
+        const cnt = Number(count) || 0;
+        if (!rawC || cnt <= 0) return;
+        canonicalClassLevels[rawC] = (canonicalClassLevels[rawC] || 0) + cnt;
+        classLevels[rawC] = (classLevels[rawC] || 0) + cnt;
+        const cKey = rawC.replace(/[\s-]+/g, '_');
+        if (cKey !== rawC) classLevels[cKey] = classLevels[rawC];
+        const hyphKey = rawC.replace(/\s+/g, '-');
+        if (hyphKey !== rawC && hyphKey !== cKey) classLevels[hyphKey] = classLevels[rawC];
+        const strippedBase = rawC.replace(/\s*\([^)]+\)\s*/g, '').trim();
+        if (strippedBase && strippedBase !== rawC) {
+          classLevels[strippedBase] = (classLevels[strippedBase] || 0) + cnt;
+        }
+      };
+
+      if (hasProgRows) {
+        activeProg.forEach(r => {
+          addClassLvl(r.className || r.class || '', 1);
+        });
+      } else {
+        if (ch.classLevels && typeof ch.classLevels === 'object' && !Array.isArray(ch.classLevels)) {
+          Object.entries(ch.classLevels).forEach(([k, v]) => addClassLvl(k, Number(v) || 0));
+        } else if (Array.isArray(ch.classLevels)) {
+          ch.classLevels.forEach(c => {
+            if (c && typeof c === 'object' && c.active !== false) {
+              addClassLvl(c.className || c.name || c.class || '', Number(c.level) || 0);
+            }
+          });
+        } else if (Array.isArray(ch.classes)) {
+          ch.classes.forEach(c => {
+            if (typeof c === 'string') addClassLvl(c, Number(ch.level) || 1);
+            else if (c && typeof c === 'object') addClassLvl(c.name || c.className || c.class || '', Number(c.level) || 1);
+          });
+        } else if (typeof ch.classes === 'string' && ch.classes.trim()) {
+          const parts = ch.classes.split(/[\/,]/).map(s => s.trim()).filter(Boolean);
+          parts.forEach(part => {
+            const numMatch = part.match(/(\d+)/);
+            const lvl = numMatch ? (parseInt(numMatch[1], 10) || 1) : (parts.length === 1 ? (Number(ch.level) || 1) : 1);
+            const cName = part.replace(/\d+/g, '').replace(/\b(?:lvl|level)\b/gi, '').trim();
+            if (cName) addClassLvl(cName, lvl);
+          });
+        } else if (typeof ch.class === 'string' && ch.class.trim()) {
+          addClassLvl(ch.class, Number(ch.level) || 1);
+        }
       }
-    };
 
-    if (hasProgRows) {
-      activeProg.forEach(r => {
-        addClassLvl(r.className || r.class || '', 1);
-      });
-    } else {
-      if (ch.classLevels && typeof ch.classLevels === 'object' && !Array.isArray(ch.classLevels)) {
-        Object.entries(ch.classLevels).forEach(([k, v]) => addClassLvl(k, Number(v) || 0));
-      } else if (Array.isArray(ch.classLevels)) {
-        ch.classLevels.forEach(c => {
-          if (c && typeof c === 'object' && c.active !== false) {
-            addClassLvl(c.className || c.name || c.class || '', Number(c.level) || 0);
+      const getClsLvl = (clsKey) => {
+        const k = String(clsKey || '').toLowerCase().trim();
+        if (!k) return 0;
+        if (typeof classLevels[k] === 'number') return classLevels[k];
+        const uKey = k.replace(/[\s-]+/g, '_');
+        if (typeof classLevels[uKey] === 'number') return classLevels[uKey];
+        return 0;
+      };
+
+      // Complete Arcane p.81 (Obtain Familiar): sum of levels in all arcane SPELL-casting classes (excludes SLA/invocation classes like Warlock)
+      const rsForArcane = (this.rulesets && this.rulesets[this.activeRulesetId || 'dnd35']) || (typeof window !== 'undefined' && window.DnD35Ruleset) || null;
+      if (!this._defaultArcaneClassSet) {
+        this._defaultArcaneClassSet = new Set(['wizard', 'sorcerer', 'bard', 'assassin', 'beguiler', 'duskblade', 'warmage', 'dread necromancer', 'wu jen', 'hexblade', 'spellthief', 'sublime chord', 'savage bard', 'battle sorcerer', 'death master', "sha'ir", 'red wizard']);
+      }
+      const arcaneClassSet = (rsForArcane && Array.isArray(rsForArcane.arcaneSpellcastingClasses))
+        ? (rsForArcane._arcaneSetCache || (rsForArcane._arcaneSetCache = new Set(rsForArcane.arcaneSpellcastingClasses.map(x => String(x).toLowerCase()))))
+        : this._defaultArcaneClassSet;
+      const compForArcane = (typeof window !== 'undefined' && window.SrdCompendium) || (typeof SrdCompendium !== 'undefined' ? SrdCompendium : null);
+      let arcaneCasterClassLevels = 0;
+      Object.entries(canonicalClassLevels).forEach(([rawC, cnt]) => {
+        const stripped = rawC.replace(/\s*\([^)]+\)\s*/g, '').trim();
+        if (arcaneClassSet.has(rawC) || arcaneClassSet.has(stripped)) {
+          arcaneCasterClassLevels += cnt;
+          return;
+        }
+        if (compForArcane && typeof compForArcane.getClass === 'function') {
+          const cDef = compForArcane.getClass(rawC) || compForArcane.getClass(stripped);
+          const sp = cDef && cDef.spellcasting;
+          if (sp && typeof sp === 'object' && /arcane/i.test(String(sp.type || sp.tradition || '')) && !/invocation|none/i.test(String(sp.mode || ''))) {
+            arcaneCasterClassLevels += cnt;
           }
-        });
-      } else if (Array.isArray(ch.classes)) {
-        ch.classes.forEach(c => {
-          if (typeof c === 'string') addClassLvl(c, Number(ch.level) || 1);
-          else if (c && typeof c === 'object') addClassLvl(c.name || c.className || c.class || '', Number(c.level) || 1);
-        });
-      } else if (typeof ch.classes === 'string' && ch.classes.trim()) {
-        const parts = ch.classes.split(/[\/,]/).map(s => s.trim()).filter(Boolean);
-        parts.forEach(part => {
-          const numMatch = part.match(/(\d+)/);
-          const lvl = numMatch ? (parseInt(numMatch[1], 10) || 1) : (parts.length === 1 ? (Number(ch.level) || 1) : 1);
-          const cName = part.replace(/\d+/g, '').replace(/\b(?:lvl|level)\b/gi, '').trim();
-          if (cName) addClassLvl(cName, lvl);
-        });
-      } else if (typeof ch.class === 'string' && ch.class.trim()) {
-        addClassLvl(ch.class, Number(ch.level) || 1);
+        }
+      });
+
+      const nonabSet = new Set(
+        []
+          .concat(Array.isArray(ch.nonabilities) ? ch.nonabilities : [])
+          .concat(Array.isArray(ch.monster?.nonabilities) ? ch.monster.nonabilities : [])
+          .map(k => String(k || '').toLowerCase().trim())
+      );
+
+      const getMod = (key) => {
+        if (nonabSet.has(key)) return 0;
+        if (ch.evaluatedAbilities && ch.evaluatedAbilities[key] && typeof ch.evaluatedAbilities[key].mod === 'number') {
+          return ch.evaluatedAbilities[key].mod;
+        }
+        const rawAbi = ch.abilities && ch.abilities[key];
+        if (rawAbi === null) return 0;
+        if (rawAbi && typeof rawAbi === 'object') {
+          if (rawAbi.nonability) return 0;
+          if (typeof rawAbi.mod === 'number') return rawAbi.mod;
+          const tot = Number(rawAbi.total ?? rawAbi.score ?? rawAbi.base ?? 10);
+          const tmp = Number(rawAbi.temp) || 0;
+          return this.getAbilityMod(tot + (rawAbi.total !== undefined ? 0 : tmp));
+        }
+        if (typeof rawAbi === 'number') return this.getAbilityMod(rawAbi);
+        if (ch.stats && typeof ch.stats[key] === 'number') return this.getAbilityMod(ch.stats[key]);
+        return 0;
+      };
+
+      const activeBuffsForCtx = [
+        ...(Array.isArray(ch.buffs) ? ch.buffs.filter(b => b && b.active) : []),
+        ...(Array.isArray(ch.activeLegoBuffs) ? ch.activeLegoBuffs.filter(b => b && b.active !== false) : [])
+      ];
+      let buffFlatFooted = false;
+      let buffLoseDex = false;
+      activeBuffsForCtx.forEach(b => {
+        const bId = String(b.id || '').toLowerCase().split(':').pop();
+        const bName = String(b.name || '').toLowerCase().trim();
+        const rf = b.ruleFlags || {};
+        if (bId === 'cnd-flat-footed' || bName === 'flat-footed' || bName === 'flat footed' || rf.flatFooted) {
+          buffFlatFooted = true;
+        }
+        if (rf.loseDexToAC && bId !== 'cnd-flat-footed' && bName !== 'flat-footed' && bName !== 'flat footed') {
+          buffLoseDex = true;
+        }
+        if (rf.effectiveDexZero || bId === 'cnd-blinded' || bId === 'cnd-stunned' || bId === 'cnd-cowering' || bId === 'cnd-pinned' || bId === 'cnd-helpless' || bId === 'cnd-paralyzed') {
+          buffLoseDex = true;
+        }
+      });
+
+      const soulmeldsBaseCount = Number(
+        (Array.isArray(ch.incarnum?.soulmelds) ? ch.incarnum.soulmelds.filter(s => s && s.shaped !== false).length : undefined)
+        ?? (Array.isArray(ch.soulmelds) ? ch.soulmelds.length : undefined)
+        ?? ch.soulmeldsCount
+        ?? 0
+      ) || 0;
+
+      base = {
+        character: ch,
+        level,
+        hd: level,
+        ecl,
+        cl,
+        casterLevel: cl,
+        arcaneCasterClassLevels,
+        ml,
+        manifesterLevel: ml,
+        il,
+        initiatorLevel: il,
+        ebl,
+        effectiveBinderLevel: ebl,
+        warbladeLevel: getClsLvl('warblade'),
+        paladinLevel: getClsLvl('paladin'),
+        monkLevel: getClsLvl('monk'),
+        barbarianLevel: getClsLvl('barbarian'),
+        rogueLevel: getClsLvl('rogue'),
+        swashbucklerLevel: getClsLvl('swashbuckler'),
+        fighterLevel: getClsLvl('fighter'),
+        clericLevel: getClsLvl('cleric'),
+        bardLevel: getClsLvl('bard'),
+        rangerLevel: getClsLvl('ranger'),
+        bab,
+        _defaultTargetCR: Number(ch.truenaming?.targetCR ?? level) || 1,
+        _defaultFlatFooted: Boolean(ch.flatFooted || ch.isFlatFooted || ch.tactical?.flatFooted || ch.ruleFlags?.flatFooted || buffFlatFooted),
+        _defaultLoseDexToAC: Boolean(ch.loseDexToAC || ch.tactical?.loseDexToAC || ch.ruleFlags?.loseDexToAC || ch.ruleFlags?.effectiveDexZero || buffLoseDex),
+        _defaultSoulmeldsCount: soulmeldsBaseCount,
+        strMod: getMod('str'),
+        dexMod: getMod('dex'),
+        conMod: getMod('con'),
+        intMod: getMod('int'),
+        wisMod: getMod('wis'),
+        chaMod: getMod('cha'),
+        classLevels,
+        skills: ch.skills || {},
+        state: ch.legoState || ch.state || {},
+        tactical: ch.tactical || {},
+        activeModes: ch.activeModes || {},
+        customEntries: ch.customEntries || {},
+        spells: ch.spells || ch.spellcasting || {}
+      };
+      if (cache && cache.charRef === ch) {
+        cache.formulaBase = base;
+        cache.formulaBaseVersion = cache.version;
       }
     }
 
-    const getClsLvl = (clsKey) => {
-      const k = String(clsKey || '').toLowerCase().trim();
-      if (!k) return 0;
-      if (typeof classLevels[k] === 'number') return classLevels[k];
-      const uKey = k.replace(/[\s-]+/g, '_');
-      if (typeof classLevels[uKey] === 'number') return classLevels[uKey];
-      return 0;
-    };
-
-    // Complete Arcane p.81 (Obtain Familiar): sum of levels in all arcane SPELL-casting classes (excludes SLA/invocation classes like Warlock)
-    const rsForArcane = (this.rulesets && this.rulesets[this.activeRulesetId || 'dnd35']) || (typeof window !== 'undefined' && window.DnD35Ruleset) || null;
-    const arcaneClassSet = new Set(
-      (rsForArcane && Array.isArray(rsForArcane.arcaneSpellcastingClasses)
-        ? rsForArcane.arcaneSpellcastingClasses
-        : ['wizard', 'sorcerer', 'bard', 'assassin', 'beguiler', 'duskblade', 'warmage', 'dread necromancer', 'wu jen', 'hexblade', 'spellthief', 'sublime chord', 'savage bard', 'battle sorcerer', 'death master', "sha'ir", 'red wizard']
-      ).map(x => String(x).toLowerCase())
-    );
-    const compForArcane = (typeof window !== 'undefined' && window.SrdCompendium) || (typeof SrdCompendium !== 'undefined' ? SrdCompendium : null);
-    let arcaneCasterClassLevels = 0;
-    Object.entries(canonicalClassLevels).forEach(([rawC, cnt]) => {
-      const stripped = rawC.replace(/\s*\([^)]+\)\s*/g, '').trim();
-      if (arcaneClassSet.has(rawC) || arcaneClassSet.has(stripped)) {
-        arcaneCasterClassLevels += cnt;
-        return;
-      }
-      if (compForArcane && typeof compForArcane.getClass === 'function') {
-        const cDef = compForArcane.getClass(rawC) || compForArcane.getClass(stripped);
-        const sp = cDef && cDef.spellcasting;
-        if (sp && typeof sp === 'object' && /arcane/i.test(String(sp.type || sp.tradition || '')) && !/invocation|none/i.test(String(sp.mode || ''))) {
-          arcaneCasterClassLevels += cnt;
-        }
-      }
-    });
-
-    const nonabSet = new Set(
-      []
-        .concat(Array.isArray(ch.nonabilities) ? ch.nonabilities : [])
-        .concat(Array.isArray(ch.monster?.nonabilities) ? ch.monster.nonabilities : [])
-        .map(k => String(k || '').toLowerCase().trim())
-    );
-
-    const getMod = (key) => {
-      if (nonabSet.has(key)) return 0;
-      if (ch.evaluatedAbilities && ch.evaluatedAbilities[key] && typeof ch.evaluatedAbilities[key].mod === 'number') {
-        return ch.evaluatedAbilities[key].mod;
-      }
-      const rawAbi = ch.abilities && ch.abilities[key];
-      if (rawAbi === null) return 0;
-      if (rawAbi && typeof rawAbi === 'object') {
-        if (rawAbi.nonability) return 0;
-        if (typeof rawAbi.mod === 'number') return rawAbi.mod;
-        const tot = Number(rawAbi.total ?? rawAbi.score ?? rawAbi.base ?? 10);
-        const tmp = Number(rawAbi.temp) || 0;
-        return this.getAbilityMod(tot + (rawAbi.total !== undefined ? 0 : tmp));
-      }
-      if (typeof rawAbi === 'number') return this.getAbilityMod(rawAbi);
-      if (ch.stats && typeof ch.stats[key] === 'number') return this.getAbilityMod(ch.stats[key]);
-      return 0;
-    };
-
-    const activeBuffsForCtx = [
-      ...(Array.isArray(ch.buffs) ? ch.buffs.filter(b => b && b.active) : []),
-      ...(Array.isArray(ch.activeLegoBuffs) ? ch.activeLegoBuffs.filter(b => b && b.active !== false) : [])
-    ];
-    let buffFlatFooted = false;
-    let buffLoseDex = false;
-    activeBuffsForCtx.forEach(b => {
-      const bId = String(b.id || '').toLowerCase().split(':').pop();
-      const bName = String(b.name || '').toLowerCase().trim();
-      const rf = b.ruleFlags || {};
-      if (bId === 'cnd-flat-footed' || bName === 'flat-footed' || bName === 'flat footed' || rf.flatFooted) {
-        buffFlatFooted = true;
-      }
-      if (rf.loseDexToAC && bId !== 'cnd-flat-footed' && bName !== 'flat-footed' && bName !== 'flat footed') {
-        buffLoseDex = true;
-      }
-      if (rf.effectiveDexZero || bId === 'cnd-blinded' || bId === 'cnd-stunned' || bId === 'cnd-cowering' || bId === 'cnd-pinned' || bId === 'cnd-helpless' || bId === 'cnd-paralyzed') {
-        buffLoseDex = true;
-      }
-    });
-    const flatFooted = Boolean(
-      extra.flatFooted !== undefined ? extra.flatFooted : (
-        ch.flatFooted || ch.isFlatFooted || ch.tactical?.flatFooted || ch.ruleFlags?.flatFooted || buffFlatFooted
-      )
-    );
-    const loseDexToAC = Boolean(
-      extra.loseDexToAC !== undefined ? extra.loseDexToAC : (
-        ch.loseDexToAC || ch.tactical?.loseDexToAC || ch.ruleFlags?.loseDexToAC || ch.ruleFlags?.effectiveDexZero || buffLoseDex
-      )
-    );
-
-    const selfObj = extra.self || { stacks: 1, invested: Number(extra.essentia ?? extra.invested ?? 0) || 0 };
-    const essentia = Number(extra.essentia ?? selfObj.invested ?? 0) || 0;
-    const augmentPP = Number(extra.augmentPP ?? 0) || 0;
-    const castsToday = Number(extra.castsToday ?? extra.usesToday ?? 0) || 0;
-    const targetCR = Number(extra.targetCR ?? ch.truenaming?.targetCR ?? level) || 1;
-    const classLevel = Number(extra.classLevel ?? level) || 1;
-    const soulmeldsCount = Number(
-      extra.soulmeldsCount
-      ?? (Array.isArray(ch.incarnum?.soulmelds) ? ch.incarnum.soulmelds.filter(s => s && s.shaped !== false).length : undefined)
-      ?? (Array.isArray(ch.soulmelds) ? ch.soulmelds.length : undefined)
-      ?? ch.soulmeldsCount
-      ?? 0
-    ) || 0;
-    const baseSlots = Number(extra.baseSlots ?? 0) || 0;
+    const flatFooted = ext.flatFooted !== undefined ? Boolean(ext.flatFooted) : base._defaultFlatFooted;
+    const loseDexToAC = ext.loseDexToAC !== undefined ? Boolean(ext.loseDexToAC) : base._defaultLoseDexToAC;
+    const selfObj = ext.self || { stacks: 1, invested: Number(ext.essentia ?? ext.invested ?? 0) || 0 };
+    const essentia = Number(ext.essentia ?? selfObj.invested ?? 0) || 0;
+    const augmentPP = Number(ext.augmentPP ?? 0) || 0;
+    const castsToday = Number(ext.castsToday ?? ext.usesToday ?? 0) || 0;
+    const targetCR = Number(ext.targetCR ?? base._defaultTargetCR) || 1;
+    const classLevel = Number(ext.classLevel ?? base.level) || 1;
+    const soulmeldsCount = Number(ext.soulmeldsCount ?? base._defaultSoulmeldsCount) || 0;
+    const baseSlots = Number(ext.baseSlots ?? 0) || 0;
 
     return Object.assign({
       character: ch,
-      level,
-      hd: level,
-      ecl,
-      cl,
-      casterLevel: cl,
-      arcaneCasterClassLevels,
-      ml,
-      manifesterLevel: ml,
-      il,
-      initiatorLevel: il,
-      ebl,
-      effectiveBinderLevel: ebl,
+      level: base.level,
+      hd: base.hd,
+      ecl: base.ecl,
+      cl: base.cl,
+      casterLevel: base.casterLevel,
+      arcaneCasterClassLevels: base.arcaneCasterClassLevels,
+      ml: base.ml,
+      manifesterLevel: base.manifesterLevel,
+      il: base.il,
+      initiatorLevel: base.initiatorLevel,
+      ebl: base.ebl,
+      effectiveBinderLevel: base.effectiveBinderLevel,
       classLevel,
-      warbladeLevel: getClsLvl('warblade'),
-      paladinLevel: getClsLvl('paladin'),
-      monkLevel: getClsLvl('monk'),
-      barbarianLevel: getClsLvl('barbarian'),
-      rogueLevel: getClsLvl('rogue'),
-      swashbucklerLevel: getClsLvl('swashbuckler'),
-      fighterLevel: getClsLvl('fighter'),
-      clericLevel: getClsLvl('cleric'),
-      bardLevel: getClsLvl('bard'),
-      rangerLevel: getClsLvl('ranger'),
-      bab,
+      warbladeLevel: base.warbladeLevel,
+      paladinLevel: base.paladinLevel,
+      monkLevel: base.monkLevel,
+      barbarianLevel: base.barbarianLevel,
+      rogueLevel: base.rogueLevel,
+      swashbucklerLevel: base.swashbucklerLevel,
+      fighterLevel: base.fighterLevel,
+      clericLevel: base.clericLevel,
+      bardLevel: base.bardLevel,
+      rangerLevel: base.rangerLevel,
+      bab: base.bab,
       essentia,
       augmentPP,
       castsToday,
@@ -371,22 +505,22 @@ const RuleEngine = {
       baseSlots,
       flatFooted,
       loseDexToAC,
-      strMod: getMod('str'),
-      dexMod: getMod('dex'),
-      conMod: getMod('con'),
-      intMod: getMod('int'),
-      wisMod: getMod('wis'),
-      chaMod: getMod('cha'),
-      classLevels,
-      skills: ch.skills || {},
-      state: ch.legoState || ch.state || {},
-      tactical: ch.tactical || {},
-      activeModes: ch.activeModes || {},
-      customEntries: ch.customEntries || {},
-      inputs: extra.inputs || {},
+      strMod: base.strMod,
+      dexMod: base.dexMod,
+      conMod: base.conMod,
+      intMod: base.intMod,
+      wisMod: base.wisMod,
+      chaMod: base.chaMod,
+      classLevels: base.classLevels,
+      skills: base.skills,
+      state: base.state,
+      tactical: base.tactical,
+      activeModes: base.activeModes,
+      customEntries: base.customEntries,
+      inputs: ext.inputs || {},
       self: selfObj,
-      spells: ch.spells || ch.spellcasting || {}
-    }, extra);
+      spells: base.spells
+    }, ext);
   },
 
   // Shared canonical active class-level extractor supporting all character shapes
@@ -6506,33 +6640,40 @@ const RuleEngine = {
       : n, 0);
   },
 
-  // Declarative Compendium & Master DB lookup helper (O(1) ID/BaseItemId priority + Copy-on-Write char.customEntries priority)
-  getMasterDbEntry(itemOrName, typeFilter = null) {
+  // Internal raw Compendium & Master DB lookup (no ensureV2Entry) + Copy-on-Write char.customEntries check
+  _getMasterDbRawEntry(itemOrName, typeFilter = null) {
     if (!itemOrName) return null;
     const isObj = typeof itemOrName === 'object';
     const refId = isObj ? (itemOrName.baseEntryId || itemOrName.baseItemId || itemOrName.id || null) : null;
     const rawName = String(isObj ? (itemOrName.masterDbName || itemOrName.name || '') : itemOrName).trim();
     const effType = typeFilter ? String(typeFilter).toLowerCase() : null;
-    const strictType = Boolean(effType && (effType === 'race' || effType === 'domain' || effType === 'template' || effType === 'class'));
+    const itemType = isObj ? (itemOrName.type || null) : null;
+    const cache = this._deriveCache;
+    const canMemoKey = (!isObj || Boolean(refId || rawName)) && !(isObj && itemOrName.customOverride);
+    const memoKey = (cache && canMemoKey)
+      ? `${effType || ''}::${itemType || ''}::${refId || ''}::${rawName}`
+      : '';
+    if (memoKey && cache.masterDbRaw.has(memoKey)) {
+      return cache.masterDbRaw.get(memoKey);
+    }
+
+    const storeResult = (res) => {
+      if (memoKey && cache) cache.masterDbRaw.set(memoKey, res);
+      return res;
+    };
 
     // 0. Check Copy-on-Write per-character customEntries FIRST
     const customOv = this.resolveCustomEntryOverride(itemOrName);
     if (customOv) {
+      const strictType = Boolean(effType && (effType === 'race' || effType === 'domain' || effType === 'template' || effType === 'class'));
       if (!strictType || !customOv.type || String(customOv.type).toLowerCase() === effType) {
-        return this.ensureV2Entry(customOv);
+        return storeResult({ entry: customOv, fromCustomOv: true });
       }
     }
 
+    const strictType = Boolean(effType && (effType === 'race' || effType === 'domain' || effType === 'template' || effType === 'class'));
     const comp = (typeof window !== 'undefined' && window.SrdCompendium)
       || (typeof SrdCompendium !== 'undefined' ? SrdCompendium : null);
-    const applyFoundWithCustomOverride = (entryObj) => {
-      if (!entryObj) return null;
-      const customByFound = this.resolveCustomEntryOverride(entryObj);
-      if (customByFound && customByFound !== entryObj) {
-        return this.ensureV2Entry(Object.assign({}, entryObj, customByFound));
-      }
-      return this.ensureV2Entry(entryObj);
-    };
     const strippedAbilityName = rawName.replace(/\s*\((?:ex|su|sp|na)\)\s*$/i, '').trim();
     const parenMatch = rawName.match(/^(.+?)\s*\(([^)]+)\)\s*$/);
     const canStripChoiceParen = Boolean(
@@ -6545,23 +6686,45 @@ const RuleEngine = {
     if (comp) {
       if (refId) {
         const byId = comp.getById(refId);
-        if (byId) return applyFoundWithCustomOverride(byId);
+        if (byId) return storeResult({ entry: byId, fromCustomOv: false });
       }
       if (rawName) {
-        const byName = comp.getByName(rawName, typeFilter || (isObj ? itemOrName.type : null))
-          || (strippedAbilityName && strippedAbilityName !== rawName ? comp.getByName(strippedAbilityName, typeFilter || (isObj ? itemOrName.type : null)) : null)
-          || (strippedChoiceName && strippedChoiceName !== rawName ? comp.getByName(strippedChoiceName, typeFilter || (isObj ? itemOrName.type : null)) : null);
-        if (byName) return applyFoundWithCustomOverride(byName);
+        const byName = comp.getByName(rawName, typeFilter || itemType)
+          || (strippedAbilityName && strippedAbilityName !== rawName ? comp.getByName(strippedAbilityName, typeFilter || itemType) : null)
+          || (strippedChoiceName && strippedChoiceName !== rawName ? comp.getByName(strippedChoiceName, typeFilter || itemType) : null);
+        if (byName) return storeResult({ entry: byName, fromCustomOv: false });
       }
     }
 
     const clean = rawName.toLowerCase();
-    if (!clean && !refId) return null;
+    if (!clean && !refId) return storeResult(null);
     const db = (Array.isArray(this._activeCustomDb) && this._activeCustomDb.length > 0 ? this._activeCustomDb : null)
       || (typeof window !== 'undefined' && window.masterDb)
       || (typeof masterDb !== 'undefined' ? masterDb : []);
-    let found = Array.isArray(db) && db.length > 0
-      ? db.find(m => {
+    let found = null;
+    if (Array.isArray(db) && db.length > 0) {
+      const dbIdx = this._getCustomDbIndex(db);
+      if (dbIdx && dbIdx.customDbById) {
+        if (refId && dbIdx.customDbById.has(refId)) {
+          found = dbIdx.customDbById.get(refId);
+        }
+        if (!found && clean) {
+          const candidates = dbIdx.customDbByName.get(clean);
+          if (candidates && candidates.length > 0) {
+            if (!strictType) {
+              found = candidates[0];
+            } else {
+              for (let i = 0; i < candidates.length; i++) {
+                if (String(candidates[i].type || '').toLowerCase() === effType) {
+                  found = candidates[i];
+                  break;
+                }
+              }
+            }
+          }
+        }
+      } else {
+        found = db.find(m => {
           if (!m) return false;
           if (refId && m.id === refId) return true;
           if (strictType && String(m.type || '').toLowerCase() !== effType) return false;
@@ -6570,8 +6733,9 @@ const RuleEngine = {
           if (m.masterDbName && m.masterDbName.toLowerCase().trim() === clean) return true;
           if (Array.isArray(m.aliases) && m.aliases.some(a => String(a || '').toLowerCase().trim() === clean)) return true;
           return false;
-        })
-      : null;
+        });
+      }
+    }
 
     if (!found && typeof window !== 'undefined' && window.RuleMaster && window.RuleMaster.canonicalDictionary) {
       let dictKey = clean;
@@ -6586,7 +6750,7 @@ const RuleEngine = {
       found = this.SPLATBOOK_BUFF_SPELLS.find(m => m && ((refId && m.id === refId) || (m.name && m.name.toLowerCase().trim() === clean))) || null;
     }
     if (!found && comp && typeof comp.findIndexEntry === 'function' && typeof comp.ensureChunkLoaded === 'function') {
-      const idxHit = (refId && comp.findIndexEntry(refId)) || (rawName && comp.findIndexEntry(rawName, typeFilter || (isObj ? itemOrName.type : null)));
+      const idxHit = (refId && comp.findIndexEntry(refId)) || (rawName && comp.findIndexEntry(rawName, typeFilter || itemType));
       const lazySplatFiles = [
         'srd_feats_splat.json',
         'srd_powers_splat.json',
@@ -6616,10 +6780,48 @@ const RuleEngine = {
             });
           }
         }
-        found = (refId && comp.getById(refId)) || (rawName && comp.getByName(rawName, typeFilter || (isObj ? itemOrName.type : null))) || null;
+        found = (refId && comp.getById(refId)) || (rawName && comp.getByName(rawName, typeFilter || itemType)) || null;
       }
     }
-    return found ? applyFoundWithCustomOverride(found) : null;
+    return storeResult(found ? { entry: found, fromCustomOv: false } : null);
+  },
+
+  // Declarative Compendium & Master DB lookup helper (O(1) ID/BaseItemId priority + Copy-on-Write char.customEntries priority)
+  getMasterDbEntry(itemOrName, typeFilter = null) {
+    if (!itemOrName) return null;
+    const isObj = typeof itemOrName === 'object';
+    const refId = isObj ? (itemOrName.baseEntryId || itemOrName.baseItemId || itemOrName.id || null) : null;
+    const rawName = String(isObj ? (itemOrName.masterDbName || itemOrName.name || '') : itemOrName).trim();
+    const effType = typeFilter ? String(typeFilter).toLowerCase() : null;
+    const itemType = isObj ? (itemOrName.type || null) : null;
+    const cache = this._deriveCache;
+    const canMemoEval = (!isObj || Boolean(refId || rawName)) && !(isObj && itemOrName.customOverride);
+    const evalKey = (cache && canMemoEval)
+      ? `${effType || ''}::${itemType || ''}::${refId || ''}::${rawName}::v${cache.version}`
+      : '';
+    if (evalKey && cache.masterDbEval.has(evalKey)) {
+      return cache.masterDbEval.get(evalKey);
+    }
+
+    const rawHit = this._getMasterDbRawEntry(itemOrName, typeFilter);
+    if (!rawHit || !rawHit.entry) {
+      if (evalKey && cache) cache.masterDbEval.set(evalKey, null);
+      return null;
+    }
+
+    let result;
+    if (rawHit.fromCustomOv) {
+      result = this.ensureV2Entry(rawHit.entry);
+    } else {
+      const customByFound = this.resolveCustomEntryOverride(rawHit.entry);
+      if (customByFound && customByFound !== rawHit.entry) {
+        result = this.ensureV2Entry(Object.assign({}, rawHit.entry, customByFound));
+      } else {
+        result = this.ensureV2Entry(rawHit.entry);
+      }
+    }
+    if (evalKey && cache) cache.masterDbEval.set(evalKey, result);
+    return result;
   },
 
   // Check if weapon is the secondary / off-hand head of a Double Weapon or explicit Off-Hand weapon
@@ -8757,6 +8959,40 @@ const RuleEngine = {
   SPLATBOOK_BUFF_SPELLS: [],
 
   // Canonical V2 Spell Caster Level Bonus Resolver (Cleric Domains, Feats, Items & Buffs with `casterLevel.*` modifiers)
+  _entryHasCasterLevelTarget(entry) {
+    if (!entry || typeof entry !== 'object') return false;
+    const scanArr = (arr) => {
+      if (!Array.isArray(arr)) return false;
+      for (let i = 0; i < arr.length; i++) {
+        const b = arr[i];
+        if (!b || typeof b !== 'object') continue;
+        if (b.target && String(b.target).startsWith('casterLevel')) return true;
+        if (Array.isArray(b.targets)) {
+          for (let k = 0; k < b.targets.length; k++) {
+            if (b.targets[k] && String(b.targets[k]).startsWith('casterLevel')) return true;
+          }
+        }
+        if (Array.isArray(b.effects) && scanArr(b.effects)) return true;
+        if (Array.isArray(b.blocks) && scanArr(b.blocks)) return true;
+        if (Array.isArray(b.branches)) {
+          for (let j = 0; j < b.branches.length; j++) {
+            const br = b.branches[j];
+            if (br && Array.isArray(br.effects) && scanArr(br.effects)) return true;
+          }
+        }
+      }
+      return false;
+    };
+    if (scanArr(entry.modifiers) || scanArr(entry.effects) || scanArr(entry.blocks)) return true;
+    if (Array.isArray(entry.modes)) {
+      for (let i = 0; i < entry.modes.length; i++) {
+        const m = entry.modes[i];
+        if (m && (scanArr(m.effects) || scanArr(m.blocks) || scanArr(m.modifiers))) return true;
+      }
+    }
+    return false;
+  },
+
   getSpellCasterLevelBonus(spell, character = null) {
     if (!spell || !character) return { bonus: 0, sources: [] };
 
@@ -8764,7 +9000,9 @@ const RuleEngine = {
     const baseLookupName = rawSpellName.replace(/\s*\((?:fire|cold|acid|electricity|sonic)\)\s*$/i, '').trim();
     const cleanName = baseLookupName.toLowerCase();
     const spellObj = typeof spell === 'object' ? spell : { name: rawSpellName };
-    const dbEntry = this.getMasterDbEntry(spellObj, 'Spell') || this.getMasterDbEntry({ name: baseLookupName }, 'Spell') || {};
+    const rawHit1 = this._getMasterDbRawEntry(spellObj, 'Spell');
+    const rawHit2 = (!rawHit1 || !rawHit1.entry) ? this._getMasterDbRawEntry({ name: baseLookupName }, 'Spell') : null;
+    const dbEntry = (rawHit1 && rawHit1.entry) || (rawHit2 && rawHit2.entry) || {};
 
     // 1. Collect spell's school, subschool, and descriptors from V2 fields + built-in fallback sets
     const schoolStr = String(spellObj.school || spellObj.category || dbEntry.school || dbEntry.category || '').toLowerCase();
@@ -8797,14 +9035,10 @@ const RuleEngine = {
     }
 
     // Built-in D&D 3.5e RAW fallback mapping in case character copy lacks descriptors/subschool before Compendium finishes loading
-    const CHAOTIC_SPELLS = new Set(['protection from law', 'magic circle against law', 'chaos hammer', 'word of chaos', 'cloak of chaos', 'dispel law', 'summon monster (chaotic)']);
-    const LAWFUL_SPELLS = new Set(['protection from chaos', 'magic circle against chaos', "order's wrath", 'dictum', 'shield of law', 'dispel chaos', 'calm emotions']);
-    const GOOD_SPELLS = new Set(['protection from evil', 'magic circle against evil', 'aid', 'holy smite', 'holy word', 'holy aura', 'dispel evil', 'bless water', 'consecrate', 'hallow']);
-    const EVIL_SPELLS = new Set(['protection from good', 'magic circle against good', 'unholy blight', 'blasphemy', 'unholy aura', 'dispel good', 'curse water', 'desecrate', 'unhallow', 'death knell', 'animate dead', 'create undead', 'create greater undead']);
-    if (CHAOTIC_SPELLS.has(cleanName) || /\bagainst law\b/i.test(cleanName)) descriptorSet.add('chaotic');
-    if (LAWFUL_SPELLS.has(cleanName) || /\bagainst chaos\b/i.test(cleanName)) descriptorSet.add('lawful');
-    if (GOOD_SPELLS.has(cleanName) || /\bagainst evil\b/i.test(cleanName)) descriptorSet.add('good');
-    if (EVIL_SPELLS.has(cleanName) || /\bagainst good\b/i.test(cleanName)) descriptorSet.add('evil');
+    if (this._CL_CHAOTIC_SPELLS.has(cleanName) || /\bagainst law\b/i.test(cleanName)) descriptorSet.add('chaotic');
+    if (this._CL_LAWFUL_SPELLS.has(cleanName) || /\bagainst chaos\b/i.test(cleanName)) descriptorSet.add('lawful');
+    if (this._CL_GOOD_SPELLS.has(cleanName) || /\bagainst evil\b/i.test(cleanName)) descriptorSet.add('good');
+    if (this._CL_EVIL_SPELLS.has(cleanName) || /\bagainst good\b/i.test(cleanName)) descriptorSet.add('evil');
     if (/^(cure|mass cure|heal|mass heal|regenerate|delay poison|neutralize poison|remove|restoration|lesser restoration|greater restoration)\b/i.test(cleanName) && !effectiveSubschool) {
       effectiveSubschool = 'healing';
     }
@@ -8814,66 +9048,82 @@ const RuleEngine = {
       descriptorSet.add('chaotic');
     }
 
-    // 2. Harvest character's active Cleric Domains
-    const domainNames = new Set();
-    if (Array.isArray(character?.spellcasting?.domains)) {
-      character.spellcasting.domains.forEach(d => {
-        const cleanD = String(d || '').replace(/^Domain:\s*/i, '').trim();
-        if (cleanD) domainNames.add(cleanD);
+    // 2. Harvest character's active Cleric Domains, feats & buffs (memoized per derive pass)
+    const cache = this._deriveCache;
+    let candidateModifiers = (cache && cache.charRef === character && cache.clBonusCandidatesVersion === cache.version)
+      ? cache.clBonusCandidates
+      : null;
+
+    if (!candidateModifiers) {
+      const domainNames = new Set();
+      if (Array.isArray(character?.spellcasting?.domains)) {
+        character.spellcasting.domains.forEach(d => {
+          const cleanD = String(d || '').replace(/^Domain:\s*/i, '').trim();
+          if (cleanD) domainNames.add(cleanD);
+        });
+      }
+      const progList = Array.isArray(character?.levelProgression) ? character.levelProgression : [];
+      const activeMaxLvl = Number(character?.level) || 0;
+      progList.forEach((row, idx) => {
+        if (!row || row.isPlanned || row.active === false) return;
+        const rowLvl = Number(row.level) || (idx + 1);
+        if (activeMaxLvl > 0 && rowLvl > activeMaxLvl) return;
+        const combined = [
+          ...(Array.isArray(row.specialAbilities) ? row.specialAbilities : []),
+          ...(Array.isArray(row.feats) ? row.feats : [])
+        ];
+        combined.forEach(entry => {
+          const m = String(entry || '').match(/^Domain:\s*(.+)$/i);
+          if (m && m[1]) domainNames.add(m[1].trim());
+        });
       });
-    }
-    const progList = Array.isArray(character?.levelProgression) ? character.levelProgression : [];
-    const activeMaxLvl = Number(character?.level) || 0;
-    progList.forEach((row, idx) => {
-      if (!row || row.isPlanned || row.active === false) return;
-      const rowLvl = Number(row.level) || (idx + 1);
-      if (activeMaxLvl > 0 && rowLvl > activeMaxLvl) return;
-      const combined = [
-        ...(Array.isArray(row.specialAbilities) ? row.specialAbilities : []),
-        ...(Array.isArray(row.feats) ? row.feats : [])
+
+      const comp = (typeof window !== 'undefined' && window.SrdCompendium)
+        || (typeof SrdCompendium !== 'undefined' ? SrdCompendium : null);
+      candidateModifiers = [];
+      domainNames.forEach(domName => {
+        const custDom = this.resolveCustomEntryOverride(domName, character, { family: 'domain' });
+        const rawDomHit = !custDom ? this._getMasterDbRawEntry(domName, 'Domain') : null;
+        const srdDom = custDom
+          || (rawDomHit && rawDomHit.entry)
+          || ((comp && typeof comp.getDomain === 'function') ? comp.getDomain(domName) : null);
+        if (!srdDom || !this._entryHasCasterLevelTarget(srdDom)) return;
+        const evDom = this.ensureV2Entry(srdDom, { character });
+        const mods = (evDom && Array.isArray(evDom.modifiers)) ? evDom.modifiers : [];
+        const displayDom = srdDom?.name || (domName.charAt(0).toUpperCase() + domName.slice(1));
+        mods.forEach(mod => {
+          if (mod && String(mod.target || '').startsWith('casterLevel')) {
+            candidateModifiers.push({ ...mod, condition: mod.condition || mod.sourceLabel || null, _sourceLabel: `${displayDom} Domain` });
+          }
+        });
+      });
+
+      // Harvest any `casterLevel.*` V3 effects from active character feats and active buffs
+      const extraSources = [
+        ...(character?.feats ? this.getEffectiveFeats(character).filter(f => f && f.active !== false).map(f => ({ entry: f, label: f.name || 'Feat' })) : []),
+        ...(Array.isArray(character?.buffs) ? character.buffs.filter(b => b && b.active !== false).map(b => ({ entry: b, label: b.name || 'Buff' })) : [])
       ];
-      combined.forEach(entry => {
-        const m = String(entry || '').match(/^Domain:\s*(.+)$/i);
-        if (m && m[1]) domainNames.add(m[1].trim());
+      extraSources.forEach(({ entry, label }) => {
+        const rawRefHit = this._getMasterDbRawEntry(entry);
+        const dbRef = (rawRefHit && rawRefHit.entry) || {};
+        if (!this._entryHasCasterLevelTarget(entry) && !this._entryHasCasterLevelTarget(dbRef)) return;
+        const merged = Object.assign({}, dbRef, entry, {
+          effects: (Array.isArray(entry.effects) && entry.effects.length > 0) ? entry.effects : dbRef.effects
+        });
+        const ev = this.ensureV2Entry(merged, { character });
+        const mods = (ev && Array.isArray(ev.modifiers)) ? ev.modifiers : [];
+        mods.forEach(mod => {
+          if (mod && String(mod.target || '').startsWith('casterLevel')) {
+            candidateModifiers.push({ ...mod, condition: mod.condition || mod.sourceLabel || null, _sourceLabel: label });
+          }
+        });
       });
-    });
 
-    const comp = (typeof window !== 'undefined' && window.SrdCompendium)
-      || (typeof SrdCompendium !== 'undefined' ? SrdCompendium : null);
-    const candidateModifiers = [];
-    domainNames.forEach(domName => {
-      const custDom = this.resolveCustomEntryOverride(domName, character, { family: 'domain' });
-      const srdDom = custDom
-        || this.getMasterDbEntry(domName, 'Domain')
-        || ((comp && typeof comp.getDomain === 'function') ? comp.getDomain(domName) : null);
-      const evDom = srdDom ? this.ensureV2Entry(srdDom, { character }) : null;
-      const mods = (evDom && Array.isArray(evDom.modifiers)) ? evDom.modifiers : [];
-      const displayDom = srdDom?.name || (domName.charAt(0).toUpperCase() + domName.slice(1));
-      mods.forEach(mod => {
-        if (mod && String(mod.target || '').startsWith('casterLevel')) {
-          candidateModifiers.push({ ...mod, condition: mod.condition || mod.sourceLabel || null, _sourceLabel: `${displayDom} Domain` });
-        }
-      });
-    });
-
-    // Harvest any `casterLevel.*` V3 effects from active character feats and active buffs
-    const extraSources = [
-      ...(character?.feats ? this.getEffectiveFeats(character).filter(f => f && f.active !== false).map(f => ({ entry: f, label: f.name || 'Feat' })) : []),
-      ...(Array.isArray(character?.buffs) ? character.buffs.filter(b => b && b.active !== false).map(b => ({ entry: b, label: b.name || 'Buff' })) : [])
-    ];
-    extraSources.forEach(({ entry, label }) => {
-      const dbRef = this.getMasterDbEntry(entry) || {};
-      const merged = Object.assign({}, dbRef, entry, {
-        effects: (Array.isArray(entry.effects) && entry.effects.length > 0) ? entry.effects : dbRef.effects
-      });
-      const ev = this.ensureV2Entry(merged, { character });
-      const mods = (ev && Array.isArray(ev.modifiers)) ? ev.modifiers : [];
-      mods.forEach(mod => {
-        if (mod && String(mod.target || '').startsWith('casterLevel')) {
-          candidateModifiers.push({ ...mod, condition: mod.condition || mod.sourceLabel || null, _sourceLabel: label });
-        }
-      });
-    });
+      if (cache && cache.charRef === character) {
+        cache.clBonusCandidates = candidateModifiers;
+        cache.clBonusCandidatesVersion = cache.version;
+      }
+    }
 
     // 3. Evaluate which `casterLevel.*` modifiers match this spell
     let totalBonus = 0;
@@ -10501,9 +10751,18 @@ const RuleEngine = {
     };
   },
 
-  // Central Recalculation Engine for Character State (Abilities, AC, Saves, Speed, Buffs) - Canonical V2/V3
   recalculateCharacter(character, masterDb = [], tacticalOptions = {}) {
     if (!character) return;
+    const rawPool = Array.isArray(masterDb) && masterDb.length > 0 ? masterDb : (Array.isArray(character.customDb) ? character.customDb : []);
+    this._beginDeriveCache(character, rawPool);
+    try {
+      return this._recalculateCharacterInner(character, masterDb, tacticalOptions);
+    } finally {
+      this._endDeriveCache();
+    }
+  },
+
+  _recalculateCharacterInner(character, masterDb = [], tacticalOptions = {}) {
     const options = tacticalOptions || {};
     this._activeCharacter = character;
     this._activeCustomEntries = (character.customEntries && typeof character.customEntries === 'object') ? character.customEntries : null;
@@ -11696,6 +11955,7 @@ const RuleEngine = {
       : ((character.baseAbilities.con || 10) + this.resolveBonusStacking(abilityBuckets.con));
 
     // BL2: Re-evaluate V2.5 Lego pipeline with post-Step-4 final abilities so abilityMod substitutions (Force of Personality, Canny Defense, etc.) use item/buff-modified ability scores
+    this._bumpDeriveCacheVersion();
     const prevEvalDefenses = character.evaluatedDefenses || {};
     legoEval = this.evaluateLegoCharacter(character, candidatePool, { precomputedAbilities: character.abilities });
     character.legoEvaluation = legoEval;
@@ -12268,6 +12528,7 @@ const RuleEngine = {
     character.initiativeBreakdown = initBonusBuckets;
 
     // 8. Resolve Rule Flags & Action Economy
+    this._bumpDeriveCacheVersion();
     character.ruleFlags = this.evaluateRuleFlags(character);
     const stackedGrappleMod = grappleBonusBuckets.length > 0 ? this.resolveBonusStacking(grappleBonusBuckets) : 0;
     const baseOppGrapple = Number(character.ruleFlags?.opposedCheckBonus?.grapple) || 0;
@@ -12412,6 +12673,10 @@ const RuleEngine = {
   // Evaluate Passive / Rule Flags across feats, abilities and buffs (Canonical V2)
   evaluateRuleFlags(character) {
     if (!character) return {};
+    const cache = this._deriveCache;
+    if (cache && cache.charRef === character && cache.ruleFlags && cache.ruleFlagsVersion === cache.version) {
+      return cache.ruleFlags;
+    }
     const progFeats = Array.isArray(character.levelProgression)
       ? character.levelProgression.filter(r => r && r.active !== false).flatMap(r => [...(r.feats || []), ...(r.specialAbilities || [])])
       : [];
@@ -12507,10 +12772,12 @@ const RuleEngine = {
       if (v2Buff.ruleFlags) mergeFlags(v2Buff.ruleFlags);
     });
 
+    if (cache && cache.charRef === character) {
+      cache.ruleFlags = flags;
+      cache.ruleFlagsVersion = cache.version;
+    }
     return flags;
   },
-
-  // Evaluate Action Economy Budget (Standard, Move, Full-Round, Swift, Immediate, Free)
   evaluateActionEconomy(character, options = {}) {
     const tactical = character?.tactical || {};
     const spentActions = options.spentActions || tactical.spentActions || {};
@@ -17221,9 +17488,11 @@ const RuleEngine = {
       const buffId = b.id || ('buff_' + String(b.name || idx).toLowerCase().replace(/[^a-z0-9]+/g, '_'));
       const isExternal = Boolean(b.origin && b.origin.external === true);
       const rawBCl = Number(b.casterLevel || b.cl || charLevel) || 1;
-      const minDomainCl = (!isExternal && typeof this.getSpellEffectiveCasterLevel === 'function')
-        ? this.getSpellEffectiveCasterLevel(b, w, charLevel)
-        : rawBCl;
+      const clBonusInfo = (!isExternal && typeof this.getSpellCasterLevelBonus === 'function')
+        ? this.getSpellCasterLevelBonus(b, w)
+        : { bonus: 0, sources: [] };
+      const effBaseForDomain = Math.max(1, Number(charLevel || b?.casterLevel || b?.cl || w?.level) || 1);
+      const minDomainCl = isExternal ? rawBCl : Math.max(1, effBaseForDomain + (clBonusInfo.bonus || 0));
       const casterLevel = isExternal ? rawBCl : Math.max(rawBCl, minDomainCl);
       const spec = (!isExternal && typeof this.resolveSpellBuffSpec === 'function')
         ? this.resolveSpellBuffSpec(b, w, casterLevel)
@@ -17232,9 +17501,6 @@ const RuleEngine = {
         ? spec.durationText
         : (b.durationText || b.duration || spec?.durationText || '');
       const summary = b.summary || spec?.summaryText || b.notes || b.description || 'Active Buff';
-      const clBonusInfo = (!isExternal && typeof this.getSpellCasterLevelBonus === 'function')
-        ? this.getSpellCasterLevelBonus(b, w)
-        : { bonus: 0, sources: [] };
       result.push({
         idx,
         id: buffId,
@@ -21162,324 +21428,329 @@ const RuleEngine = {
       migrator.sanitizeCharacterAbilitiesAndPool(working);
     }
 
-    this.recalculateCharacter(working, workingDb, resolvedTactical);
+    this._beginDeriveCache(working, workingDb);
+    try {
+      this.recalculateCharacter(working, workingDb, resolvedTactical);
 
-    const abi = working.abilities || { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 };
-    const mods = {
-      str: this.getAbilityMod(abi.str || 10),
-      dex: this.getAbilityMod(abi.dex || 10),
-      con: this.getAbilityMod(abi.con || 10),
-      int: this.getAbilityMod(abi.int || 10),
-      wis: this.getAbilityMod(abi.wis || 10),
-      cha: this.getAbilityMod(abi.cha || 10)
-    };
-
-    const evaluatedWeapons = (working.weapons || []).map(w => {
-      const isOff = w.slot === 'offHand' || /off-?hand/i.test(String(w.grip || ''));
-      const evalRes = this.evaluateWeaponAttack(working, w, {
-        grip: isOff ? 'Off-Hand' : (w.grip || '1-Hand')
-      });
-      return {
-        ...w,
-        evaluated: evalRes
+      const abi = working.abilities || { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 };
+      const mods = {
+        str: this.getAbilityMod(abi.str || 10),
+        dex: this.getAbilityMod(abi.dex || 10),
+        con: this.getAbilityMod(abi.con || 10),
+        int: this.getAbilityMod(abi.int || 10),
+        wis: this.getAbilityMod(abi.wis || 10),
+        cha: this.getAbilityMod(abi.cha || 10)
       };
-    });
 
-    const consumablesGrouped = this.deriveConsumablesView(working);
-    const inventoryView = this.deriveInventoryView(working);
-    const spellsView = this.deriveSpellsView(working, workingDb);
-    const progressionView = this.deriveProgressionView(working, workingDb);
-    const skillsBonusMap = this.deriveSkillsBonusMap(working);
-    const subsystemsView = this.deriveSubsystemsView(working, workingDb, skillsBonusMap);
-    const specialPool = this.deriveSpecialPowerPool(working, working.legoEvaluation, workingDb);
-    const specialAttacks = specialPool.filter(r => r.category === 'attack');
-    const activatedAbilities = specialPool.filter(r => r.category === 'ability' || r.category === 'spell');
-    const activeBuffsStrip = this.deriveActiveBuffsStrip(working);
-    const spent = working.tactical?.spentActions || working.actionEconomy?.spentActions || {};
-    const ae = working.actionEconomy || {};
-    const isActionAvailable = (val, spentFlag) => {
-      if (spentFlag === true) return false;
-      if (val === false || val === 'spent' || val === 'unavailable' || val === 'consumed_by_immediate' || val === 'consumed_by_swift') return false;
-      return true;
-    };
-    const derivedActionEconomy = {
-      standard: isActionAvailable(ae.standard, spent.standard),
-      move: isActionAvailable(ae.move, spent.move),
-      swift: isActionAvailable(ae.swift, spent.swift),
-      immediate: isActionAvailable(ae.immediate, spent.immediate)
-    };
-    const rsDeriveTac = (this.rulesets && this.rulesets.dnd35) || null;
-    const derivedTacCombat = (rsDeriveTac && typeof rsDeriveTac.resolveTacticalCombat === 'function')
-      ? rsDeriveTac.resolveTacticalCombat(working, {
-        bab: this.resolveEffectiveBab(working),
-        legoEval: working.legoEvaluation,
-        ruleFlags: working.ruleFlags,
-        tactical: Object.assign({}, resolvedTactical, working.tactical || {})
-      })
-      : null;
-    const derivedTactical = {
-      powerAttack: Number(working.tactical?.powerAttack || 0),
-      combatExpertise: Number(working.tactical?.combatExpertise || 0),
-      fightingDefensively: Boolean(working.tactical?.fightingDefensively),
-      totalDefense: Boolean(working.tactical?.totalDefense),
-      shieldBlockActive: Boolean(working.tactical?.shieldBlockActive),
-      flanking: Boolean(working.tactical?.flanking),
-      charge: Boolean(working.tactical?.charge),
-      heedlessCharge: Boolean(working.tactical?.heedlessCharge),
-      higherGround: Boolean(working.tactical?.higherGround),
-      activeWeaponSet: Number(working.activeWeaponSet || (working.tactical?.weaponSets?.activeSet === 2 ? 2 : 1)),
-      maxBabCap: Math.min(5, Number(working.bab || 0)),
-      spentActions: Object.assign({}, working.tactical?.spentActions || {}),
-      combat: derivedTacCombat
-    };
-
-    const derivedClassMeta = (() => {
-      const prog = Array.isArray(working.levelProgression)
-        ? working.levelProgression.filter(r => r && !r.isPlanned && r.active !== false && String(r.className || r.class || '').trim())
-        : [];
-      if (prog.length > 0) {
-        const map = new Map();
-        prog.forEach(r => {
-          const rawName = String(r.className || r.class || 'Adventurer').trim();
-          const key = rawName.toLowerCase();
-          if (!map.has(key)) {
-            map.set(key, { classId: r.classId || null, className: rawName, level: 0 });
-          }
-          const entry = map.get(key);
-          entry.level += 1;
-          if (!entry.classId && r.classId) entry.classId = r.classId;
+      const evaluatedWeapons = (working.weapons || []).map(w => {
+        const isOff = w.slot === 'offHand' || /off-?hand/i.test(String(w.grip || ''));
+        const evalRes = this.evaluateWeaponAttack(working, w, {
+          grip: isOff ? 'Off-Hand' : (w.grip || '1-Hand')
         });
-        const list = Array.from(map.values());
-        const primary = list.slice().sort((a, b) => b.level - a.level)[0] || null;
         return {
-          classList: list,
-          classes: list.map(c => `${c.className} ${c.level}`).join(' / '),
-          primaryClass: primary ? primary.className : null,
-          primaryClassId: primary ? primary.classId : null,
-          classSource: 'progression'
+          ...w,
+          evaluated: evalRes
         };
-      }
-      if (working.classLevels && typeof working.classLevels === 'object' && !Array.isArray(working.classLevels)) {
-        const titleCase = (s) => String(s || '').trim().split(/\s+/).map((w, idx) => {
-          const low = w.toLowerCase();
-          if (idx > 0 && (low === 'of' || low === 'the' || low === 'and')) return low;
-          return low.charAt(0).toUpperCase() + low.slice(1);
-        }).join(' ');
-        const list = Object.entries(working.classLevels)
-          .filter(([k, v]) => String(k || '').trim() && Number(v) > 0)
-          .map(([k, v]) => ({ classId: null, className: titleCase(k), level: Math.max(1, Number(v) || 1) }));
-        if (list.length > 0) {
+      });
+
+      const consumablesGrouped = this.deriveConsumablesView(working);
+      const inventoryView = this.deriveInventoryView(working);
+      const spellsView = this.deriveSpellsView(working, workingDb);
+      const progressionView = this.deriveProgressionView(working, workingDb);
+      const skillsBonusMap = this.deriveSkillsBonusMap(working);
+      const subsystemsView = this.deriveSubsystemsView(working, workingDb, skillsBonusMap);
+      const specialPool = this.deriveSpecialPowerPool(working, working.legoEvaluation, workingDb);
+      const specialAttacks = specialPool.filter(r => r.category === 'attack');
+      const activatedAbilities = specialPool.filter(r => r.category === 'ability' || r.category === 'spell');
+      const activeBuffsStrip = this.deriveActiveBuffsStrip(working);
+      const spent = working.tactical?.spentActions || working.actionEconomy?.spentActions || {};
+      const ae = working.actionEconomy || {};
+      const isActionAvailable = (val, spentFlag) => {
+        if (spentFlag === true) return false;
+        if (val === false || val === 'spent' || val === 'unavailable' || val === 'consumed_by_immediate' || val === 'consumed_by_swift') return false;
+        return true;
+      };
+      const derivedActionEconomy = {
+        standard: isActionAvailable(ae.standard, spent.standard),
+        move: isActionAvailable(ae.move, spent.move),
+        swift: isActionAvailable(ae.swift, spent.swift),
+        immediate: isActionAvailable(ae.immediate, spent.immediate)
+      };
+      const rsDeriveTac = (this.rulesets && this.rulesets.dnd35) || null;
+      const derivedTacCombat = (rsDeriveTac && typeof rsDeriveTac.resolveTacticalCombat === 'function')
+        ? rsDeriveTac.resolveTacticalCombat(working, {
+          bab: this.resolveEffectiveBab(working),
+          legoEval: working.legoEvaluation,
+          ruleFlags: working.ruleFlags,
+          tactical: Object.assign({}, resolvedTactical, working.tactical || {})
+        })
+        : null;
+      const derivedTactical = {
+        powerAttack: Number(working.tactical?.powerAttack || 0),
+        combatExpertise: Number(working.tactical?.combatExpertise || 0),
+        fightingDefensively: Boolean(working.tactical?.fightingDefensively),
+        totalDefense: Boolean(working.tactical?.totalDefense),
+        shieldBlockActive: Boolean(working.tactical?.shieldBlockActive),
+        flanking: Boolean(working.tactical?.flanking),
+        charge: Boolean(working.tactical?.charge),
+        heedlessCharge: Boolean(working.tactical?.heedlessCharge),
+        higherGround: Boolean(working.tactical?.higherGround),
+        activeWeaponSet: Number(working.activeWeaponSet || (working.tactical?.weaponSets?.activeSet === 2 ? 2 : 1)),
+        maxBabCap: Math.min(5, Number(working.bab || 0)),
+        spentActions: Object.assign({}, working.tactical?.spentActions || {}),
+        combat: derivedTacCombat
+      };
+
+      const derivedClassMeta = (() => {
+        const prog = Array.isArray(working.levelProgression)
+          ? working.levelProgression.filter(r => r && !r.isPlanned && r.active !== false && String(r.className || r.class || '').trim())
+          : [];
+        if (prog.length > 0) {
+          const map = new Map();
+          prog.forEach(r => {
+            const rawName = String(r.className || r.class || 'Adventurer').trim();
+            const key = rawName.toLowerCase();
+            if (!map.has(key)) {
+              map.set(key, { classId: r.classId || null, className: rawName, level: 0 });
+            }
+            const entry = map.get(key);
+            entry.level += 1;
+            if (!entry.classId && r.classId) entry.classId = r.classId;
+          });
+          const list = Array.from(map.values());
           const primary = list.slice().sort((a, b) => b.level - a.level)[0] || null;
           return {
             classList: list,
             classes: list.map(c => `${c.className} ${c.level}`).join(' / '),
             primaryClass: primary ? primary.className : null,
-            primaryClassId: null,
-            classSource: 'classLevels'
+            primaryClassId: primary ? primary.classId : null,
+            classSource: 'progression'
           };
         }
-      }
-      const rawStr = String(working.classes || working.class || '').trim();
-      const list = [];
-      if (rawStr) {
-        rawStr.split('/').forEach(part => {
-          const seg = part.trim();
-          if (!seg) return;
-          const m = seg.match(/^(.+?)\s+(\d+)$/);
-          if (m) list.push({ classId: null, className: m[1].trim(), level: Math.max(1, Number(m[2]) || 1) });
-          else list.push({ classId: null, className: seg, level: Math.max(1, Number(working.level) || 1) });
-        });
-      }
-      const primary = list.slice().sort((a, b) => b.level - a.level)[0] || null;
-      return {
-        classList: list,
-        classes: rawStr || (list.length ? list.map(c => `${c.className} ${c.level}`).join(' / ') : ''),
-        primaryClass: primary ? primary.className : null,
-        primaryClassId: null,
-        classSource: 'legacy'
-      };
-    })();
+        if (working.classLevels && typeof working.classLevels === 'object' && !Array.isArray(working.classLevels)) {
+          const titleCase = (s) => String(s || '').trim().split(/\s+/).map((w, idx) => {
+            const low = w.toLowerCase();
+            if (idx > 0 && (low === 'of' || low === 'the' || low === 'and')) return low;
+            return low.charAt(0).toUpperCase() + low.slice(1);
+          }).join(' ');
+          const list = Object.entries(working.classLevels)
+            .filter(([k, v]) => String(k || '').trim() && Number(v) > 0)
+            .map(([k, v]) => ({ classId: null, className: titleCase(k), level: Math.max(1, Number(v) || 1) }));
+          if (list.length > 0) {
+            const primary = list.slice().sort((a, b) => b.level - a.level)[0] || null;
+            return {
+              classList: list,
+              classes: list.map(c => `${c.className} ${c.level}`).join(' / '),
+              primaryClass: primary ? primary.className : null,
+              primaryClassId: null,
+              classSource: 'classLevels'
+            };
+          }
+        }
+        const rawStr = String(working.classes || working.class || '').trim();
+        const list = [];
+        if (rawStr) {
+          rawStr.split('/').forEach(part => {
+            const seg = part.trim();
+            if (!seg) return;
+            const m = seg.match(/^(.+?)\s+(\d+)$/);
+            if (m) list.push({ classId: null, className: m[1].trim(), level: Math.max(1, Number(m[2]) || 1) });
+            else list.push({ classId: null, className: seg, level: Math.max(1, Number(working.level) || 1) });
+          });
+        }
+        const primary = list.slice().sort((a, b) => b.level - a.level)[0] || null;
+        return {
+          classList: list,
+          classes: rawStr || (list.length ? list.map(c => `${c.className} ${c.level}`).join(' / ') : ''),
+          primaryClass: primary ? primary.className : null,
+          primaryClassId: null,
+          classSource: 'legacy'
+        };
+      })();
 
-    const hpCondition = this.evaluateHpCondition(working.hp);
+      const hpCondition = this.evaluateHpCondition(working.hp);
 
-    const derivedClassActions = (() => {
-      const actions = [];
-      const turnInfo = typeof this.getTurnUndeadAndDomainPowers === 'function'
-        ? this.getTurnUndeadAndDomainPowers(working)
-        : null;
-      if (turnInfo && turnInfo.hasTurnUndead) {
-        const maxUses = Math.max(1, Number(turnInfo.maxDailyTurns) || (3 + mods.cha));
-        const used = Math.max(0, Number(working.spellcasting?.turnUndeadUsed) || 0);
-        actions.push({
-          id: 'undead',
-          kind: 'turn',
-          name: 'Turn / Rebuke Undead',
-          actionCost: 'standard',
-          maxUses,
-          used,
-          remaining: Math.max(0, maxUses - used),
-          checkFormula: turnInfo.turningCheckFormula || `1d20${mods.cha >= 0 ? '+' + mods.cha : mods.cha}`,
-          damageFormula: turnInfo.turningDamageFormula || '',
-          effectiveLevel: Number(turnInfo.effectiveTurningLevel) || 1,
-          summary: `${turnInfo.turningCheckFormula || `1d20${mods.cha >= 0 ? '+' + mods.cha : mods.cha}`} check`,
-          dispatchAction: { type: 'spells/useTurnOrDomainPower', payload: { id: 'undead', kind: 'turn', maxUses } }
-        });
-      }
-      if (turnInfo && Array.isArray(turnInfo.activeDomainPowers)) {
-        const domUsesMap = working.spellcasting?.domainPowerUses || {};
-        turnInfo.activeDomainPowers.forEach(dp => {
-          if (!dp || !dp.id) return;
-          const maxUses = Math.max(1, Number(dp.maxUses) || 1);
-          const used = Math.max(0, Number(domUsesMap[dp.id]) || 0);
+      const derivedClassActions = (() => {
+        const actions = [];
+        const turnInfo = typeof this.getTurnUndeadAndDomainPowers === 'function'
+          ? this.getTurnUndeadAndDomainPowers(working)
+          : null;
+        if (turnInfo && turnInfo.hasTurnUndead) {
+          const maxUses = Math.max(1, Number(turnInfo.maxDailyTurns) || (3 + mods.cha));
+          const used = Math.max(0, Number(working.spellcasting?.turnUndeadUsed) || 0);
           actions.push({
-            id: String(dp.id),
-            kind: 'domain',
-            name: dp.name || 'Domain Power',
-            actionCost: /swift/i.test(String(dp.actionType || '')) ? 'swift' : (/free/i.test(String(dp.actionType || '')) ? 'free' : 'standard'),
+            id: 'undead',
+            kind: 'turn',
+            name: 'Turn / Rebuke Undead',
+            actionCost: 'standard',
             maxUses,
             used,
             remaining: Math.max(0, maxUses - used),
-            summary: dp.summary || dp.durationText || 'Domain Active Power',
-            dispatchAction: { type: 'spells/useTurnOrDomainPower', payload: { id: String(dp.id), kind: 'domain', maxUses } }
+            checkFormula: turnInfo.turningCheckFormula || `1d20${mods.cha >= 0 ? '+' + mods.cha : mods.cha}`,
+            damageFormula: turnInfo.turningDamageFormula || '',
+            effectiveLevel: Number(turnInfo.effectiveTurningLevel) || 1,
+            summary: `${turnInfo.turningCheckFormula || `1d20${mods.cha >= 0 ? '+' + mods.cha : mods.cha}`} check`,
+            dispatchAction: { type: 'spells/useTurnOrDomainPower', payload: { id: 'undead', kind: 'turn', maxUses } }
           });
-        });
-      }
-      return actions;
-    })();
+        }
+        if (turnInfo && Array.isArray(turnInfo.activeDomainPowers)) {
+          const domUsesMap = working.spellcasting?.domainPowerUses || {};
+          turnInfo.activeDomainPowers.forEach(dp => {
+            if (!dp || !dp.id) return;
+            const maxUses = Math.max(1, Number(dp.maxUses) || 1);
+            const used = Math.max(0, Number(domUsesMap[dp.id]) || 0);
+            actions.push({
+              id: String(dp.id),
+              kind: 'domain',
+              name: dp.name || 'Domain Power',
+              actionCost: /swift/i.test(String(dp.actionType || '')) ? 'swift' : (/free/i.test(String(dp.actionType || '')) ? 'free' : 'standard'),
+              maxUses,
+              used,
+              remaining: Math.max(0, maxUses - used),
+              summary: dp.summary || dp.durationText || 'Domain Active Power',
+              dispatchAction: { type: 'spells/useTurnOrDomainPower', payload: { id: String(dp.id), kind: 'domain', maxUses } }
+            });
+          });
+        }
+        return actions;
+      })();
 
-    return {
-      meta: {
-        id: working.id || null,
-        name: working.name || 'Unnamed Hero',
-        race: working.race || 'Human',
-        size: working.size || 'Medium',
-        alignment: working.alignment || 'Neutral',
-        deity: working.deity || '',
-        classes: derivedClassMeta.classes,
-        classList: derivedClassMeta.classList,
-        primaryClass: derivedClassMeta.primaryClass,
-        primaryClassId: derivedClassMeta.primaryClassId,
-        classSource: derivedClassMeta.classSource,
-        level: Number(working.level) || 1,
-        ecl: Number(working.ecl) || Number(working.level) || 1,
-        levelAdjustment: Number(working.levelAdjustment) || 0,
-        templateSummary: working.templateSummary || null
-      },
-      abilities: {
-        str: abi.str,
-        dex: abi.dex,
-        con: abi.con,
-        int: abi.int,
-        wis: abi.wis,
-        cha: abi.cha,
-        mods,
-        sources: working.abilitySources || {}
-      },
-      ac: {
-        ...(working.acBreakdown || {}),
-        conditionalBonuses: working.conditionalAcBonuses || []
-      },
-      saves: {
-        ...(working.evaluatedSaves || {}),
-        detail: working.saves || {},
-        conditionalBonuses: working.conditionalSaveBonuses || []
-      },
-      hp: {
-        current: Number(working.hp?.current ?? working.hp?.max ?? 10),
-        max: Number(working.hp?.max ?? 10),
-        temp: Number(working.hp?.temp ?? 0),
-        nonlethal: Number(working.hp?.nonlethal ?? 0),
-        baseMax: Number(working.hp?.baseMax ?? 10),
-        conBonusHp: Number(working.hp?.conBonusHp ?? 0),
-        bonusFeatHp: Number(working.hp?.bonusFeatHp ?? 0),
-        flawHpPenalty: Number(working.hp?.flawHpPenalty ?? 0),
-        debuffHpPenalty: Number(working.hp?.debuffHpPenalty ?? 0),
-        periodicEffects: working.periodicHpEffects || [],
-        condition: hpCondition
-      },
-      classActions: derivedClassActions,
-      combat: {
-        round: Number(working.tactical?.round || working.encounterRound || 1),
-        bab: Number(working.bab) || 0,
-        grapple: Number(working.grappleBonus) || 0,
-        initiative: (Number(working.buffInitiativeBonus) || 0) + (() => {
-          const initSwap = this.resolveSwapSlot(working.legoEvaluation?.replacements, 'initiative.abilityMod', mods.dex, 'DEX', { character: working });
-          return initSwap.value + initSwap.addItems.reduce((s, x) => s + x.val, 0);
-        })(),
-        initiativeBreakdown: working.initiativeBreakdown || [],
-        speed: {
-          land: working.effectiveSpeed || working.baseSpeed || 30,
-          swim: working.swimSpeed || 0,
-          climb: working.climbSpeed || 0,
-          fly: working.flySpeed || 0,
-          burrow: working.burrowSpeed || 0
+      return {
+        meta: {
+          id: working.id || null,
+          name: working.name || 'Unnamed Hero',
+          race: working.race || 'Human',
+          size: working.size || 'Medium',
+          alignment: working.alignment || 'Neutral',
+          deity: working.deity || '',
+          classes: derivedClassMeta.classes,
+          classList: derivedClassMeta.classList,
+          primaryClass: derivedClassMeta.primaryClass,
+          primaryClassId: derivedClassMeta.primaryClassId,
+          classSource: derivedClassMeta.classSource,
+          level: Number(working.level) || 1,
+          ecl: Number(working.ecl) || Number(working.level) || 1,
+          levelAdjustment: Number(working.levelAdjustment) || 0,
+          templateSummary: working.templateSummary || null
         },
-        weapons: evaluatedWeapons,
-        modes: working.evaluatedModes || [],
-        actionEconomy: derivedActionEconomy,
-        tactical: derivedTactical,
-        specialAttacks,
-        activatedAbilities,
-        activeBuffsStrip
-      },
-      defenses: {
-        ...(working.evaluatedDefenses || {}),
-        ruleFlags: working.ruleFlags || {}
-      },
-      resources: working.evaluatedResources || {},
-      lego: working.legoEvaluation || { entries: [], modes: [], defenses: {}, resources: {} },
-      inventory: {
-        bodySlots: working.bodySlots || {},
-        gearPool: working.gearPool || [],
-        consumables: working.consumables || [],
-        consumablesGrouped,
-        encumbranceView: inventoryView.encumbranceView,
-        wealthView: inventoryView.wealthView,
-        bodySlotsView: inventoryView.bodySlotsView,
-        poolRows: inventoryView.poolRows,
-        weaponsView: inventoryView.weaponsView,
-        armorView: inventoryView.armorView
-      },
-      spells: {
-        spellcasting: working.spellcasting || {},
-        bonusSpellSlotsByLevel: working.bonusSpellSlotsByLevel || {},
-        bonusPowerPoints: Number(working.bonusPowerPoints) || 0,
-        buffs: working.buffs || [],
-        casterStatsView: spellsView.casterStatsView,
-        slotsByLevelView: spellsView.slotsByLevelView,
-        spellsByLevelView: spellsView.spellsByLevelView,
-        maneuversView: spellsView.maneuversView
-      },
-      subsystems: subsystemsView,
-      progression: progressionView,
-      companions: this.deriveCompanions(working, { masterDb: workingDb }),
-      activeForm: this.deriveActiveFormView(working, { masterDb: workingDb }),
-      skillsBonusMap,
-      skillsView: (Array.isArray(working.skills) ? working.skills : []).map((sk) => {
-        const name = String(sk?.name || sk?.id || 'Skill');
-        const key = String(sk?.key || name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, ''));
-        const ranks = Number(sk?.ranks) || 0;
-        const abKey = String(sk?.ability || 'INT').toLowerCase().slice(0, 3);
-        const bmEntry = skillsBonusMap[key] || skillsBonusMap[name] || skillsBonusMap[name.toLowerCase()] || null;
-        const bmTotal = (bmEntry && typeof bmEntry === 'object') ? Number(bmEntry.total) : Number(bmEntry);
-        const bonusMod = Number.isFinite(bmTotal) ? bmTotal : 0;
-        const total = ranks + (Number(mods[abKey]) || 0) + (Number(sk?.miscBonus ?? sk?.misc) || 0) + bonusMod;
-        return {
-          key,
-          name,
-          ability: String(sk?.ability || 'INT').toUpperCase().slice(0, 3),
-          ranks,
-          classSkill: Boolean(sk?.classSkill),
-          trained: ranks > 0 || Boolean(sk?.classSkill),
-          total,
-          breakdown: (bmEntry && typeof bmEntry === 'object' && bmEntry.breakdown) ? bmEntry.breakdown : ''
-        };
-      }),
-      notes: Array.isArray(working.smartNotes) ? working.smartNotes : (Array.isArray(working.notesList) ? working.notesList : []),
-      session: workingSession,
-      warnings: working.activeConditionWarnings || [],
-      _workingSnapshot: working
-    };
+        abilities: {
+          str: abi.str,
+          dex: abi.dex,
+          con: abi.con,
+          int: abi.int,
+          wis: abi.wis,
+          cha: abi.cha,
+          mods,
+          sources: working.abilitySources || {}
+        },
+        ac: {
+          ...(working.acBreakdown || {}),
+          conditionalBonuses: working.conditionalAcBonuses || []
+        },
+        saves: {
+          ...(working.evaluatedSaves || {}),
+          detail: working.saves || {},
+          conditionalBonuses: working.conditionalSaveBonuses || []
+        },
+        hp: {
+          current: Number(working.hp?.current ?? working.hp?.max ?? 10),
+          max: Number(working.hp?.max ?? 10),
+          temp: Number(working.hp?.temp ?? 0),
+          nonlethal: Number(working.hp?.nonlethal ?? 0),
+          baseMax: Number(working.hp?.baseMax ?? 10),
+          conBonusHp: Number(working.hp?.conBonusHp ?? 0),
+          bonusFeatHp: Number(working.hp?.bonusFeatHp ?? 0),
+          flawHpPenalty: Number(working.hp?.flawHpPenalty ?? 0),
+          debuffHpPenalty: Number(working.hp?.debuffHpPenalty ?? 0),
+          periodicEffects: working.periodicHpEffects || [],
+          condition: hpCondition
+        },
+        classActions: derivedClassActions,
+        combat: {
+          round: Number(working.tactical?.round || working.encounterRound || 1),
+          bab: Number(working.bab) || 0,
+          grapple: Number(working.grappleBonus) || 0,
+          initiative: (Number(working.buffInitiativeBonus) || 0) + (() => {
+            const initSwap = this.resolveSwapSlot(working.legoEvaluation?.replacements, 'initiative.abilityMod', mods.dex, 'DEX', { character: working });
+            return initSwap.value + initSwap.addItems.reduce((s, x) => s + x.val, 0);
+          })(),
+          initiativeBreakdown: working.initiativeBreakdown || [],
+          speed: {
+            land: working.effectiveSpeed || working.baseSpeed || 30,
+            swim: working.swimSpeed || 0,
+            climb: working.climbSpeed || 0,
+            fly: working.flySpeed || 0,
+            burrow: working.burrowSpeed || 0
+          },
+          weapons: evaluatedWeapons,
+          modes: working.evaluatedModes || [],
+          actionEconomy: derivedActionEconomy,
+          tactical: derivedTactical,
+          specialAttacks,
+          activatedAbilities,
+          activeBuffsStrip
+        },
+        defenses: {
+          ...(working.evaluatedDefenses || {}),
+          ruleFlags: working.ruleFlags || {}
+        },
+        resources: working.evaluatedResources || {},
+        lego: working.legoEvaluation || { entries: [], modes: [], defenses: {}, resources: {} },
+        inventory: {
+          bodySlots: working.bodySlots || {},
+          gearPool: working.gearPool || [],
+          consumables: working.consumables || [],
+          consumablesGrouped,
+          encumbranceView: inventoryView.encumbranceView,
+          wealthView: inventoryView.wealthView,
+          bodySlotsView: inventoryView.bodySlotsView,
+          poolRows: inventoryView.poolRows,
+          weaponsView: inventoryView.weaponsView,
+          armorView: inventoryView.armorView
+        },
+        spells: {
+          spellcasting: working.spellcasting || {},
+          bonusSpellSlotsByLevel: working.bonusSpellSlotsByLevel || {},
+          bonusPowerPoints: Number(working.bonusPowerPoints) || 0,
+          buffs: working.buffs || [],
+          casterStatsView: spellsView.casterStatsView,
+          slotsByLevelView: spellsView.slotsByLevelView,
+          spellsByLevelView: spellsView.spellsByLevelView,
+          maneuversView: spellsView.maneuversView
+        },
+        subsystems: subsystemsView,
+        progression: progressionView,
+        companions: this.deriveCompanions(working, { masterDb: workingDb }),
+        activeForm: this.deriveActiveFormView(working, { masterDb: workingDb }),
+        skillsBonusMap,
+        skillsView: (Array.isArray(working.skills) ? working.skills : []).map((sk) => {
+          const name = String(sk?.name || sk?.id || 'Skill');
+          const key = String(sk?.key || name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, ''));
+          const ranks = Number(sk?.ranks) || 0;
+          const abKey = String(sk?.ability || 'INT').toLowerCase().slice(0, 3);
+          const bmEntry = skillsBonusMap[key] || skillsBonusMap[name] || skillsBonusMap[name.toLowerCase()] || null;
+          const bmTotal = (bmEntry && typeof bmEntry === 'object') ? Number(bmEntry.total) : Number(bmEntry);
+          const bonusMod = Number.isFinite(bmTotal) ? bmTotal : 0;
+          const total = ranks + (Number(mods[abKey]) || 0) + (Number(sk?.miscBonus ?? sk?.misc) || 0) + bonusMod;
+          return {
+            key,
+            name,
+            ability: String(sk?.ability || 'INT').toUpperCase().slice(0, 3),
+            ranks,
+            classSkill: Boolean(sk?.classSkill),
+            trained: ranks > 0 || Boolean(sk?.classSkill),
+            total,
+            breakdown: (bmEntry && typeof bmEntry === 'object' && bmEntry.breakdown) ? bmEntry.breakdown : ''
+          };
+        }),
+        notes: Array.isArray(working.smartNotes) ? working.smartNotes : (Array.isArray(working.notesList) ? working.notesList : []),
+        session: workingSession,
+        warnings: working.activeConditionWarnings || [],
+        _workingSnapshot: working
+      };
+    } finally {
+      this._endDeriveCache();
+    }
   },
 
   /**

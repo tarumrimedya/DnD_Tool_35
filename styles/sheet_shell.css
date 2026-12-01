@@ -45,6 +45,28 @@
   gap: 6px;
   margin-top: 8px;
 }
+.calm-settings-pills-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+@media (max-width: 639px) {
+  .calm-settings-pills-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+html[data-sheet-shell="calm"] #settings-modal[data-calm-modal="1"] .calm-settings-card {
+  background: var(--calm-elevated);
+  border-color: var(--calm-border-strong);
+}
+html[data-sheet-shell="calm"] #settings-modal[data-calm-modal="1"] .calm-settings-pill {
+  background: var(--calm-inset);
+  border-color: var(--calm-border);
+  color: var(--calm-text-secondary);
+}
+html[data-sheet-shell="calm"] #settings-modal[data-calm-modal="1"] .calm-settings-pill.active {
+  background: rgba(99, 102, 241, 0.22);
+  border-color: #818cf8;
+  color: #ffffff;
+}
 .calm-settings-pill {
   height: 32px;
   padding: 0 10px;

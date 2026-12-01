@@ -3765,8 +3765,8 @@
       // 0A. Universal V2 Buff Spell Cast Flow (No fake d20 roll; opens Self/Ally/Energy/Weapon prompt or auto-applies Self buff)
       if (!targetWeaponName && typeof window.handleBuffSpellCast === 'function' && window.handleBuffSpellCast(spell, cl, `Level ${finalLvl} ${sourceLabels[slotSource] || 'Spell'} Slot`, '🔮', { undoToCount: undoBase })) {
         if (typeof renderAll === 'function') {
-          renderAll();
-        } else {
+          renderAll({ skipRecompute: true });
+        } else if (!_isCalmPlayClaimed) {
           if (typeof recalculateOffense === 'function') recalculateOffense();
           recalculateCombatSpell();
           renderSpellSlotsStrip();
@@ -3782,8 +3782,8 @@
         if ((effType === 'heal' || effType === 'temp_hp') && effFormula) {
           rollSpellOrManeuverFormula(effFormula, `${spell.name} (Level ${finalLvl} • -1 Slot)`, spell);
           if (typeof renderAll === 'function') {
-            renderAll();
-          } else {
+            renderAll({ skipRecompute: true });
+          } else if (!_isCalmPlayClaimed) {
             if (typeof recalculateOffense === 'function') recalculateOffense();
             recalculateCombatSpell();
             renderSpellSlotsStrip();
@@ -4116,49 +4116,44 @@
     }
 
     function onWeaponChange() {
-      character.activeWeapon = document.getElementById('active-weapon-select').value;
-      const wep = (character.weapons || []).find(w => w.name === character.activeWeapon) || (typeof findWeaponEverywhere === 'function' ? findWeaponEverywhere(character.activeWeapon) : null);
-      const isDouble = typeof RuleEngine !== 'undefined' && RuleEngine.isDoubleWeapon ? RuleEngine.isDoubleWeapon(wep || character.activeWeapon) : false;
-      const isTwoHand = typeof RuleEngine !== 'undefined' ? RuleEngine.isTwoHandedWeapon(character.activeWeapon) : false;
-      const hasOversized = typeof RuleEngine !== 'undefined' ? RuleEngine.hasOversizedWeaponFeat(character) : false;
-
-      if (isTwoHand && !isDouble && !hasOversized) {
-        if (wep) wep.grip = '2-Hand';
-        const gripSelect = document.getElementById('active-grip-select');
-        if (gripSelect) gripSelect.value = '2-Hand';
-
-        // Rule 3: Clear off-hand slot when a two-handed weapon is selected in main hand
-        character.activeOffHand = 'None';
-        if (character.tactical?.weaponSets) {
-          character.tactical.weaponSets.set1.mainWeapon = character.activeWeapon;
-          character.tactical.weaponSets.set1.grip = '2-Hand';
-          character.tactical.weaponSets.set2.mainWeapon = 'None';
-          character.tactical.weaponSets.set2.grip = 'Off-Hand';
-          character.tactical.weaponSets.activeSets = [1];
-          character.tactical.weaponSets.activeSet = 1;
+      const selEl = document.getElementById('active-weapon-select');
+      const selectedName = selEl ? selEl.value : (character.activeWeapon || 'None');
+      let outcome = null;
+      if (typeof CharStore !== 'undefined' && typeof CharStore.dispatch === 'function') {
+        if (!CharStore.getDoc() && typeof character !== 'undefined') CharStore._syncExternalCharacterRef(character);
+        CharStore.dispatch({
+          type: 'combat/setWeaponSelection',
+          payload: { activeWeapon: selectedName },
+          label: 'Change Active Weapon',
+          meta: { label: 'Change Active Weapon', cloudSync: false }
+        });
+        outcome = typeof CharStore.getLastOutcome === 'function' ? CharStore.getLastOutcome() : null;
+        if (typeof CharStore.getDoc === 'function') {
+          const latest = CharStore.getDoc();
+          if (latest) character = latest;
         }
+      } else {
+        character.activeWeapon = selectedName;
+      }
+
+      const gripSelect = document.getElementById('active-grip-select');
+      if (outcome && outcome.autoClearOffHand) {
+        if (gripSelect) gripSelect.value = '2-Hand';
         syncWeaponSetToBodySlot('offHand', 'None');
         const offSelect = document.getElementById('active-offhand-select');
         if (offSelect) offSelect.value = 'None';
-
-        let twfMod = (character.tacticalRiders || []).find(m => m && m.name && (m.name.includes('TWF') || m.name.includes('Two-Weapon')));
-        if (twfMod) twfMod.active = false;
-
         if (typeof showToast === 'function') {
           showToast(`"${character.activeWeapon}" is a two-handed weapon. Off-hand slot cleared automatically.`, 'info');
         }
-      } else if (wep) {
-        if (wep.grip) {
-          const gripSelect = document.getElementById('active-grip-select');
-          if (gripSelect) gripSelect.value = wep.grip;
-        } else if (isTwoHand) {
-          const gripSelect = document.getElementById('active-grip-select');
-          if (gripSelect) gripSelect.value = '2-Hand';
-        }
+      } else if (outcome && outcome.grip && gripSelect) {
+        gripSelect.value = outcome.grip;
       }
       renderWeaponSetsUI();
-      recalculateOffense();
-      saveStateToStorage();
+      if (typeof patchCockpitDOM === 'function') {
+        patchCockpitDOM();
+      } else {
+        recalculateOffense();
+      }
     }
 
     // --- WEAPON SETS SYSTEM (CARD 1 MAIN HAND, CARD 2 OFF-HAND) ---
@@ -7598,28 +7593,53 @@
     function onRangedArrowChange() {
       const arrowSel = document.getElementById('combat-ranged-arrow-select');
       if (!arrowSel) return;
-      if (!character.tactical) character.tactical = {};
-      character.tactical.selectedArrow = arrowSel.value;
+      if (typeof CharStore !== 'undefined' && typeof CharStore.dispatch === 'function') {
+        if (!CharStore.getDoc() && typeof character !== 'undefined') CharStore._syncExternalCharacterRef(character);
+        CharStore.dispatch({
+          type: 'combat/setAmmoSelection',
+          payload: { selectedArrow: arrowSel.value },
+          label: 'Select Ammunition',
+          meta: { label: 'Select Ammunition', cloudSync: false }
+        });
+        if (typeof CharStore.getDoc === 'function') {
+          const latest = CharStore.getDoc();
+          if (latest) character = latest;
+        }
+      } else {
+        if (!character.tactical) character.tactical = {};
+        character.tactical.selectedArrow = arrowSel.value;
+        saveStateToStorage(false);
+      }
       if (!_isCalmCombatOwned()) {
         updateRangedArrowDescription();
         recalculateOffense();
-      } else {
+      } else if (typeof CharStore === 'undefined') {
         if (window.Sheet && window.Sheet.bus && typeof window.Sheet.bus.emit === 'function') {
           window.Sheet.bus.emit(['combat'], { source: 'combat:ammo' });
         }
-        if (window.Sheet && window.Sheet.play && typeof window.Sheet.play.scheduleRender === 'function') {
-          window.Sheet.play.scheduleRender({ dirty: ['offense'] });
-        }
       }
-      saveStateToStorage(false);
     }
 
     function selectCombatAmmoPin(ammoName, explicitVal) {
       if (!character) return;
-      if (!character.tactical) character.tactical = {};
-
       const val = explicitVal || ammoName;
-      character.tactical.selectedArrow = val;
+      if (typeof CharStore !== 'undefined' && typeof CharStore.dispatch === 'function') {
+        if (!CharStore.getDoc() && typeof character !== 'undefined') CharStore._syncExternalCharacterRef(character);
+        CharStore.dispatch({
+          type: 'combat/setAmmoSelection',
+          payload: { selectedArrow: val },
+          label: `Equip Ammo: ${ammoName}`,
+          meta: { label: `Equip Ammo: ${ammoName}`, cloudSync: false }
+        });
+        if (typeof CharStore.getDoc === 'function') {
+          const latest = CharStore.getDoc();
+          if (latest) character = latest;
+        }
+      } else {
+        if (!character.tactical) character.tactical = {};
+        character.tactical.selectedArrow = val;
+        saveStateToStorage(false);
+      }
 
       const arrowSel = document.getElementById('combat-ranged-arrow-select');
       if (arrowSel) {
@@ -7628,9 +7648,10 @@
         }
       }
 
-      updateRangedArrowDescription();
-      recalculateOffense();
-      saveStateToStorage(false);
+      if (!_isCalmCombatOwned()) {
+        updateRangedArrowDescription();
+        recalculateOffense();
+      }
 
       showDiceTopToast({
         icon: '🏹',
@@ -7920,19 +7941,26 @@
 
     function toggleDefensiveCastingModifier() {
       if (!character) return;
-      if (!character.tactical) character.tactical = {};
-      character.tactical.defensiveCastingActive = !character.tactical.defensiveCastingActive;
-      saveStateToStorage(false);
+      if (typeof CharStore !== 'undefined' && typeof CharStore.dispatch === 'function') {
+        if (!CharStore.getDoc() && typeof character !== 'undefined') CharStore._syncExternalCharacterRef(character);
+        CharStore.dispatch({
+          type: 'combat/toggleTacticalMod',
+          payload: { key: 'defensiveCastingActive' },
+          label: 'Toggle Defensive Casting',
+          meta: { label: 'Toggle Defensive Casting', cloudSync: false }
+        });
+        if (typeof CharStore.getDoc === 'function') {
+          const latest = CharStore.getDoc();
+          if (latest) character = latest;
+        }
+      } else {
+        if (!character.tactical) character.tactical = {};
+        character.tactical.defensiveCastingActive = !character.tactical.defensiveCastingActive;
+        saveStateToStorage(false);
+      }
       if (!_isCalmCombatOwned()) {
         renderSpellTacticalModifiers();
         if (typeof recalculateCombatSpell === 'function') recalculateCombatSpell();
-      } else {
-        if (window.Sheet && window.Sheet.bus && typeof window.Sheet.bus.emit === 'function') {
-          window.Sheet.bus.emit(['spells'], { source: 'combat:defCast' });
-        }
-        if (window.Sheet && window.Sheet.play && typeof window.Sheet.play.scheduleRender === 'function') {
-          window.Sheet.play.scheduleRender({ dirty: ['spells'] });
-        }
       }
     }
 
@@ -14685,7 +14713,7 @@
       const toastId = options.toastId || entry.toastId || (replaceId || 'dice-top-toast');
       toast.id = toastId;
       toast._createdAt = Date.now();
-      toast.className = `dice-toast-item pointer-events-auto transform -translate-y-8 opacity-0 transition-all duration-150 ease-out bg-slate-900/95 rounded-2xl px-4 py-3 sm:px-5 sm:py-3.5 backdrop-blur-md flex items-center gap-3 sm:gap-4 text-white sm:max-w-md w-full select-none ${hasActions ? 'cursor-default' : 'cursor-pointer'} shadow-xl`;
+      toast.className = `dice-toast-item pointer-events-auto transform -translate-y-8 opacity-0 transition-all duration-150 ease-out bg-slate-900/95 rounded-2xl px-4 py-3 sm:px-5 sm:py-3.5 flex items-center gap-3 sm:gap-4 text-white sm:max-w-md w-full select-none ${hasActions ? 'cursor-default' : 'cursor-pointer'} shadow-xl`;
       toast.style.maxWidth = '94vw';
       toast.style.border = `2px solid ${palette.border}`;
       toast.style.boxShadow = palette.glow;
@@ -14919,13 +14947,34 @@
       if (window.diceRollHistory.length > 100) {
         window.diceRollHistory = window.diceRollHistory.slice(0, 100);
       }
-      try {
-        localStorage.setItem('dnd_dice_history', JSON.stringify(window.diceRollHistory));
-      } catch (e) { reportError('char_combat:addDiceHistoryEntry', e); }
+      _scheduleDiceHistoryPersist();
 
       updateLastResultCard(record);
-      renderDiceHistory();
+      _prependDiceHistoryRow(record);
       showDiceTopToast(record);
+    }
+
+    let _diceHistorySaveTimer = null;
+    let _diceHistoryFlushBound = false;
+    function _flushDiceHistoryPersist() {
+      if (_diceHistorySaveTimer) {
+        clearTimeout(_diceHistorySaveTimer);
+        _diceHistorySaveTimer = null;
+      } else {
+        return;
+      }
+      try {
+        localStorage.setItem('dnd_dice_history', JSON.stringify(window.diceRollHistory || []));
+      } catch (e) { reportError('char_combat:addDiceHistoryEntry', e); }
+    }
+    function _scheduleDiceHistoryPersist() {
+      if (_diceHistorySaveTimer) clearTimeout(_diceHistorySaveTimer);
+      _diceHistorySaveTimer = setTimeout(_flushDiceHistoryPersist, 300);
+    }
+    if (typeof window !== 'undefined' && !_diceHistoryFlushBound) {
+      _diceHistoryFlushBound = true;
+      window.addEventListener('beforeunload', _flushDiceHistoryPersist);
+      window.addEventListener('pagehide', _flushDiceHistoryPersist);
     }
 
     async function clearDiceHistory() {
@@ -14987,6 +15036,58 @@
       }
     }
 
+    function _buildDiceHistoryRowHtml(item) {
+      const critClass = item.isCrit ? 'border-rose-500/70 bg-rose-950/20' : 'border-slate-800 bg-slate-900/60 hover:bg-slate-900';
+      const critBadge = item.isCrit
+        ? `<span class="badge bg-rose-600 text-white font-black text-[10px] animate-pulse">⚡ CRITICAL ${item.critDamage ? '(' + item.critDamage + ' Dmg)' : ''}</span>`
+        : '';
+
+      return `
+        <div data-dice-history-row="1" class="p-2.5 sm:p-3 rounded-xl border ${critClass} flex flex-wrap items-center justify-between gap-2.5 transition">
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="text-xs font-bold text-white">${UI.escapeHtml(item.title)}</span>
+              <span class="text-[10px] text-slate-400 font-mono">${item.timestamp}</span>
+              ${critBadge}
+            </div>
+            <div class="text-[11px] text-slate-300 font-mono mt-0.5 break-words">
+              ${item.formula ? `<span class="text-amber-400 font-bold">${item.formula}</span> ➔ ` : ''}${item.breakdown}
+            </div>
+          </div>
+          <div class="flex items-center gap-2.5 shrink-0">
+            <div class="text-right">
+              <div class="text-lg md:text-xl font-black ${item.isCrit ? 'text-rose-400' : 'text-amber-400'} font-mono leading-none">
+                ${item.total}
+              </div>
+            </div>
+            ${item.formula ? `
+              <button type="button" data-action="combat:reroll-formula" data-formula="${escapeFormulaHtml(item.formula)}"
+                      title="Reroll this formula"
+                      class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 hover:border-slate-500 text-xs transition active:scale-95 cursor-pointer">
+                🔄
+              </button>
+            ` : ''}
+          </div>
+        </div>
+      `;
+    }
+
+    function _prependDiceHistoryRow(record) {
+      const listEl = document.getElementById('dice-history-list');
+      const countEl = document.getElementById('dice-history-count');
+      if (!listEl) return;
+      const list = window.diceRollHistory || [];
+      if (countEl) countEl.textContent = `${list.length} Rolls`;
+      if (!listEl.querySelector('[data-dice-history-row="1"]')) {
+        renderDiceHistory();
+        return;
+      }
+      listEl.insertAdjacentHTML('afterbegin', _buildDiceHistoryRowHtml(record));
+      while (listEl.children.length > 100) {
+        listEl.lastElementChild.remove();
+      }
+    }
+
     function renderDiceHistory() {
       const listEl = document.getElementById('dice-history-list');
       const countEl = document.getElementById('dice-history-count');
@@ -15008,41 +15109,7 @@
         return;
       }
 
-      listEl.innerHTML = list.map(item => {
-        const critClass = item.isCrit ? 'border-rose-500/70 bg-rose-950/20' : 'border-slate-800 bg-slate-900/60 hover:bg-slate-900';
-        const critBadge = item.isCrit
-          ? `<span class="badge bg-rose-600 text-white font-black text-[10px] animate-pulse">⚡ CRITICAL ${item.critDamage ? '(' + item.critDamage + ' Dmg)' : ''}</span>`
-          : '';
-
-        return `
-          <div class="p-2.5 sm:p-3 rounded-xl border ${critClass} flex flex-wrap items-center justify-between gap-2.5 transition">
-            <div class="min-w-0 flex-1">
-              <div class="flex items-center gap-2 flex-wrap">
-                <span class="text-xs font-bold text-white">${UI.escapeHtml(item.title)}</span>
-                <span class="text-[10px] text-slate-400 font-mono">${item.timestamp}</span>
-                ${critBadge}
-              </div>
-              <div class="text-[11px] text-slate-300 font-mono mt-0.5 break-words">
-                ${item.formula ? `<span class="text-amber-400 font-bold">${item.formula}</span> ➔ ` : ''}${item.breakdown}
-              </div>
-            </div>
-            <div class="flex items-center gap-2.5 shrink-0">
-              <div class="text-right">
-                <div class="text-lg md:text-xl font-black ${item.isCrit ? 'text-rose-400' : 'text-amber-400'} font-mono leading-none">
-                  ${item.total}
-                </div>
-              </div>
-              ${item.formula ? `
-                <button type="button" data-action="combat:reroll-formula" data-formula="${escapeFormulaHtml(item.formula)}"
-                        title="Reroll this formula"
-                        class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 hover:border-slate-500 text-xs transition active:scale-95 cursor-pointer">
-                  🔄
-                </button>
-              ` : ''}
-            </div>
-          </div>
-        `;
-      }).join('');
+      listEl.innerHTML = list.map(_buildDiceHistoryRowHtml).join('');
     }
 
     function handleDieClick(sides) {

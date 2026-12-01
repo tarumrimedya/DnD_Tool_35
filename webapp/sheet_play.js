@@ -55,6 +55,8 @@
   let _layoutPopoverAnchor = null;
   let _dragLayoutCardId = null;
   const _dirtySlots = new Set(['turn', 'drawers', 'offense', 'maneuvers', 'spells', 'items', 'skills']);
+  const _slotHtmlCache = Object.create(null);
+  const _slotHasContent = Object.create(null);
   let _spellMetaCache = new Map();
   let _spellMetaCacheVer = -1;
   let _atkChainCacheKey = '';
@@ -2090,11 +2092,22 @@
       el.classList.toggle('calm-span-half', isHalf);
       el.classList.toggle('calm-span-full', !isHalf);
       el.style.order = String(idx);
-      el.hidden = !el.innerHTML.trim();
+      const hasContent = _slotHasContent[id] !== undefined ? _slotHasContent[id] : Boolean(el.firstChild);
+      el.hidden = !hasContent;
       if (orderDiffers) {
         slots.cardsGrid.appendChild(el);
       }
     });
+  }
+
+  function _patchPlaySlot(el, slotKey, html) {
+    if (!el) return false;
+    const str = String(html || '');
+    if (_slotHtmlCache[slotKey] === str) return false;
+    _slotHtmlCache[slotKey] = str;
+    _slotHasContent[slotKey] = str.trim().length > 0;
+    el.innerHTML = str;
+    return true;
   }
 
   function render(onlySlots) {
@@ -2103,7 +2116,11 @@
     if (!mount) return;
     if (!_syncOwnership()) {
       mount.innerHTML = '';
-      ['turn', 'drawers', 'offense', 'maneuvers', 'spells', 'items', 'skills'].forEach(s => _dirtySlots.add(s));
+      ['turn', 'drawers', 'offense', 'maneuvers', 'spells', 'items', 'skills'].forEach(s => {
+        _dirtySlots.add(s);
+        delete _slotHtmlCache[s];
+        delete _slotHasContent[s];
+      });
       _closePopover();
       return;
     }
@@ -2124,38 +2141,41 @@
     const avail = needAvail ? _collectPowersAvailability(doc) : null;
 
     if (targetSet.has('turn') && slots.turnSlot) {
-      slots.turnSlot.innerHTML = _renderTurnBarHtml(doc, derived);
+      _patchPlaySlot(slots.turnSlot, 'turn', _renderTurnBarHtml(doc, derived));
     }
     if (targetSet.has('drawers') && slots.drawersSlot) {
-      slots.drawersSlot.innerHTML = _renderDrawersHtml(doc, derived);
+      _patchPlaySlot(slots.drawersSlot, 'drawers', _renderDrawersHtml(doc, derived));
     }
     if (targetSet.has('offense') && slots.offenseSlot) {
-      slots.offenseSlot.innerHTML = _renderOffenseCardHtml(doc, derived);
+      _patchPlaySlot(slots.offenseSlot, 'offense', _renderOffenseCardHtml(doc, derived));
     }
     if (targetSet.has('maneuvers') && slots.maneuversSlot) {
-      slots.maneuversSlot.innerHTML = _renderManeuversCardHtml(doc, avail);
+      _patchPlaySlot(slots.maneuversSlot, 'maneuvers', _renderManeuversCardHtml(doc, avail));
     }
     if (targetSet.has('spells') && slots.spellsSlot) {
-      const activeEl = document.activeElement;
-      const preserveSearch = Boolean(activeEl && activeEl.id === 'calm-play-spell-search');
-      const selStart = preserveSearch ? activeEl.selectionStart : null;
-      const selEnd = preserveSearch ? activeEl.selectionEnd : null;
-      slots.spellsSlot.innerHTML = _renderSpellsCardHtml(doc, avail);
-      if (preserveSearch) {
-        const nextSearch = document.getElementById('calm-play-spell-search');
-        if (nextSearch) {
-          nextSearch.focus();
-          if (selStart !== null && selEnd !== null && typeof nextSearch.setSelectionRange === 'function') {
-            nextSearch.setSelectionRange(selStart, selEnd);
+      const nextSpellsHtml = _renderSpellsCardHtml(doc, avail);
+      if (_slotHtmlCache.spells !== nextSpellsHtml) {
+        const activeEl = document.activeElement;
+        const preserveSearch = Boolean(activeEl && activeEl.id === 'calm-play-spell-search');
+        const selStart = preserveSearch ? activeEl.selectionStart : null;
+        const selEnd = preserveSearch ? activeEl.selectionEnd : null;
+        _patchPlaySlot(slots.spellsSlot, 'spells', nextSpellsHtml);
+        if (preserveSearch) {
+          const nextSearch = document.getElementById('calm-play-spell-search');
+          if (nextSearch) {
+            nextSearch.focus();
+            if (selStart !== null && selEnd !== null && typeof nextSearch.setSelectionRange === 'function') {
+              nextSearch.setSelectionRange(selStart, selEnd);
+            }
           }
         }
       }
     }
     if (targetSet.has('items') && slots.itemsSlot) {
-      slots.itemsSlot.innerHTML = _renderItemsCardHtml(doc);
+      _patchPlaySlot(slots.itemsSlot, 'items', _renderItemsCardHtml(doc));
     }
     if (targetSet.has('skills') && slots.skillsSlot) {
-      slots.skillsSlot.innerHTML = _renderSkillsCardHtml(doc);
+      _patchPlaySlot(slots.skillsSlot, 'skills', _renderSkillsCardHtml(doc));
     }
 
     _applyCardLayout(doc, slots);
@@ -2719,24 +2739,20 @@
 
     if (root.Sheet && root.Sheet.regions) {
       root.Sheet.regions.register('calm.play', {
-        slices: ['combat', 'spells', 'effects', 'hp', 'abilities', 'defense', 'inventory', 'skills', '*'],
+        slices: ['combat', 'spells', 'maneuvers', 'effects', 'hp', 'abilities', 'defense', 'saves', 'inventory', 'skills', '*'],
         render: (payload) => {
           const sl = Array.isArray(payload && payload.slices) ? payload.slices : ['*'];
           if (sl.includes('*')) {
             scheduleRender();
             return;
           }
-          if (sl.length === 1 && sl[0] === 'combat') {
-            scheduleRender({ dirty: ['turn', 'drawers', 'offense'] });
-            return;
-          }
           const dirty = new Set();
           if (sl.some(s => s === 'combat' || s === 'hp' || s === 'effects')) dirty.add('turn');
-          if (sl.some(s => s === 'combat' || s === 'abilities' || s === 'inventory' || s === 'effects' || s === 'defense')) {
+          if (sl.some(s => s === 'combat' || s === 'defense' || s === 'saves' || s === 'abilities' || s === 'effects' || s === 'inventory')) {
             dirty.add('offense');
             dirty.add('drawers');
-            dirty.add('maneuvers');
           }
+          if (sl.some(s => s === 'maneuvers' || s === 'abilities' || s === 'effects')) dirty.add('maneuvers');
           if (sl.some(s => s === 'spells' || s === 'abilities' || s === 'effects')) dirty.add('spells');
           if (sl.some(s => s === 'inventory' || s === 'abilities' || s === 'effects')) dirty.add('items');
           if (sl.some(s => s === 'skills' || s === 'abilities' || s === 'effects' || s === 'inventory')) dirty.add('skills');

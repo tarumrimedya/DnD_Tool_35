@@ -709,10 +709,15 @@
           const hubRawPre = localStorage.getItem('dnd35_hub_db');
           const hubDbPre = hubRawPre ? JSON.parse(hubRawPre) : null;
           const hubCharPre = (hubDbPre?.characters || []).find(c => c.id === matchedCloud.id);
-          const hubNotes = hubCharPre?.smartNotes || hubCharPre?.notesList || hubCharPre?.fullData?.smartNotes || [];
+          let splitCharPre = null;
+          try {
+            const rawSplit = matchedCloud.id ? localStorage.getItem('dnd35_char_' + matchedCloud.id) : null;
+            if (rawSplit) splitCharPre = JSON.parse(rawSplit);
+          } catch (_) {}
+          const hubNotes = hubCharPre?.smartNotes || hubCharPre?.notesList || splitCharPre?.smartNotes || hubCharPre?.fullData?.smartNotes || [];
           const localNotes = (localSaved && (localSaved.id === matchedCloud.id || localSaved._hubId === matchedCloud.id)) ? (localSaved.smartNotes || localSaved.notesList || []) : [];
           const cloudNotes = cloudFd.smartNotes || cloudFd.notesList || [];
-          const hubNTs = Number(hubCharPre?._notesUpdatedAt || hubCharPre?.fullData?._notesUpdatedAt || 0);
+          const hubNTs = Number(hubCharPre?._notesUpdatedAt || splitCharPre?._notesUpdatedAt || hubCharPre?.fullData?._notesUpdatedAt || 0);
           const localNTs = Number(localSaved?._notesUpdatedAt || 0);
           const cloudNTs = Number(cloudFd._notesUpdatedAt || 0);
           let bestNotes = cloudNotes;
@@ -733,7 +738,7 @@
           if (hubDbPre && Array.isArray(hubDbPre.characters)) {
             const hIdx = hubDbPre.characters.findIndex(c => c.id === matchedCloud.id);
             if (hIdx >= 0) {
-              hubDbPre.characters[hIdx].fullData = cloudFd;
+              delete hubDbPre.characters[hIdx].fullData;
               if (Array.isArray(cloudFd.smartNotes)) {
                 hubDbPre.characters[hIdx].smartNotes = cloudFd.smartNotes;
                 hubDbPre.characters[hIdx].notesList = cloudFd.smartNotes;
@@ -759,7 +764,9 @@
         character = cloudFd;
         if (!Array.isArray(character.customDb)) character.customDb = [];
         masterDb = character.customDb;
-        localStorage.setItem('dnd35_character', JSON.stringify(character));
+        const cloudCharJson = JSON.stringify(character);
+        localStorage.setItem('dnd35_character', cloudCharJson);
+        if (character.id) localStorage.setItem('dnd35_char_' + character.id, cloudCharJson);
         localStorage.setItem('dnd35_active_character_id', character.id);
         renderAll();
         return true;
@@ -795,10 +802,16 @@
         if (reqId && hubDb && Array.isArray(hubDb.characters)) {
           const found = hubDb.characters.find(c => c.id === reqId);
           if (found) {
-            if (found.fullData) {
+            let foundData = null;
+            try {
+              const splitRaw = localStorage.getItem('dnd35_char_' + reqId);
+              if (splitRaw) foundData = JSON.parse(splitRaw);
+            } catch (_) {}
+            if (!foundData && found.fullData) foundData = found.fullData;
+            if (foundData) {
               const foundTs = Math.max(
-                found.fullData.lastModified ? new Date(found.fullData.lastModified).getTime() : 0,
-                found.fullData._cloudUpdatedAt ? new Date(found.fullData._cloudUpdatedAt).getTime() : 0
+                foundData.lastModified ? new Date(foundData.lastModified).getTime() : 0,
+                foundData._cloudUpdatedAt ? new Date(foundData._cloudUpdatedAt).getTime() : 0
               );
               const savedMatchesReq = Boolean(parsedSaved && (parsedSaved.id === reqId || parsedSaved._hubId === reqId));
               const savedTs = savedMatchesReq ? Math.max(
@@ -806,9 +819,9 @@
                 parsedSaved._cloudUpdatedAt ? new Date(parsedSaved._cloudUpdatedAt).getTime() : 0
               ) : 0;
               if (savedMatchesReq && savedTs > foundTs) {
-                found.fullData = parsedSaved;
+                foundData = parsedSaved;
               }
-              character = found.fullData;
+              character = foundData;
               character._hubId = reqId;
               const isFoundDefaultName = !found.name || found.name === 'New Character';
               const isCharRealName = Boolean(character.name && character.name !== 'New Character');
@@ -866,7 +879,8 @@
             } else {
               character = createCleanDnd35Character(found);
               character._hubId = reqId;
-              found.fullData = character;
+              try { localStorage.setItem('dnd35_char_' + reqId, JSON.stringify(character)); } catch (_) {}
+              delete found.fullData;
               localStorage.setItem('dnd35_hub_db', JSON.stringify(hubDb));
               loadedFromHub = true;
             }
@@ -1099,12 +1113,16 @@
     let _storageSaveTimer = null;
     let _cloudSaveTimer = null;
     let _pendingCloudSync = false;
+    let _storagePending = false;
+    let _storageDeferStart = 0;
 
     function _commitLocalStorageSave() {
       if (_storageSaveTimer) {
         clearTimeout(_storageSaveTimer);
         _storageSaveTimer = null;
       }
+      _storagePending = false;
+      _storageDeferStart = 0;
       if (!character) return;
       if (window.SrdCompendium && typeof window.SrdCompendium.syncCharacterBootSnapshots === 'function') {
         try { window.SrdCompendium.syncCharacterBootSnapshots(character); } catch (_) {}
@@ -1154,86 +1172,112 @@
       } catch (compSumErr) {
         console.warn('companionSummary snapshot warning:', compSumErr);
       }
+
+      // Update DM HP & Notes reconciliation from lightweight hubDb index before single serialization
+      let hubDb = null;
+      let hubIdx = -1;
+      let resolvedCharId = character._hubId || character.id || null;
       try {
-        localStorage.setItem('dnd35_character', JSON.stringify(character));
+        const hubRaw = localStorage.getItem('dnd35_hub_db');
+        if (hubRaw) {
+          hubDb = JSON.parse(hubRaw);
+          const urlParams = new URLSearchParams(window.location.search);
+          const requestedId = urlParams.get('id') || localStorage.getItem('dnd35_active_character_id');
+          if (!resolvedCharId) resolvedCharId = requestedId;
+          const charName = (character.name || '').trim().toLowerCase();
+          if (Array.isArray(hubDb.characters)) {
+            hubIdx = resolvedCharId ? hubDb.characters.findIndex(c => c.id === resolvedCharId) : -1;
+            if (hubIdx < 0 && charName) {
+              hubIdx = hubDb.characters.findIndex(c => (c.name || '').trim().toLowerCase() === charName);
+            }
+            if (hubIdx >= 0) {
+              if (character._hubId && hubDb.characters[hubIdx].id && character._hubId !== hubDb.characters[hubIdx].id) {
+                console.warn(`saveStateToStorage guard: character._hubId (${character._hubId}) !== summary.id (${hubDb.characters[hubIdx].id}). Aborting hub overwrite.`);
+                hubIdx = -1;
+              } else {
+                const hubChar = hubDb.characters[hubIdx];
+                if (!resolvedCharId && hubChar.id) resolvedCharId = hubChar.id;
+                const hubHpTs = Number(hubChar.lastHpUpdateTs) || 0;
+                const playerHpTs = Number(character.hp?._lastPlayerChangeTs) || 0;
+                const localHpTs = Math.max(playerHpTs, Number(character.hp?._lastDmUpdateTs) || 0);
+                if (localHpTs > hubHpTs) {
+                  hubChar.currentHp = character.hp?.current ?? hubChar.currentHp;
+                  hubChar.tempHp = character.hp?.temp ?? 0;
+                  hubChar.lastHpUpdateTs = localHpTs;
+                } else if (hubHpTs > 0 && hubChar.currentHp !== undefined) {
+                  character.hp.current = hubChar.currentHp;
+                  character.hp.temp = hubChar.tempHp || 0;
+                  character.hp._lastDmUpdateTs = hubHpTs;
+                }
+                const hubNotesTs = Number(hubChar._notesUpdatedAt || hubChar.fullData?._notesUpdatedAt || 0);
+                const charNotesTs = Number(character._notesUpdatedAt || 0);
+                if (hubNotesTs > charNotesTs && Array.isArray(hubChar.smartNotes)) {
+                  character.smartNotes = hubChar.smartNotes;
+                  character.notesList = hubChar.smartNotes;
+                  character.notes = hubChar.notes || '';
+                  character._notesUpdatedAt = hubNotesTs;
+                } else if (Array.isArray(character.smartNotes) || Array.isArray(character.notesList)) {
+                  const syncedNotes = character.smartNotes || character.notesList || [];
+                  hubChar.smartNotes = syncedNotes;
+                  hubChar.notesList = syncedNotes;
+                  hubChar.notes = character.notes || '';
+                  if (charNotesTs > 0) hubChar._notesUpdatedAt = charNotesTs;
+                }
+              }
+            }
+          }
+        }
+      } catch (preHubErr) {
+        console.warn('Hub pre-sync warning:', preHubErr);
+      }
+
+      // Single serialization reused for dnd35_character AND per-character dnd35_char_<id>
+      try {
+        const charJson = JSON.stringify(character);
+        localStorage.setItem('dnd35_character', charJson);
+        if (resolvedCharId) {
+          localStorage.setItem('dnd35_char_' + resolvedCharId, charJson);
+        }
       } catch (e) {
         console.warn('dnd35_character save warning:', e);
       }
 
-      // Sync character changes back to Hub Database (dnd35_hub_db)
+      // Persist lightweight summary index back to dnd35_hub_db (NO inline fullData)
       try {
-        const hubRaw = localStorage.getItem('dnd35_hub_db');
-        if (hubRaw) {
-          const hubDb = JSON.parse(hubRaw);
-          const urlParams = new URLSearchParams(window.location.search);
-          const requestedId = urlParams.get('id') || localStorage.getItem('dnd35_active_character_id');
-          const charId = character._hubId || character.id || requestedId;
-          const charName = (character.name || '').trim().toLowerCase();
-          if (Array.isArray(hubDb.characters)) {
-            let idx = charId ? hubDb.characters.findIndex(c => c.id === charId) : -1;
-            if (idx < 0 && charName) {
-              idx = hubDb.characters.findIndex(c => (c.name || '').trim().toLowerCase() === charName);
-            }
-            if (idx >= 0) {
-              if (character._hubId && hubDb.characters[idx].id && character._hubId !== hubDb.characters[idx].id) {
-                console.warn(`saveStateToStorage guard: character._hubId (${character._hubId}) !== summary.id (${hubDb.characters[idx].id}). Aborting hub overwrite.`);
-                return;
+        if (hubDb && hubIdx >= 0 && Array.isArray(hubDb.characters)) {
+          const hubChar = hubDb.characters[hubIdx];
+          const activeWep = (character.weapons || []).find(w => w.name === character.activeWeapon) || (character.weapons || [])[0] || {};
+          hubChar.name = character.name || hubChar.name;
+          hubChar.race = character.race || hubChar.race;
+          hubChar.classes = character.classes || (character.class ? (character.class + ' ' + (character.level || 1)) : hubChar.classes);
+          hubChar.level = Number(character.level) || hubChar.level;
+          hubChar.maxHp = character.hp?.max ?? hubChar.maxHp;
+          hubChar.ac = character.acBreakdown?.total ?? character.ac?.total ?? hubChar.ac;
+          hubChar.touchAc = character.acBreakdown?.touch ?? character.ac?.touch ?? hubChar.touchAc;
+          hubChar.flatFootedAc = character.acBreakdown?.flat ?? character.ac?.flatFooted ?? hubChar.flatFootedAc;
+          hubChar.mainWeapon = activeWep.name || hubChar.mainWeapon || 'Weapon';
+          hubChar.attackFormula = (activeWep.dice ? `${activeWep.dice}` : '') || hubChar.attackFormula || '+0';
+          hubChar.fortSave = character.evaluatedSaves?.fort ?? character.saves?.fort?.total ?? hubChar.fortSave;
+          hubChar.refSave = character.evaluatedSaves?.ref ?? character.saves?.ref?.total ?? hubChar.refSave;
+          hubChar.willSave = character.evaluatedSaves?.will ?? character.saves?.will?.total ?? hubChar.willSave;
+          hubChar.initBonus = (typeof getCharacterInitiative === 'function') ? getCharacterInitiative().total : (hubChar.initBonus ?? 0);
+          if (character.portrait || character.avatarUrl || character.portraitUrl) {
+            hubChar.portrait = character.portrait || character.avatarUrl || character.portraitUrl;
+            hubChar.avatarUrl = hubChar.portrait;
+            hubChar.portraitPosition = character.portraitPosition || '50% 50%';
+            hubChar.portraitFit = character.portraitFit || '125%';
+          }
+          // Migrate any legacy inline fullData entries into per-character keys and strip fullData from dnd35_hub_db
+          for (let i = 0; i < hubDb.characters.length; i++) {
+            const hc = hubDb.characters[i];
+            if (hc && hc.fullData) {
+              if (hc.id && hc !== hubChar && !localStorage.getItem('dnd35_char_' + hc.id)) {
+                try { localStorage.setItem('dnd35_char_' + hc.id, JSON.stringify(hc.fullData)); } catch (_) {}
               }
-              const hubChar = hubDb.characters[idx];
-              const hubHpTs = Number(hubChar.lastHpUpdateTs) || 0;
-              const playerHpTs = Number(character.hp?._lastPlayerChangeTs) || 0;
-              // A DM HP change received from another device (live broadcast / realtime) is newer than this
-              // device's Hub copy: write it through instead of reverting to the stale Hub value.
-              const localHpTs = Math.max(playerHpTs, Number(character.hp?._lastDmUpdateTs) || 0);
-
-              if (localHpTs > hubHpTs) {
-                hubChar.currentHp = character.hp?.current ?? hubChar.currentHp;
-                hubChar.tempHp = character.hp?.temp ?? 0;
-                hubChar.lastHpUpdateTs = localHpTs;
-              } else if (hubHpTs > 0 && hubChar.currentHp !== undefined) {
-                character.hp.current = hubChar.currentHp;
-                character.hp.temp = hubChar.tempHp || 0;
-                character.hp._lastDmUpdateTs = hubHpTs;
-              }
-              const activeWep = (character.weapons || []).find(w => w.name === character.activeWeapon) || (character.weapons || [])[0] || {};
-              hubChar.name = character.name || hubChar.name;
-              hubChar.race = character.race || hubChar.race;
-              hubChar.classes = character.classes || (character.class ? (character.class + ' ' + (character.level || 1)) : hubChar.classes);
-              hubChar.level = Number(character.level) || hubChar.level;
-              hubChar.maxHp = character.hp?.max ?? hubChar.maxHp;
-              hubChar.ac = character.acBreakdown?.total ?? character.ac?.total ?? hubChar.ac;
-              hubChar.touchAc = character.acBreakdown?.touch ?? character.ac?.touch ?? hubChar.touchAc;
-              hubChar.flatFootedAc = character.acBreakdown?.flat ?? character.ac?.flatFooted ?? hubChar.flatFootedAc;
-              hubChar.mainWeapon = activeWep.name || hubChar.mainWeapon || 'Weapon';
-              hubChar.attackFormula = (activeWep.dice ? `${activeWep.dice}` : '') || hubChar.attackFormula || '+0';
-              hubChar.fortSave = character.evaluatedSaves?.fort ?? character.saves?.fort?.total ?? hubChar.fortSave;
-              hubChar.refSave = character.evaluatedSaves?.ref ?? character.saves?.ref?.total ?? hubChar.refSave;
-              hubChar.willSave = character.evaluatedSaves?.will ?? character.saves?.will?.total ?? hubChar.willSave;
-              hubChar.initBonus = (typeof getCharacterInitiative === 'function') ? getCharacterInitiative().total : (hubChar.initBonus ?? 0);
-              if (character.portrait || character.avatarUrl || character.portraitUrl) {
-                hubChar.portrait = character.portrait || character.avatarUrl || character.portraitUrl;
-                hubChar.avatarUrl = hubChar.portrait;
-                hubChar.portraitPosition = character.portraitPosition || '50% 50%';
-                hubChar.portraitFit = character.portraitFit || '125%';
-              }
-              const hubNotesTs = Number(hubChar._notesUpdatedAt || hubChar.fullData?._notesUpdatedAt || 0);
-              const charNotesTs = Number(character._notesUpdatedAt || 0);
-              if (hubNotesTs > charNotesTs && Array.isArray(hubChar.smartNotes)) {
-                character.smartNotes = hubChar.smartNotes;
-                character.notesList = hubChar.smartNotes;
-                character.notes = hubChar.notes || '';
-                character._notesUpdatedAt = hubNotesTs;
-              } else if (Array.isArray(character.smartNotes) || Array.isArray(character.notesList)) {
-                const syncedNotes = character.smartNotes || character.notesList || [];
-                hubChar.smartNotes = syncedNotes;
-                hubChar.notesList = syncedNotes;
-                hubChar.notes = character.notes || '';
-                if (charNotesTs > 0) hubChar._notesUpdatedAt = charNotesTs;
-              }
-              hubChar.fullData = character;
-              localStorage.setItem('dnd35_hub_db', JSON.stringify(hubDb));
+              delete hc.fullData;
             }
           }
+          localStorage.setItem('dnd35_hub_db', JSON.stringify(hubDb));
         }
       } catch (hubErr) {
         console.warn('Hub auto-sync warning:', hubErr);
@@ -1280,7 +1324,7 @@
     }
 
     function flushPendingStorageSave() {
-      if (_storageSaveTimer) {
+      if (_storageSaveTimer || _storagePending) {
         _commitLocalStorageSave();
       }
       if (_cloudSaveTimer || _pendingCloudSync) {
@@ -1302,6 +1346,17 @@
       masterDb = character.customDb;
     }
 
+    function _scheduleDeferredLocalSave() {
+      if (_storageSaveTimer) clearTimeout(_storageSaveTimer);
+      _storageSaveTimer = setTimeout(() => {
+        if (window.Dice3D && window.Dice3D.isRolling && (Date.now() - _storageDeferStart) < 1500) {
+          _scheduleDeferredLocalSave();
+          return;
+        }
+        _commitLocalStorageSave();
+      }, 220);
+    }
+
     function saveStateToStorage(triggerCloudSync = true, immediate = false) {
       if (!character) return;
       if (Array.isArray(masterDb)) {
@@ -1317,8 +1372,12 @@
       }
       try { hpLiveAfterSave(triggerCloudSync); } catch (e) { console.warn('Live Hit Points send notice:', e); }
 
+      _storagePending = true;
       if (immediate) {
         _commitLocalStorageSave();
+      } else if (window.Dice3D && window.Dice3D.isRolling) {
+        if (!_storageDeferStart) _storageDeferStart = Date.now();
+        _scheduleDeferredLocalSave();
       } else {
         if (_storageSaveTimer) clearTimeout(_storageSaveTimer);
         _storageSaveTimer = setTimeout(_commitLocalStorageSave, 180);

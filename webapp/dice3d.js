@@ -224,9 +224,19 @@
     constructor(options = {}) {
       this.mountEl = options.mountEl || null;
       this.autoDismiss = options.autoDismiss !== undefined ? options.autoDismiss : !options.mountEl;
-      this.holdMs = options.holdMs !== undefined ? options.holdMs : 1100;
+      this.holdMs = options.holdMs !== undefined ? options.holdMs : 450;
       this.soundEnabled = options.soundEnabled !== undefined ? options.soundEnabled : true;
-      this.timeScale = options.timeScale || 1.0;
+      let savedTimeScale = 1.15;
+      let savedInstant = false;
+      try {
+        if (typeof localStorage !== 'undefined') {
+          const rawTs = parseFloat(localStorage.getItem('dnd_dice_time_scale'));
+          if (Number.isFinite(rawTs) && rawTs >= 0.5 && rawTs <= 2.5) savedTimeScale = rawTs;
+          savedInstant = localStorage.getItem('dnd_dice_instant_3d') === '1';
+        }
+      } catch (e) {}
+      this.timeScale = options.timeScale || savedTimeScale;
+      this.instantMode = options.instantMode !== undefined ? Boolean(options.instantMode) : savedInstant;
       this.onMetrics = typeof options.onMetrics === 'function' ? options.onMetrics : null;
 
       let savedMat = 'obsidian', savedBody = null, savedSwirl = null, savedEdge = null, savedText = null;
@@ -268,6 +278,13 @@
       this.textureCache = new Map();
       this.surfaceCache = new Map();
       this.vfxTextureCache = new Map();
+      this._geoCache = new Map();
+      this._geoMetaCache = new Map();
+      this._decalGeoCache = new Map();
+      this._decalMatCache = new Map();
+      this._dieMatCache = new Map();
+      this._edgeMatCache = new Map();
+      this._pendingDiceList = null;
       this.onFinishCallback = null;
       this.animationFrameId = null;
       this.holdTimeoutId = null;
@@ -300,11 +317,52 @@
       };
     }
 
+    _disposeMaterialCaches(includeDecals = false) {
+      const disposeMap = (m) => {
+        if (!m) return;
+        m.forEach(mat => { try { if (mat && typeof mat.dispose === 'function') mat.dispose(); } catch (e) {} });
+        m.clear();
+      };
+      disposeMap(this._dieMatCache);
+      disposeMap(this._edgeMatCache);
+      if (includeDecals) disposeMap(this._decalMatCache);
+    }
+
+    _disposeUnpooledHierarchy(rootObj) {
+      if (!rootObj) return;
+      try {
+        rootObj.traverse((node) => {
+          if (node.geometry && !(node.geometry.userData && node.geometry.userData._pooled) && typeof node.geometry.dispose === 'function') {
+            node.geometry.dispose();
+          }
+          if (node.material) {
+            const mats = Array.isArray(node.material) ? node.material : [node.material];
+            mats.forEach((m) => {
+              if (m && !(m.userData && m.userData._pooled) && typeof m.dispose === 'function') m.dispose();
+            });
+          }
+        });
+      } catch (e) {}
+    }
+
+    _removeAndDisposeActiveDice() {
+      if (!this.activeDice || this.activeDice.length === 0) return;
+      this.activeDice.forEach(d => {
+        if (this.scene && d.mesh) this.scene.remove(d.mesh);
+        if (d._critEdgeMat && typeof d._critEdgeMat.dispose === 'function') {
+          try { d._critEdgeMat.dispose(); } catch (e) {}
+        }
+        if (d.mesh) this._disposeUnpooledHierarchy(d.mesh);
+      });
+      this.activeDice = [];
+    }
+
     setMaterial(materialId) {
       if (!DICE_V2_MATERIALS[materialId]) return;
       this.materialId = materialId;
       this.surfaceCache.clear();
       this.textureCache.clear();
+      this._disposeMaterialCaches(true);
       try { if (typeof localStorage !== 'undefined') localStorage.setItem('dnd_dice_material', materialId); } catch (e) {}
     }
 
@@ -313,6 +371,7 @@
       this.bodyColor = hex;
       this.surfaceCache.clear();
       this.textureCache.clear();
+      this._disposeMaterialCaches(false);
       try { if (typeof localStorage !== 'undefined') localStorage.setItem('dnd_dice_color', hex); } catch (e) {}
     }
 
@@ -320,6 +379,7 @@
       if (!hex) return;
       this.swirlColor = hex;
       this.surfaceCache.clear();
+      this._disposeMaterialCaches(false);
       try { if (typeof localStorage !== 'undefined') localStorage.setItem('dnd_dice_swirl_color', hex); } catch (e) {}
     }
 
@@ -327,6 +387,7 @@
       if (!hex) return;
       this.edgeColor = hex;
       this.surfaceCache.clear();
+      this._disposeMaterialCaches(false);
       try { if (typeof localStorage !== 'undefined') localStorage.setItem('dnd_dice_edge_color', hex); } catch (e) {}
     }
 
@@ -334,6 +395,7 @@
       if (!hex) return;
       this.textColor = hex;
       this.textureCache.clear();
+      this._disposeMaterialCaches(true);
       try { if (typeof localStorage !== 'undefined') localStorage.setItem('dnd_dice_text_color', hex); } catch (e) {}
     }
 
@@ -369,7 +431,8 @@
       let tmpMesh = null;
       try {
         this._getMaterialSurfaceMaps();
-        tmpMesh = this.createDieMesh('d20', 20);
+        const tmpDie = this.createDieMesh('d20', 20);
+        tmpMesh = tmpDie && (tmpDie.mesh || tmpDie);
         if (!tmpMesh) return;
         tmpMesh.position.set(0, 2, 0);
         this.scene.add(tmpMesh);
@@ -381,15 +444,7 @@
       } finally {
         if (tmpMesh && this.scene) {
           this.scene.remove(tmpMesh);
-          try {
-            tmpMesh.traverse((node) => {
-              if (node.geometry && typeof node.geometry.dispose === 'function') node.geometry.dispose();
-              if (node.material) {
-                const mats = Array.isArray(node.material) ? node.material : [node.material];
-                mats.forEach((m) => { if (m && typeof m.dispose === 'function') m.dispose(); });
-              }
-            });
-          } catch (e) {}
+          this._disposeUnpooledHierarchy(tmpMesh);
         }
       }
     }
@@ -423,6 +478,7 @@
       this.edgeColor = preset.edgeColor;
       this.surfaceCache.clear();
       this.textureCache.clear();
+      this._disposeMaterialCaches(true);
     }
 
     setDiceColor(color) {
@@ -438,7 +494,13 @@
     }
 
     setTimeScale(scale) {
-      this.timeScale = Math.max(0.15, Math.min(2.0, Number(scale) || 1.0));
+      this.timeScale = Math.max(0.5, Math.min(2.5, Number(scale) || 1.15));
+      try { if (typeof localStorage !== 'undefined') localStorage.setItem('dnd_dice_time_scale', String(this.timeScale)); } catch (e) {}
+    }
+
+    setInstantMode(enabled) {
+      this.instantMode = Boolean(enabled);
+      try { if (typeof localStorage !== 'undefined') localStorage.setItem('dnd_dice_instant_3d', this.instantMode ? '1' : '0'); } catch (e) {}
     }
 
     setAutoDismiss(autoDismiss) {
@@ -553,9 +615,9 @@
         powerPreference: 'high-performance'
       });
       this.renderer.setSize(width, height);
-      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
       this.renderer.shadowMap.enabled = true;
-      this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      this.renderer.shadowMap.type = THREE.PCFShadowMap;
       this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
       this.renderer.toneMappingExposure = 1.2;
       this.renderer.outputEncoding = THREE.sRGBEncoding;
@@ -570,8 +632,9 @@
       const keyLight = new THREE.DirectionalLight(0xfff5e4, 1.8);
       keyLight.position.set(7.5, 22, 9.5);
       keyLight.castShadow = true;
-      keyLight.shadow.mapSize.width = 2048;
-      keyLight.shadow.mapSize.height = 2048;
+      const shadowRes = this._isConstrainedDevice() ? 512 : 1024;
+      keyLight.shadow.mapSize.width = shadowRes;
+      keyLight.shadow.mapSize.height = shadowRes;
       keyLight.shadow.camera.near = 1;
       keyLight.shadow.camera.far = 48;
       keyLight.shadow.camera.left = -14;
@@ -1795,54 +1858,55 @@
     // BUILD STUDIO PBR POLYHEDRAL DIE MESH
     // ------------------------------------------------------------------------
     createDieMesh(type, targetValue) {
-      let geo;
       let sides = 20;
       let radius = 1.52;
       let decalScale = 0.56;
+      if (type === 'd4') { sides = 4; radius = 1.48; decalScale = 1.72; }
+      else if (type === 'd6') { sides = 6; radius = 1.56; decalScale = 0.74; }
+      else if (type === 'd8') { sides = 8; radius = 1.48; decalScale = 0.66; }
+      else if (type === 'd100') { sides = 100; radius = 1.72; decalScale = 0.44; }
+      else if (type === 'd10') { sides = 10; radius = 1.30; decalScale = 0.52; }
+      else if (type === 'd12') { sides = 12; radius = 1.44; decalScale = 0.62; }
 
-      if (type === 'd4') {
-        sides = 4; radius = 1.48; decalScale = 1.72;
-        geo = this.createD4Geometry(radius, targetValue);
-      } else if (type === 'd6') {
-        sides = 6; radius = 1.56; decalScale = 0.74;
-        geo = new THREE.BoxGeometry(radius, radius, radius);
-      } else if (type === 'd8') {
-        sides = 8; radius = 1.48; decalScale = 0.66;
-        geo = new THREE.OctahedronGeometry(radius, 0);
-      } else if (type === 'd100') {
-        sides = 100; radius = 1.72; decalScale = 0.44;
-        geo = this.createD100Geometry(radius);
-      } else if (type === 'd10') {
-        sides = 10; radius = 1.30; decalScale = 0.52;
-        geo = this.createD10Geometry(radius);
-      } else if (type === 'd12') {
-        sides = 12; radius = 1.44; decalScale = 0.62;
-        geo = new THREE.DodecahedronGeometry(radius, 0);
-      } else {
-        sides = 20; radius = 1.52; decalScale = 0.56;
-        geo = new THREE.IcosahedronGeometry(radius, 0);
+      const geoKey = type === 'd4' ? ('d4_' + targetValue) : type;
+      let geo = this._geoCache.get(geoKey);
+      if (!geo) {
+        if (type === 'd4') geo = this.createD4Geometry(radius, targetValue);
+        else if (type === 'd6') geo = new THREE.BoxGeometry(radius, radius, radius);
+        else if (type === 'd8') geo = new THREE.OctahedronGeometry(radius, 0);
+        else if (type === 'd100') geo = this.createD100Geometry(radius);
+        else if (type === 'd10') geo = this.createD10Geometry(radius);
+        else if (type === 'd12') geo = new THREE.DodecahedronGeometry(radius, 0);
+        else geo = new THREE.IcosahedronGeometry(radius, 0);
+        this._ensurePlanarUVs(geo);
+        geo.userData = Object.assign({}, geo.userData || {}, { _pooled: true });
+        this._geoCache.set(geoKey, geo);
       }
 
-      this._ensurePlanarUVs(geo);
       const matDef = this.getMaterialDef();
-      const surfaceMaps = this._getMaterialSurfaceMaps();
-
       const isResin = this.materialId === 'resin';
-      const dieMat = new THREE.MeshPhysicalMaterial({
-        color: 0xffffff,
-        map: surfaceMaps.map,
-        bumpMap: isResin ? null : surfaceMaps.bumpMap,
-        bumpScale: matDef.bumpScale,
-        roughness: matDef.roughness,
-        metalness: matDef.metalness,
-        clearcoat: matDef.clearcoat,
-        clearcoatRoughness: matDef.clearcoatRoughness,
-        envMapIntensity: matDef.envMapIntensity,
-        transparent: isResin,
-        opacity: isResin ? 0.68 : 1.0,
-        depthWrite: !isResin,
-        flatShading: true
-      });
+      const themeMatKey = `${this.materialId}|${this.bodyColor}|${this.swirlColor}|${this.edgeColor}`;
+      let dieMat = this._dieMatCache.get(themeMatKey);
+      if (!dieMat) {
+        const surfaceMaps = this._getMaterialSurfaceMaps();
+        dieMat = new THREE.MeshPhysicalMaterial({
+          color: 0xffffff,
+          map: surfaceMaps.map,
+          bumpMap: isResin ? null : surfaceMaps.bumpMap,
+          bumpScale: matDef.bumpScale,
+          roughness: matDef.roughness,
+          metalness: matDef.metalness,
+          clearcoat: matDef.clearcoat,
+          clearcoatRoughness: matDef.clearcoatRoughness,
+          envMapIntensity: matDef.envMapIntensity,
+          transparent: isResin,
+          opacity: isResin ? 0.68 : 1.0,
+          depthWrite: !isResin,
+          flatShading: true
+        });
+        dieMat.userData._pooled = true;
+        this._dieMatCache.set(themeMatKey, dieMat);
+      }
 
       const dieMesh = new THREE.Mesh(geo, dieMat);
       dieMesh.castShadow = true;
@@ -1928,47 +1992,68 @@
         dieMesh.add(flakeMesh);
       }
 
-      // Build clean sculpted bevel edges (using customEdges for d100 so zero quad diagonals appear!)
-      const edgeSegments = [];
-      if (geo.userData && geo.userData.customEdges) {
-        geo.userData.customEdges.forEach(([a, b]) => edgeSegments.push([a, b]));
-      } else {
-        const edgeGeo = new THREE.EdgesGeometry(geo, 12);
-        const posAttr = edgeGeo.attributes.position;
-        const count = posAttr ? posAttr.count / 2 : 0;
-        for (let i = 0; i < count; i++) {
-          edgeSegments.push([
-            new THREE.Vector3(posAttr.getX(i * 2), posAttr.getY(i * 2), posAttr.getZ(i * 2)),
-            new THREE.Vector3(posAttr.getX(i * 2 + 1), posAttr.getY(i * 2 + 1), posAttr.getZ(i * 2 + 1))
-          ]);
+      // Cached edge segments, unique vertices & faces per pooled geometry
+      let geoMeta = this._geoMetaCache.get(geoKey);
+      if (!geoMeta) {
+        const edgeSegments = [];
+        if (geo.userData && geo.userData.customEdges) {
+          geo.userData.customEdges.forEach(([a, b]) => edgeSegments.push([a, b]));
+        } else {
+          const edgeGeo = new THREE.EdgesGeometry(geo, 12);
+          const posAttr = edgeGeo.attributes.position;
+          const count = posAttr ? posAttr.count / 2 : 0;
+          for (let i = 0; i < count; i++) {
+            edgeSegments.push([
+              new THREE.Vector3(posAttr.getX(i * 2), posAttr.getY(i * 2), posAttr.getZ(i * 2)),
+              new THREE.Vector3(posAttr.getX(i * 2 + 1), posAttr.getY(i * 2 + 1), posAttr.getZ(i * 2 + 1))
+            ]);
+          }
+          edgeGeo.dispose();
         }
+        const uniqueVerts = [];
+        if (type !== 'd100') {
+          edgeSegments.forEach(([p1, p2]) => {
+            if (!uniqueVerts.some(v => v.distanceTo(p1) < 0.05)) uniqueVerts.push(p1.clone());
+            if (!uniqueVerts.some(v => v.distanceTo(p2) < 0.05)) uniqueVerts.push(p2.clone());
+          });
+        }
+        const faces = this.extractFaces(geo);
+        geoMeta = { edgeSegments, uniqueVerts, faces };
+        this._geoMetaCache.set(geoKey, geoMeta);
       }
 
+      const { edgeSegments, uniqueVerts, faces } = geoMeta;
       let edgeMat = null;
+      let edgeMesh = null;
+      let cornerMesh = null;
       if (edgeSegments.length > 0 && this.unitCylGeo && this.unitSphereGeo) {
         const edgeRadius = type === 'd100' ? 0.014 : (isResin ? 0.011 : 0.028);
-        const edgeColorObj = new THREE.Color(this.edgeColor);
-        const emissiveObj = edgeColorObj.clone().multiplyScalar(0.55);
+        const edgeCacheKey = `${this.materialId}|${this.edgeColor}`;
+        edgeMat = this._edgeMatCache.get(edgeCacheKey);
+        if (!edgeMat) {
+          const edgeColorObj = new THREE.Color(this.edgeColor);
+          const emissiveObj = edgeColorObj.clone().multiplyScalar(0.55);
+          edgeMat = new THREE.MeshStandardMaterial({
+            color: edgeColorObj,
+            emissive: emissiveObj,
+            emissiveIntensity: matDef.edgeEmissiveIntensity,
+            metalness: matDef.edgeMetalness,
+            roughness: matDef.edgeRoughness,
+            envMapIntensity: 1.4,
+            transparent: isResin,
+            opacity: isResin ? 0.48 : 1.0
+          });
+          edgeMat.userData._pooled = true;
+          this._edgeMatCache.set(edgeCacheKey, edgeMat);
+        }
 
-        edgeMat = new THREE.MeshStandardMaterial({
-          color: edgeColorObj,
-          emissive: emissiveObj,
-          emissiveIntensity: matDef.edgeEmissiveIntensity,
-          metalness: matDef.edgeMetalness,
-          roughness: matDef.edgeRoughness,
-          envMapIntensity: 1.4,
-          transparent: isResin,
-          opacity: isResin ? 0.48 : 1.0
-        });
-
-        const edgeMesh = new THREE.InstancedMesh(this.unitCylGeo, edgeMat, edgeSegments.length);
+        edgeMesh = new THREE.InstancedMesh(this.unitCylGeo, edgeMat, edgeSegments.length);
         const upVec = new THREE.Vector3(0, 1, 0);
         const dir = new THREE.Vector3();
         const mid = new THREE.Vector3();
         const quat = new THREE.Quaternion();
         const scale = new THREE.Vector3();
         const mat4 = new THREE.Matrix4();
-        const uniqueVerts = [];
 
         edgeSegments.forEach(([p1, p2], i) => {
           dir.subVectors(p2, p1);
@@ -1978,17 +2063,12 @@
           scale.set(edgeRadius, len, edgeRadius);
           mat4.compose(mid, quat, scale);
           edgeMesh.setMatrixAt(i, mat4);
-
-          if (type !== 'd100') {
-            if (!uniqueVerts.some(v => v.distanceTo(p1) < 0.05)) uniqueVerts.push(p1.clone());
-            if (!uniqueVerts.some(v => v.distanceTo(p2) < 0.05)) uniqueVerts.push(p2.clone());
-          }
         });
         edgeMesh.instanceMatrix.needsUpdate = true;
         dieMesh.add(edgeMesh);
 
         if (uniqueVerts.length > 0) {
-          const cornerMesh = new THREE.InstancedMesh(this.unitSphereGeo, edgeMat, uniqueVerts.length);
+          cornerMesh = new THREE.InstancedMesh(this.unitSphereGeo, edgeMat, uniqueVerts.length);
           const idQuat = new THREE.Quaternion();
           uniqueVerts.forEach((v, idx) => {
             scale.setScalar(edgeRadius * 1.15);
@@ -2001,7 +2081,6 @@
       }
 
       // Attach recessed numeral decals onto facets
-      const faces = this.extractFaces(geo);
       const numFaces = Math.min(faces.length, sides);
       const faceValues = [];
 
@@ -2028,17 +2107,32 @@
           : this.createFaceTexture(val, sides);
 
         const fScale = face.scale || decalScale;
-        const decalGeo = new THREE.PlaneGeometry(radius * fScale, radius * fScale);
-        const decalMat = new THREE.MeshBasicMaterial({
-          map: tex,
-          transparent: true,
-          alphaTest: 0.04,
-          depthWrite: false,
-          side: THREE.FrontSide,
-          polygonOffset: true,
-          polygonOffsetFactor: -2,
-          polygonOffsetUnits: -2
-        });
+        const decalSizeKey = (radius * fScale).toFixed(3);
+        let decalGeo = this._decalGeoCache.get(decalSizeKey);
+        if (!decalGeo) {
+          decalGeo = new THREE.PlaneGeometry(radius * fScale, radius * fScale);
+          decalGeo.userData._pooled = true;
+          this._decalGeoCache.set(decalSizeKey, decalGeo);
+        }
+
+        const decalMatKey = face.cornerValues
+          ? `d4|${face.cornerValues.join(',')}|${face.isApexHighlight ? 1 : 0}|${this.textColor}|${isResin ? 1 : 0}`
+          : `${sides}|${val}|${this.textColor}|${isResin ? 1 : 0}`;
+        let decalMat = this._decalMatCache.get(decalMatKey);
+        if (!decalMat) {
+          decalMat = new THREE.MeshBasicMaterial({
+            map: tex,
+            transparent: true,
+            alphaTest: 0.04,
+            depthWrite: false,
+            side: THREE.FrontSide,
+            polygonOffset: true,
+            polygonOffsetFactor: -2,
+            polygonOffsetUnits: -2
+          });
+          decalMat.userData._pooled = true;
+          this._decalMatCache.set(decalMatKey, decalMat);
+        }
 
         const decalMesh = new THREE.Mesh(decalGeo, decalMat);
         if (isResin) decalMesh.renderOrder = 3;
@@ -2072,6 +2166,8 @@
       return {
         mesh: dieMesh,
         edgeMat,
+        edgeMesh,
+        cornerMesh,
         radius,
         sides,
         type,
@@ -2124,6 +2220,10 @@
     }
 
     roll(diceList, onComplete) {
+      if (this.instantMode) {
+        if (onComplete) onComplete(diceList);
+        return;
+      }
       if (typeof THREE !== 'undefined') {
         this.rollNow(diceList, onComplete);
         return;
@@ -2152,7 +2252,17 @@
       if (this.holdTimeoutId) { clearTimeout(this.holdTimeoutId); this.holdTimeoutId = null; }
       if (this.dismissTimeoutId) { clearTimeout(this.dismissTimeoutId); this.dismissTimeoutId = null; }
 
+      // Flush any previous roll's pending callback so rapid clicks never drop a roll result
+      if (this.onFinishCallback) {
+        const prevCb = this.onFinishCallback;
+        const prevList = this._pendingDiceList || [];
+        this.onFinishCallback = null;
+        this._pendingDiceList = null;
+        try { prevCb(prevList); } catch (e) {}
+      }
+
       this.onFinishCallback = onComplete;
+      this._pendingDiceList = diceList;
       this.isRolling = true;
       this.shakeEnergy = 0;
 
@@ -2161,8 +2271,7 @@
         this.container.style.opacity = '1';
       }
 
-      this.activeDice.forEach(d => this.scene.remove(d.mesh));
-      this.activeDice = [];
+      this._removeAndDisposeActiveDice();
       this._clearVfx();
       this._updateTrayBounds();
 
@@ -2219,8 +2328,6 @@
           floorY
         });
       });
-
-      this.renderer.compile(this.scene, this.camera);
 
       let startTime = null;
       let lastTime = 0;
@@ -2427,17 +2534,25 @@
               this._spawnImpactBurst(die.mesh.position, 1.2, 'crit20');
               this.playCritSound(true, die.mesh.position.x);
               this.shakeEnergy = Math.max(this.shakeEnergy, 0.14);
-              if (die.edgeMat) {
-                die.edgeMat.emissive.setHex(0xffb703);
-                die.edgeMat.emissiveIntensity = 1.9;
+              if (die.edgeMat && !die._critEdgeMat) {
+                const cMat = die.edgeMat.clone();
+                cMat.emissive.setHex(0xffb703);
+                cMat.emissiveIntensity = 1.9;
+                die._critEdgeMat = cMat;
+                if (die.edgeMesh) die.edgeMesh.material = cMat;
+                if (die.cornerMesh) die.cornerMesh.material = cMat;
               }
             } else if (isNat1) {
               this._spawnImpactBurst(die.mesh.position, 1.1, 'crit1');
               this.playCritSound(false, die.mesh.position.x);
               this.shakeEnergy = Math.max(this.shakeEnergy, 0.22);
-              if (die.edgeMat) {
-                die.edgeMat.emissive.setHex(0xdc2626);
-                die.edgeMat.emissiveIntensity = 1.75;
+              if (die.edgeMat && !die._critEdgeMat) {
+                const cMat = die.edgeMat.clone();
+                cMat.emissive.setHex(0xdc2626);
+                cMat.emissiveIntensity = 1.75;
+                die._critEdgeMat = cMat;
+                if (die.edgeMesh) die.edgeMesh.material = cMat;
+                if (die.cornerMesh) die.cornerMesh.material = cMat;
               }
             }
           }
@@ -2470,7 +2585,7 @@
         }
 
         const hasLiveVfx = this.vfxItems.length > 0;
-        if ((!allAligned && simElapsed < 2700) || (allAligned && hasLiveVfx && simElapsed < 3700)) {
+        if ((!allAligned && simElapsed < 1800) || (allAligned && hasLiveVfx && simElapsed < 2400)) {
           this.animationFrameId = requestAnimationFrame(animate);
         } else {
           this.camera.position.copy(this.baseCamPos);
@@ -2485,6 +2600,9 @@
           this.renderer.render(this.scene, this.camera);
 
           this.isRolling = false;
+          if (!this.mountEl && this.container) {
+            this.container.style.pointerEvents = 'none';
+          }
           if (this.onMetrics) {
             this.onMetrics({
               fps: currentFps,
@@ -2495,12 +2613,15 @@
             });
           }
 
-          if (this.autoDismiss) {
-            this.holdTimeoutId = setTimeout(() => this.finishRoll(diceList), this.holdMs);
-          } else if (this.onFinishCallback) {
+          if (this.onFinishCallback) {
             const cb = this.onFinishCallback;
             this.onFinishCallback = null;
+            this._pendingDiceList = null;
             cb(diceList);
+          }
+
+          if (this.autoDismiss) {
+            this.holdTimeoutId = setTimeout(() => this.finishRoll(diceList), this.holdMs);
           }
         }
       };
@@ -2526,19 +2647,20 @@
         this.container.style.pointerEvents = 'none';
       }
 
+      if (this.onFinishCallback) {
+        const cb = this.onFinishCallback;
+        this.onFinishCallback = null;
+        this._pendingDiceList = null;
+        cb(diceList);
+      }
+
       this.dismissTimeoutId = setTimeout(() => {
         if (this.autoDismiss) {
-          this.activeDice.forEach(d => this.scene.remove(d.mesh));
-          this.activeDice = [];
+          this._removeAndDisposeActiveDice();
           this._clearVfx();
           if (this.renderer && this.scene && this.camera) {
             this.renderer.render(this.scene, this.camera);
           }
-        }
-        if (this.onFinishCallback) {
-          const cb = this.onFinishCallback;
-          this.onFinishCallback = null;
-          cb(diceList);
         }
       }, this.mountEl ? 40 : 280);
     }

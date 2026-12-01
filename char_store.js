@@ -476,6 +476,52 @@
      * Recomputes `_state.sheet` via pure `RuleEngine.deriveSheet`, writes back legacy
      * fields onto `_state.doc` for `R1`–`R6` compatibility, and notifies region subscribers.
      */
+    _diffDerivedSlices(prevSheet, nextSheet) {
+      if (!prevSheet || !nextSheet || typeof prevSheet !== 'object' || typeof nextSheet !== 'object') {
+        return ['*'];
+      }
+      const changed = [];
+      const eq = (a, b) => this._deepEqualFast(a, b);
+      if (!eq(prevSheet.meta, nextSheet.meta) || !eq(prevSheet.progression, nextSheet.progression)) {
+        return ['*'];
+      }
+      if (!eq(prevSheet.hp, nextSheet.hp)) changed.push('hp');
+      if (!eq(prevSheet.abilities, nextSheet.abilities)) changed.push('abilities');
+      if (!eq(prevSheet.ac, nextSheet.ac) || !eq(prevSheet.saves, nextSheet.saves) || !eq(prevSheet.defenses, nextSheet.defenses)) {
+        changed.push('defense');
+        changed.push('saves');
+      }
+      if (!eq(prevSheet.combat, nextSheet.combat) || !eq(prevSheet.classActions, nextSheet.classActions) || !eq(prevSheet.resources, nextSheet.resources)) {
+        changed.push('combat');
+      }
+      const prevBuffs = prevSheet.combat?.activeBuffsStrip;
+      const nextBuffs = nextSheet.combat?.activeBuffsStrip;
+      const prevFlags = prevSheet.defenses?.ruleFlags;
+      const nextFlags = nextSheet.defenses?.ruleFlags;
+      const prevModes = prevSheet.combat?.modes;
+      const nextModes = nextSheet.combat?.modes;
+      if (!eq(prevBuffs, nextBuffs) || !eq(prevFlags, nextFlags) || !eq(prevModes, nextModes) || !eq(prevSheet.warnings, nextSheet.warnings)) {
+        changed.push('effects');
+      }
+      if (!eq(prevSheet.inventory, nextSheet.inventory)) changed.push('inventory');
+      if (
+        !eq(prevSheet.spells?.casterStatsView, nextSheet.spells?.casterStatsView) ||
+        !eq(prevSheet.spells?.slotsByLevelView, nextSheet.spells?.slotsByLevelView) ||
+        !eq(prevSheet.spells?.spellsByLevelView, nextSheet.spells?.spellsByLevelView) ||
+        !eq(prevSheet.spells?.spellcasting, nextSheet.spells?.spellcasting)
+      ) {
+        changed.push('spells');
+      }
+      if (!eq(prevSheet.spells?.maneuversView, nextSheet.spells?.maneuversView) || !eq(prevSheet.subsystems, nextSheet.subsystems)) {
+        changed.push('maneuvers');
+      }
+      if (!eq(prevSheet.skillsView, nextSheet.skillsView) || !eq(prevSheet.skillsBonusMap, nextSheet.skillsBonusMap)) {
+        changed.push('skills');
+      }
+      if (changed.length === 0) changed.push('combat');
+      return changed;
+    },
+
     recompute(tacticalOptions) {
       if (tacticalOptions && typeof tacticalOptions === 'object') {
         _lastTacticalOptions = tacticalOptions;
@@ -495,6 +541,7 @@
       if (typeof root !== 'undefined') {
         root.masterDb = _state.doc.customDb;
       }
+      const prevSheet = _state.sheet;
       const db = _state.doc.customDb;
       // Feats picked from lazy (tier-2) chunks this session get an srd-snapshot in customDb right away,
       // so export / cloud sync / the next page load resolve them without the chunk.
@@ -530,7 +577,10 @@
       }
       this.notifyRegions();
       if (typeof root !== 'undefined' && root.Sheet && root.Sheet.bus && typeof root.Sheet.bus.emit === 'function') {
-        root.Sheet.bus.emit(['*'], { source: 'char_store:recompute', doc: _state.doc, derived: sheetView });
+        const diffSlices = (tacticalOptions === 'crafter')
+          ? ['*']
+          : this._diffDerivedSlices(prevSheet, sheetView);
+        root.Sheet.bus.emit(diffSlices, { source: 'char_store:recompute', doc: _state.doc, derived: sheetView });
       }
       return sheetView;
     },
@@ -3016,6 +3066,47 @@
     const requested = String(payload.activeOffHand || 'None');
     doc.activeOffHand = isTwoHandLocked ? 'None' : requested;
     setStoreOutcome(stateObj, { status: 'offhand_set', activeOffHand: doc.activeOffHand, isTwoHandLocked });
+    return doc;
+  });
+
+  CharStore.registerReducer('combat/setWeaponSelection', (doc, action, stateObj) => {
+    ensureCombatActionStructures(doc);
+    const payload = (action && action.payload) || {};
+    const activeWeapon = String(payload.activeWeapon || doc.activeWeapon || 'None');
+    doc.activeWeapon = activeWeapon;
+    const engine = (typeof root !== 'undefined' && root.RuleEngine) ? root.RuleEngine : null;
+    const wep = (doc.weapons || []).find(w => w && w.name === activeWeapon) || null;
+    const isDouble = engine && typeof engine.isDoubleWeapon === 'function' ? engine.isDoubleWeapon(wep || activeWeapon) : false;
+    const isTwoHand = engine && typeof engine.isTwoHandedWeapon === 'function' ? engine.isTwoHandedWeapon(activeWeapon) : false;
+    const hasOversized = engine && typeof engine.hasOversizedWeaponFeat === 'function' ? engine.hasOversizedWeaponFeat(doc) : false;
+    const autoClearOffHand = Boolean(isTwoHand && !isDouble && !hasOversized);
+    if (autoClearOffHand) {
+      if (wep) wep.grip = '2-Hand';
+      doc.activeOffHand = 'None';
+      if (doc.tactical && doc.tactical.weaponSets) {
+        if (doc.tactical.weaponSets.set1) {
+          doc.tactical.weaponSets.set1.mainWeapon = activeWeapon;
+          doc.tactical.weaponSets.set1.grip = '2-Hand';
+        }
+        if (doc.tactical.weaponSets.set2) {
+          doc.tactical.weaponSets.set2.mainWeapon = 'None';
+          doc.tactical.weaponSets.set2.grip = 'Off-Hand';
+        }
+        doc.tactical.weaponSets.activeSets = [1];
+        doc.tactical.weaponSets.activeSet = 1;
+      }
+      const twfMod = (doc.tacticalRiders || []).find(m => m && m.name && (m.name.includes('TWF') || m.name.includes('Two-Weapon')));
+      if (twfMod) twfMod.active = false;
+    }
+    setStoreOutcome(stateObj, { status: 'weapon_selected', activeWeapon, autoClearOffHand, grip: wep ? wep.grip : (isTwoHand ? '2-Hand' : '') });
+    return doc;
+  });
+
+  CharStore.registerReducer('combat/setAmmoSelection', (doc, action, stateObj) => {
+    ensureCombatActionStructures(doc);
+    const payload = (action && action.payload) || {};
+    doc.tactical.selectedArrow = String(payload.selectedArrow || 'standard');
+    setStoreOutcome(stateObj, { status: 'ammo_selected', selectedArrow: doc.tactical.selectedArrow });
     return doc;
   });
 

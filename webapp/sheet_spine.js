@@ -195,7 +195,7 @@
     ];
 
       const hasLiveResult = Boolean(root.Sheet && root.Sheet.results && typeof root.Sheet.results.getLast === 'function' && root.Sheet.results.getLast());
-      const isLiveActive = Boolean(_rightPinned && _rightTab === 'live');
+      const isDockOpen = Boolean(_rightPinned || _diceOpen);
       const d20BtnSvg = '<svg class="calm-tb-dice-ico" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><polygon points="50,4 90,27 90,73 50,96 10,73 10,27" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="6" stroke-linejoin="round"/><polygon points="28,33 72,33 50,73" fill="currentColor" fill-opacity="0.32" stroke="currentColor" stroke-width="5" stroke-linejoin="round"/><line x1="28" y1="33" x2="50" y2="4" stroke="currentColor" stroke-width="4.5"/><line x1="72" y1="33" x2="50" y2="4" stroke="currentColor" stroke-width="4.5"/><text x="50" y="58" text-anchor="middle" fill="currentColor" font-size="22" font-weight="900" font-family="system-ui, sans-serif">20</text></svg>';
 
       const topbarHtml = `
@@ -213,13 +213,11 @@
         `).join('')}
       </nav>
       <div class="calm-tb-right">
-        <button type="button" id="calm-live-fab" class="calm-tb-btn calm-tb-live${isLiveActive ? ' active' : ''}" data-action="calm:live-toggle" aria-expanded="${isLiveActive ? 'true' : 'false'}" title="Toggle Live Results &amp; Active Buffs Dock">
-          <span>📊</span><span>Live</span>${hasLiveResult && !isLiveActive ? '<span class="calm-live-dot" aria-hidden="true"></span>' : ''}
+        <button type="button" id="calm-dice-fab" class="calm-tb-btn calm-tb-dice${isDockOpen ? ' active' : ''}" data-action="calm:dice-toggle" aria-expanded="${isDockOpen ? 'true' : 'false'}" title="Open Live Roll Log &amp; 3D Dice Tray">
+          ${d20BtnSvg}<span>Dice &amp; Log</span>${hasLiveResult && !isDockOpen ? '<span class="calm-live-dot" aria-hidden="true"></span>' : ''}
         </button>
         <button type="button" class="calm-tb-btn" data-action="hud:open-quest-notebook" title="Open Quest Logs &amp; Mindmap">📝 Notes</button>
-        <button type="button" id="calm-dice-fab" class="calm-tb-btn calm-tb-dice${_diceOpen ? ' active' : ''}" data-action="calm:dice-toggle" aria-expanded="${_diceOpen ? 'true' : 'false'}" title="Open 3D Dice Tray &amp; Roll History">${d20BtnSvg}<span>Dice</span></button>
-        <button type="button" class="calm-tb-btn" data-action="calm:theme-menu" title="Switch Sheet Theme (${_escAttr(themeLabel)})">🎨 ${_escHtml(themeLabel)}</button>
-        <button type="button" class="calm-tb-btn" data-action="hud:open-settings-modal" title="Settings &amp; Master DB">⚙️</button>
+        <button type="button" class="calm-tb-btn" data-action="hud:open-settings-modal" title="Settings, Theme (${_escAttr(themeLabel)}) &amp; Dice Speed">⚙️</button>
       </div>
     `;
     _patchCachedEl(bar, 'topbar', topbarHtml);
@@ -797,6 +795,10 @@
   function syncSettingsUi() {
     const modal = typeof document !== 'undefined' ? document.getElementById('settings-modal') : null;
     if (!modal) return;
+    const isCalm = root.Sheet && root.Sheet.shell ? root.Sheet.shell.isCalm() : true;
+    if (isCalm) modal.setAttribute('data-calm-modal', '1');
+    else modal.removeAttribute('data-calm-modal');
+
     const body = modal.querySelector('.overflow-y-auto') || modal.querySelector('.p-4') || modal;
     if (!body) return;
 
@@ -809,18 +811,28 @@
     }
 
     const curTheme = root.Sheet && root.Sheet.theme ? root.Sheet.theme.get() : 'slate';
-    const isCalm = root.Sheet && root.Sheet.shell ? root.Sheet.shell.isCalm() : true;
     const themes = [
       { id: 'slate', label: 'A · Muted Slate' },
       { id: 'obsidian', label: 'B · Obsidian & Bronze' },
       { id: 'midnight', label: 'C · Midnight Minimal' }
     ];
+    const diceInstant = Boolean(root.Dice3D && root.Dice3D.instantMode);
+    const diceScale = root.Dice3D && Number.isFinite(root.Dice3D.timeScale) ? root.Dice3D.timeScale : 1.15;
+    const activeSpeed = diceInstant
+      ? 'instant'
+      : (diceScale >= 1.35 ? '1.5' : (diceScale <= 0.9 ? '0.75' : '1.15'));
+    const speedOpts = [
+      { val: 'instant', label: '⚡ Instant (No 3D)' },
+      { val: '1.5', label: 'Fast (1.5×)' },
+      { val: '1.15', label: 'Normal (1.15×)' },
+      { val: '0.75', label: 'Dramatic (0.75×)' }
+    ];
 
     card.innerHTML = `
       <div class="calm-settings-row">
         <div>
-          <div style="font-size:12px; font-weight:800; color:#f8fafc;">🎨 Sheet Theme &amp; Layout</div>
-          <div style="font-size:11px; color:#94a3b8;">Choose your personal palette and Desktop Shell mode.</div>
+          <div style="font-size:12px; font-weight:800; color:#f8fafc;">🎨 Sheet Theme, Layout &amp; Dice</div>
+          <div style="font-size:11px; color:#94a3b8;">Palette, Desktop Shell mode, and 3D Dice Tray speed.</div>
         </div>
         <button type="button" class="calm-settings-pill ${isCalm ? 'active' : ''}" data-action="calm:toggle-shell">
           ${isCalm ? '✨ Calm Shell (Active)' : 'Switch to Calm Shell'}
@@ -829,6 +841,11 @@
       <div class="calm-settings-pills">
         ${themes.map(t => `
           <button type="button" class="calm-settings-pill ${curTheme === t.id ? 'active' : ''}" data-action="calm:set-theme" data-theme="${_escAttr(t.id)}">${_escHtml(t.label)}</button>
+        `).join('')}
+      </div>
+      <div class="calm-settings-pills calm-settings-pills-4" style="margin-top:8px;">
+        ${speedOpts.map(s => `
+          <button type="button" class="calm-settings-pill ${activeSpeed === s.val ? 'active' : ''}" data-action="calm:set-dice-speed" data-speed="${_escAttr(s.val)}">${_escHtml(s.label)}</button>
         `).join('')}
       </div>
     `;
@@ -1052,21 +1069,33 @@
       if (typeof root.renderDiceHistory === 'function') root.renderDiceHistory();
     }
 
-    root.Actions.register('calm:dice-toggle', () => {
-      if (_diceOpen) {
-        _diceOpen = false;
-        if (_openedViaDice) {
-          _rightPinned = false;
-          _openedViaDice = false;
-          _writePinPref(false);
+    root.Actions.register('calm:set-dice-speed', (_el, data) => {
+      const sp = String((data && data.speed) || '1.15');
+      if (root.Dice3D) {
+        if (sp === 'instant') {
+          if (typeof root.Dice3D.setInstantMode === 'function') root.Dice3D.setInstantMode(true);
         } else {
-          _rightTab = 'live';
+          if (typeof root.Dice3D.setInstantMode === 'function') root.Dice3D.setInstantMode(false);
+          if (typeof root.Dice3D.setTimeScale === 'function') root.Dice3D.setTimeScale(parseFloat(sp) || 1.15);
         }
+      }
+      syncSettingsUi();
+      if (typeof root.showToast === 'function') {
+        root.showToast(sp === 'instant' ? 'Dice Tray: Instant (No 3D)' : `Dice Speed: ${sp}×`, 'info');
+      }
+    });
+
+    root.Actions.register('calm:dice-toggle', () => {
+      if (_rightPinned || _diceOpen) {
+        _rightPinned = false;
+        _diceOpen = false;
+        _openedViaDice = false;
+        _writePinPref(false);
       } else {
-        _openedViaDice = !_rightPinned;
+        _openedViaDice = true;
         _rightPinned = true;
-        _rightTab = 'dice';
-        _diceOpen = true;
+        if (!_rightTab) _rightTab = 'live';
+        _diceOpen = _rightTab === 'dice';
         _writePinPref(true);
       }
       _syncDatasetFlags();
