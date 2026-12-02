@@ -354,10 +354,9 @@
           const score = Number((rawComp.abilities && rawComp.abilities[ab.k]) ?? 10);
           const mod = Math.floor((score - 10) / 2);
           return `
-            <div class="calm-cell calm-num">
+            <div class="calm-cell calm-num calm-cell-clickable" role="button" tabindex="0" data-action="calm:info" data-kind="ability" data-key="${ab.k}" title="Click for ${ab.l} breakdown">
               <div class="calm-cell-top">
                 <span class="calm-cell-lbl">${ab.l}</span>
-                <button type="button" class="calm-info-btn" data-action="calm:info" data-kind="ability" data-key="${ab.k}" title="Breakdown">ⓘ</button>
               </div>
               <div class="calm-cell-val">${score}</div>
               <div class="calm-cell-sub">${_fmtSigned(mod)}</div>
@@ -373,16 +372,16 @@
           const delta = isNonAbility ? 0 : (eff - base);
           const cellCls = delta > 0 ? 'buffed' : (delta < 0 ? 'debuffed' : '');
           const deltaHtml = delta > 0
-            ? ` <span class="calm-delta-up">↑${delta}</span>`
-            : (delta < 0 ? ` <span class="calm-delta-dn">↓${Math.abs(delta)}</span>` : '');
+            ? `<span class="calm-delta-up">↑${delta}</span>`
+            : (delta < 0 ? `<span class="calm-delta-dn">↓${Math.abs(delta)}</span>` : '');
           return `
-            <div class="calm-cell calm-num ${cellCls}">
+            <div class="calm-cell calm-num calm-cell-clickable ${cellCls}" role="button" tabindex="0" data-action="calm:info" data-kind="ability" data-key="${ab.k}" title="Click for ${ab.l} breakdown">
               <div class="calm-cell-top">
                 <span class="calm-cell-lbl">${ab.l}</span>
-                <button type="button" class="calm-info-btn" data-action="calm:info" data-kind="ability" data-key="${ab.k}" title="Breakdown">ⓘ</button>
+                ${deltaHtml}
               </div>
               <div class="calm-cell-val">${isNonAbility ? '—' : eff}</div>
-              <div class="calm-cell-sub">${mod}${deltaHtml}</div>
+              <div class="calm-cell-sub">${mod}</div>
             </div>
           `;
         }).join('');
@@ -395,22 +394,24 @@
     const speedVal = Number((view.speed && view.speed.land) ?? view.speed ?? 30) || 30;
 
     const defCells = [
-      { key: 'ac', label: 'AC', val: String(acTotal), roll: false, spark: sitMap.ac.length },
-      { key: 'touch', label: 'Touch', val: String(acTouch), roll: false, spark: 0 },
-      { key: 'ff', label: 'Flat-F', val: String(acFlat), roll: false, spark: 0 },
-      { key: 'fort', label: 'Fort', val: _fmtSigned(view.saves.fort), roll: true, saveKey: 'Fortitude', spark: sitMap.fort.length },
-      { key: 'ref', label: 'Ref', val: _fmtSigned(view.saves.ref), roll: true, saveKey: 'Reflex', spark: sitMap.ref.length },
-      { key: 'will', label: 'Will', val: _fmtSigned(view.saves.will), roll: true, saveKey: 'Will', spark: sitMap.will.length }
+      { key: 'ac', label: 'AC', val: String(acTotal), roll: false, cls: 'calm-cell-ac calm-cell-clickable', spark: sitMap.ac.length },
+      { key: 'touch', label: 'Touch', val: String(acTouch), roll: false, cls: 'calm-cell-ac-sub calm-cell-clickable', spark: 0 },
+      { key: 'ff', label: 'Flat-F', val: String(acFlat), roll: false, cls: 'calm-cell-ac-sub calm-cell-clickable', spark: 0 },
+      { key: 'fort', label: 'Fort', val: _fmtSigned(view.saves.fort), roll: true, cls: 'calm-rollable', saveKey: 'Fortitude', spark: sitMap.fort.length },
+      { key: 'ref', label: 'Ref', val: _fmtSigned(view.saves.ref), roll: true, cls: 'calm-rollable', saveKey: 'Reflex', spark: sitMap.ref.length },
+      { key: 'will', label: 'Will', val: _fmtSigned(view.saves.will), roll: true, cls: 'calm-rollable', saveKey: 'Will', spark: sitMap.will.length }
     ];
 
     const defenseHtml = defCells.map(c => `
-      <div class="calm-cell calm-num ${c.roll ? 'calm-rollable' : ''}" ${c.roll ? `data-action="calm:roll-save" data-save-key="${_escAttr(c.saveKey)}" title="Click to roll ${_escAttr(c.saveKey)} save"` : ''}>
+      <div class="calm-cell calm-num ${c.cls}"
+        ${c.roll
+          ? `data-action="calm:roll-save" data-save-key="${_escAttr(c.saveKey)}" title="Click to roll ${_escAttr(c.saveKey)} save"`
+          : `role="button" tabindex="0" data-action="calm:info" data-kind="defense" data-key="${_escAttr(c.key)}" title="Click for ${_escAttr(c.label)} breakdown"`}>
         <div class="calm-cell-top">
-          <span class="calm-cell-lbl">${c.label}</span>
-          <div style="display:inline-flex;align-items:center;gap:2px;">
-            ${c.spark > 0 ? `<button type="button" class="calm-spark" data-action="calm:spark" data-key="${c.key}" title="Situational bonus reminder">✦${c.spark > 1 ? c.spark : ''}</button>` : ''}
-            <button type="button" class="calm-info-btn" data-action="calm:info" data-kind="defense" data-key="${c.key}" title="Breakdown">ⓘ</button>
-          </div>
+          ${c.roll
+            ? `<button type="button" class="calm-cell-lbl-btn" data-action="calm:info" data-kind="defense" data-key="${_escAttr(c.key)}" title="Click for ${_escAttr(c.saveKey)} save breakdown">${_escHtml(c.label)}</button>`
+            : `<span class="calm-cell-lbl">${_escHtml(c.label)}</span>`}
+          ${c.spark > 0 ? `<button type="button" class="calm-spark" data-action="calm:spark" data-key="${_escAttr(c.key)}" title="Situational bonus reminder">✦${c.spark > 1 ? c.spark : ''}</button>` : ''}
         </div>
         <div class="calm-cell-val">${_escHtml(c.val)}</div>
       </div>
@@ -729,8 +730,51 @@
 
     const view = _getEntityView();
     const sv = view.saves[key] ?? 0;
-    const baseSv = (doc && doc.baseSaves && doc.baseSaves[key]) || 0;
-    _showPopover(anchorEl, `ⓘ ${key.toUpperCase()} Save`, `Total: <strong>${_fmtSigned(sv)}</strong> (Base ${_fmtSigned(baseSv)} + Ability + Items/Buffs)`);
+    const dSaves = (derived && derived.saves) || {};
+    const dDetail = (dSaves.detail && dSaves.detail[key]) || (doc && doc.saves && doc.saves[key]) || {};
+    const baseSv = (dDetail.base !== undefined ? Number(dDetail.base) : ((doc && doc.baseSaves && doc.baseSaves[key]) || 0));
+    const defaultAbKey = key === 'fort' ? 'CON' : (key === 'ref' ? 'DEX' : 'WIS');
+    const abKeyRaw = key === 'will'
+      ? (dSaves.willAbility || doc?.evaluatedSaves?.willAbility || dDetail.abilityKey || defaultAbKey)
+      : (dSaves[`${key}Ability`] || doc?.evaluatedSaves?.[`${key}Ability`] || defaultAbKey);
+    const abKeyUpper = String(abKeyRaw || defaultAbKey).toUpperCase();
+    const hasSteadfast = Boolean(dSaves.hasSteadfastDetermination || doc?.evaluatedSaves?.hasSteadfastDetermination);
+    const abLabel = (key === 'will' && hasSteadfast && abKeyUpper === 'CON') ? 'CON (Steadfast)' : abKeyUpper;
+    const abModVal = dDetail.ability !== undefined
+      ? Number(dDetail.ability)
+      : (dSaves[`${key}AbilityMod`] !== undefined ? Number(dSaves[`${key}AbilityMod`]) : null);
+
+    const netBonusKey = `bonus${key.charAt(0).toUpperCase() + key.slice(1)}`;
+    const netBonusVal = dSaves[netBonusKey] !== undefined
+      ? Number(dSaves[netBonusKey])
+      : (sv - baseSv - (abModVal || 0));
+    const rawSources = (dSaves.sources && Array.isArray(dSaves.sources[key]))
+      ? dSaves.sources[key]
+      : (doc?.evaluatedSaves?.sources && Array.isArray(doc.evaluatedSaves.sources[key]) ? doc.evaluatedSaves.sources[key] : []);
+
+    const lines = [
+      `Total: <strong>${_escHtml(_fmtSigned(sv))}</strong>`,
+      `Base Save: <strong>${_escHtml(_fmtSigned(baseSv))}</strong>`
+    ];
+    if (abModVal !== null) {
+      lines.push(`Ability (${_escHtml(abLabel)}): <strong>${_escHtml(_fmtSigned(abModVal))}</strong>`);
+    }
+    if (rawSources.length > 0) {
+      const sumRaw = rawSources.reduce((acc, s) => acc + (Number(s.val) || 0), 0);
+      rawSources.forEach(s => {
+        const typ = s.type ? ` (${s.type})` : '';
+        lines.push(`${_escHtml(s.source || 'Bonus')}${_escHtml(typ)}: <strong>${_escHtml(_fmtSigned(s.val))}</strong>`);
+      });
+      if (sumRaw !== netBonusVal) {
+        lines.push(`<em>Net stacked bonuses: ${_escHtml(_fmtSigned(netBonusVal))} (same-type bonuses overlap)</em>`);
+      }
+    } else if (netBonusVal !== 0) {
+      const magVal = Number(dDetail.magic) || 0;
+      const miscVal = dDetail.misc !== undefined ? Number(dDetail.misc) : (netBonusVal - magVal);
+      if (magVal !== 0) lines.push(`Resistance / Magic: <strong>${_escHtml(_fmtSigned(magVal))}</strong>`);
+      if (miscVal !== 0) lines.push(`Items / Buffs / Feats: <strong>${_escHtml(_fmtSigned(miscVal))}</strong>`);
+    }
+    _showPopover(anchorEl, `${key.toUpperCase()} Save Breakdown`, lines.join('<br/>'));
   }
 
   function _openSparkPopover(anchorEl, key) {

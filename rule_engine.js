@@ -12438,6 +12438,25 @@ const RuleEngine = {
     const finalRef = baseRef + refStatMod + netBonusRef;
     const finalWill = baseWill + willStatMod + netBonusWill;
 
+    const fortSwapRes = this.resolveSwapSlot(legoEval?.replacements, 'save.fort.abilityMod', conMod, 'CON', { character });
+    const refSwapRes = this.resolveSwapSlot(legoEval?.replacements, 'save.ref.abilityMod', dexMod, 'DEX', { character });
+    const resolvedFortAbilityKey = (fortSwapRes.winningToStat && /^[a-z]{3}$/i.test(fortSwapRes.winningToStat))
+      ? fortSwapRes.winningToStat.toLowerCase()
+      : 'con';
+    const resolvedRefAbilityKey = (refSwapRes.winningToStat && /^[a-z]{3}$/i.test(refSwapRes.winningToStat))
+      ? refSwapRes.winningToStat.toLowerCase()
+      : 'dex';
+
+    const toSaveSources = (bucket, bcBonus = 0, alreadyBc = false) => {
+      const list = (Array.isArray(bucket) ? bucket : [])
+        .filter(b => b && Number(b.val) !== 0)
+        .map(b => ({ val: Number(b.val), type: b.type || 'Untyped', source: b.source || 'Bonus' }));
+      if (!alreadyBc && bcBonus > 0) {
+        list.push({ val: Number(bcBonus), type: 'Insight', source: 'Battle Clarity (Warblade)' });
+      }
+      return list;
+    };
+
     character.evaluatedSaves = {
       fort: finalFort,
       ref: finalRef,
@@ -12447,8 +12466,17 @@ const RuleEngine = {
       bonusWill: netBonusWill,
       battleClarityBonus: battleClarityBonus,
       hasSteadfastDetermination: hasSteadfastDetermination,
+      fortAbility: resolvedFortAbilityKey.toUpperCase(),
+      fortAbilityMod: fortStatMod,
+      refAbility: resolvedRefAbilityKey.toUpperCase(),
+      refAbilityMod: refStatMod,
       willAbility: resolvedWillAbilityKey.toUpperCase(),
-      willAbilityMod: willStatMod
+      willAbilityMod: willStatMod,
+      sources: {
+        fort: toSaveSources(saveBonusBuckets.fort),
+        ref: toSaveSources(saveBonusBuckets.ref, battleClarityBonus, Boolean(bcBucketEntry || hasV3BattleClarity)),
+        will: toSaveSources(saveBonusBuckets.will)
+      }
     };
 
     if (!character.isNpc) {

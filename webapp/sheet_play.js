@@ -1050,12 +1050,47 @@
       ? Number(root.DnD35Ruleset.sizeModifiers[sizeKey])
       : (Number(derived?.sizeMod ?? doc?.sizeMod ?? 0) || 0);
 
-    // Sunder / Disarm are RAW opposed attack rolls with the wielded melee weapon
+    // Sunder / Disarm are RAW opposed attack rolls with the wielded melee weapon (PHB p.155 & p.158)
     let meleeAtkBase = bab + strMod + atkSizeMod;
-    const activeWep = (doc?.weapons || []).find(w => w && w.name === doc.activeWeapon && !(_fn('isRangedOnlyWeapon')?.(w))) ||
-      (doc?.weapons || []).find(w => w && !(_fn('isRangedOnlyWeapon')?.(w)));
+    const sets = doc?.tactical?.weaponSets || {};
+    const s1 = sets.set1 || {};
+    const s2 = sets.set2 || {};
+    const activeSets = Array.isArray(sets.activeSets) ? sets.activeSets : [1];
+    const isDual = activeSets.includes(1) && activeSets.includes(2);
+    const activeWepId = s1.mainWeaponId || doc?.activeWeaponId || '';
+    const activeWepName = s1.mainWeapon || doc?.activeWeapon || '';
+    const allWeps = Array.isArray(doc?.weapons) ? doc.weapons : [];
+    const activeWep = (activeWepId && allWeps.find(w => w && w.id === activeWepId && !(_fn('isRangedOnlyWeapon')?.(w))))
+      || (activeWepName && allWeps.find(w => w && w.name === activeWepName && !(_fn('isRangedOnlyWeapon')?.(w))))
+      || allWeps.find(w => w && !(_fn('isRangedOnlyWeapon')?.(w)))
+      || null;
+    const wepName = activeWep?.name || activeWepName || '';
+    const mainIsDouble = Boolean(wepName && root.RuleEngine?.isDoubleWeapon?.(wepName));
+    const mainIsTwoHand = Boolean(wepName && root.RuleEngine?.isTwoHandedWeapon?.(wepName));
+    const hasOversized = Boolean(root.RuleEngine?.hasOversizedWeaponFeat?.(doc));
+    const isTwoHandLocked = mainIsTwoHand && !mainIsDouble && !hasOversized;
+    const effGrip = isTwoHandLocked ? '2-Hand' : (mainIsDouble ? (isDual ? '1-Hand' : '2-Hand') : (s1.grip || activeWep?.grip || '1-Hand'));
+    const card2WepName = mainIsDouble ? wepName : (s2.mainWeapon || 'None');
+    const getDisplayStatsFn = _fn('getWeaponCombatDisplayStats');
+    const s2Stats = (!isTwoHandLocked && getDisplayStatsFn && card2WepName && card2WepName !== 'None')
+      ? getDisplayStatsFn(card2WepName, 'Off-Hand', true)
+      : null;
+    const isTwfActive = Boolean(isDual && !isTwoHandLocked && (mainIsDouble || (card2WepName !== 'None' && s2Stats && !s2Stats.isShield && !s2Stats.isBuckler)));
+    const dbWep = typeof root.findMasterItem === 'function' && wepName ? root.findMasterItem(wepName) : null;
+    const isLightWep = Boolean(
+      activeWep?.isLight ||
+      dbWep?.isLight ||
+      /light/i.test(String(activeWep?.handedness || dbWep?.handedness || activeWep?.category || dbWep?.category || ''))
+    );
+    const wepHandMod = isLightWep ? -4 : (effGrip === '2-Hand' ? 4 : 0);
+
     if (activeWep && root.RuleEngine && typeof root.RuleEngine.evaluateWeaponAttack === 'function') {
-      const wepEval = root.RuleEngine.evaluateWeaponAttack(doc, activeWep, { grip: doc.tactical?.weaponSets?.set1?.grip || activeWep.grip || '1-Hand' });
+      const wepEval = root.RuleEngine.evaluateWeaponAttack(doc, activeWep, {
+        grip: effGrip,
+        powerAttack: Number(doc?.tactical?.powerAttack) || 0,
+        flanking: Boolean(doc?.tactical?.flanking),
+        isTwf: isTwfActive
+      });
       if (wepEval && Array.isArray(wepEval.iteratives) && wepEval.iteratives.length > 0) {
         meleeAtkBase = Number(wepEval.iteratives[0]) || meleeAtkBase;
       }
@@ -1072,13 +1107,27 @@
       }
     ];
 
+    const handLabel = wepHandMod > 0 ? ' · 2H +4' : (wepHandMod < 0 ? ' · Light -4' : '');
+    const sunderSpark = [
+      `Melee ${_fmtSigned(meleeAtkBase)}`,
+      wepHandMod ? (wepHandMod > 0 ? '2-Handed +4' : 'Light -4') : '',
+      ops.sunder ? `+${ops.sunder} Improved Sunder` : '',
+      'Compare target weapon size (±4/step, PHB p.158)'
+    ].filter(Boolean).join(' · ');
+    const disarmSpark = [
+      `Melee ${_fmtSigned(meleeAtkBase)}`,
+      wepHandMod ? (wepHandMod > 0 ? '2-Handed +4' : 'Light -4') : '',
+      ops.disarm ? `+${ops.disarm} Improved Disarm` : '',
+      'Compare size vs defender (±4/step, PHB p.155)'
+    ].filter(Boolean).join(' · ');
+
     const candidates = [
-      { key: 'trip', name: 'Trip', featId: 'feat-improved-trip', statBase: strMod + specialSizeMod, bonus: Number(ops.trip) || 0, note: 'STR check (+4 size/step); Improved Trip avoids AoO' },
-      { key: 'sunder', name: 'Sunder', featId: 'feat-improved-sunder', statBase: meleeAtkBase, bonus: Number(ops.sunder) || 0, note: 'Opposed melee attack roll (+4 w/ 2H weapon); Improved Sunder avoids AoO' },
-      { key: 'bullRush', name: 'Bull Rush', featId: 'feat-improved-bull-rush', statBase: strMod + specialSizeMod, bonus: Number(ops.bullRush || ops.bullrush) || 0, note: 'Opposed STR check (+4 size/step); Improved Bull Rush avoids AoO' },
-      { key: 'disarm', name: 'Disarm', featId: 'feat-improved-disarm', statBase: meleeAtkBase, bonus: Number(ops.disarm) || 0, note: 'Opposed melee attack roll (+4 2H / -4 light); Improved Disarm avoids AoO' },
-      { key: 'overrun', name: 'Overrun', featId: 'feat-improved-overrun', statBase: strMod + specialSizeMod, bonus: Number(ops.overrun) || 0, note: 'Opposed STR check; target cannot avoid (Improved Overrun)' },
-      { key: 'feint', name: 'Feint (Bluff)', featId: 'feat-improved-feint', statBase: Number(_fn('getCombatSkillInfo')?.('Bluff')?.total || 0), bonus: 0, note: 'Bluff vs Sense Motive + BAB; Move action w/ Improved Feint' }
+      { key: 'trip', name: 'Trip', featId: 'feat-improved-trip', statBase: strMod + specialSizeMod, bonus: Number(ops.trip) || 0, spark: ops.trip ? `+${ops.trip} Feat` : 'Feat Ready', note: 'STR check (+4 size/step); Improved Trip avoids AoO' },
+      { key: 'sunder', name: 'Sunder', featId: 'feat-improved-sunder', statBase: meleeAtkBase + wepHandMod, bonus: Number(ops.sunder) || 0, spark: sunderSpark, note: `Opposed melee attack (${_fmtSigned(meleeAtkBase)}${handLabel}${ops.sunder ? ` · +${ops.sunder} Feat` : ''}); size diff ±4/step (PHB p.158)` },
+      { key: 'bullRush', name: 'Bull Rush', featId: 'feat-improved-bull-rush', statBase: strMod + specialSizeMod, bonus: Number(ops.bullRush || ops.bullrush) || 0, spark: ops.bullRush || ops.bullrush ? `+${ops.bullRush || ops.bullrush} Feat` : 'Feat Ready', note: 'Opposed STR check (+4 size/step); Improved Bull Rush avoids AoO' },
+      { key: 'disarm', name: 'Disarm', featId: 'feat-improved-disarm', statBase: meleeAtkBase + wepHandMod, bonus: Number(ops.disarm) || 0, spark: disarmSpark, note: `Opposed melee attack (${_fmtSigned(meleeAtkBase)}${handLabel}${ops.disarm ? ` · +${ops.disarm} Feat` : ''}); size diff ±4/step (PHB p.155)` },
+      { key: 'overrun', name: 'Overrun', featId: 'feat-improved-overrun', statBase: strMod + specialSizeMod, bonus: Number(ops.overrun) || 0, spark: ops.overrun ? `+${ops.overrun} Feat` : 'Feat Ready', note: 'Opposed STR check; target cannot avoid (Improved Overrun)' },
+      { key: 'feint', name: 'Feint (Bluff)', featId: 'feat-improved-feint', statBase: Number(_fn('getCombatSkillInfo')?.('Bluff')?.total || 0), bonus: 0, spark: 'Move Action', note: 'Bluff vs Sense Motive + BAB; Move action w/ Improved Feint' }
     ];
 
     candidates.forEach(c => {
@@ -1088,7 +1137,7 @@
           key: c.key,
           name: c.name,
           bonus: c.statBase + c.bonus,
-          spark: c.bonus > 0 ? `+${c.bonus} Feat` : 'Feat Ready',
+          spark: c.spark || (c.bonus > 0 ? `+${c.bonus} Feat` : 'Feat Ready'),
           note: c.note
         });
       }

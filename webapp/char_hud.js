@@ -10287,6 +10287,13 @@ function renderManualStatsPanel() {
     let currentPeriodicMode = 'damage';
 
     function openPeriodicHpModal(defaultMode = null) {
+      const modal = document.getElementById('periodic-hp-modal');
+      const isCalm = document.documentElement.getAttribute('data-sheet-shell') === 'calm';
+      if (modal) {
+        if (isCalm) modal.setAttribute('data-calm-modal', '1');
+        else modal.removeAttribute('data-calm-modal');
+      }
+
       if (defaultMode) {
         setPeriodicMode(defaultMode);
       } else {
@@ -10304,7 +10311,6 @@ function renderManualStatsPanel() {
       if (applyNowCheck) applyNowCheck.checked = false;
 
       renderPeriodicModalActiveList();
-      const modal = document.getElementById('periodic-hp-modal');
       if (modal) {
         modal.classList.remove('hidden');
         modal.style.display = 'flex';
@@ -10321,10 +10327,26 @@ function renderManualStatsPanel() {
 
     function setPeriodicMode(mode) {
       currentPeriodicMode = mode;
+      const isCalm = document.documentElement.getAttribute('data-sheet-shell') === 'calm';
       const btnDmg = document.getElementById('btn-periodic-mode-damage');
       const btnHeal = document.getElementById('btn-periodic-mode-heal');
       const lblAmt = document.getElementById('periodic-label-amount');
       const btnSave = document.getElementById('btn-save-periodic');
+
+      if (isCalm) {
+        const isDmg = mode === 'damage';
+        if (btnDmg) btnDmg.className = `calm-periodic-mode-btn is-damage${isDmg ? ' active' : ''}`;
+        if (btnHeal) btnHeal.className = `calm-periodic-mode-btn is-heal${!isDmg ? ' active' : ''}`;
+        if (lblAmt) {
+          lblAmt.textContent = isDmg ? 'Damage per Round (HP / 1d6+5) *' : 'Healing per Round (HP / 1d6+5) *';
+          lblAmt.className = `calm-periodic-amt-lbl ${isDmg ? 'is-damage' : 'is-heal'}`;
+        }
+        if (btnSave) {
+          btnSave.className = `calm-periodic-save-btn ${isDmg ? 'is-damage' : 'is-heal'}`;
+        }
+        renderPeriodicPresets();
+        return;
+      }
 
       if (mode === 'damage') {
         if (btnDmg) {
@@ -10362,14 +10384,24 @@ function renderManualStatsPanel() {
     function renderPeriodicPresets() {
       const container = document.getElementById('periodic-presets-container');
       if (!container) return;
+      const isCalm = document.documentElement.getAttribute('data-sheet-shell') === 'calm';
       const presets = PERIODIC_HP_PRESETS[currentPeriodicMode] || [];
       container.innerHTML = presets.map((p, idx) => {
         const isDmg = currentPeriodicMode === 'damage';
+        const durLabel = p.infinite ? '∞' : `${p.rounds}rd`;
+        const sign = isDmg ? '-' : '+';
+        if (isCalm) {
+          return `
+            <button type="button" data-action="hud:apply-periodic-preset" data-index="${idx}" class="calm-periodic-preset-btn ${isDmg ? 'is-damage' : 'is-heal'}">
+              <span>${p.icon}</span>
+              <span>${UI.escapeHtml(p.name)}</span>
+              <span class="calm-num" style="opacity:0.78">(${sign}${p.amount} / ${durLabel})</span>
+            </button>
+          `;
+        }
         const colorClass = isDmg 
           ? 'bg-rose-950/60 hover:bg-rose-900/80 text-rose-200 border-rose-700/50 hover:border-rose-500' 
           : 'bg-emerald-950/60 hover:bg-emerald-900/80 text-emerald-200 border-emerald-700/50 hover:border-emerald-500';
-        const durLabel = p.infinite ? '∞' : `${p.rounds}rd`;
-        const sign = isDmg ? '-' : '+';
         return `
           <button type="button" data-action="hud:apply-periodic-preset" data-index="${idx}" class="px-2 py-1 rounded text-[10px] font-bold border transition flex items-center gap-1 ${colorClass} cursor-pointer active:scale-95 shadow-sm">
             <span>${p.icon}</span>

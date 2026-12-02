@@ -760,6 +760,33 @@ html[data-sheet-shell="calm"] #settings-modal[data-calm-modal="1"] .calm-setting
     justify-content: space-between;
     transition: border-color 120ms ease;
   }
+  .calm-cell.calm-cell-clickable {
+    cursor: pointer;
+  }
+  .calm-cell.calm-cell-ac .calm-cell-val {
+    color: var(--calm-cyan);
+  }
+  .calm-cell.calm-cell-ac-sub .calm-cell-val {
+    color: var(--calm-text-secondary);
+  }
+  .calm-cell-lbl-btn {
+    background: transparent;
+    border: 0;
+    padding: 0;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    color: var(--calm-text-muted);
+    text-transform: uppercase;
+    cursor: pointer;
+    line-height: 1.2;
+    transition: color 120ms ease;
+  }
+  .calm-cell-lbl-btn:hover {
+    color: var(--calm-text);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
   html[data-sheet-theme="midnight"][data-sheet-shell="calm"] .calm-cell {
     background: var(--calm-surface);
   }
@@ -4713,5 +4740,97 @@ html[data-sheet-shell="calm"][data-calm-spells-owned="1"] #tab-spells > :not(#ca
     display: flex;
     flex-direction: column;
     gap: 5px;
+  }
+
+  /* Calm Periodic HP Modal (Note #3) */
+  html[data-sheet-shell="calm"] #periodic-hp-modal[data-calm-modal="1"] .calm-periodic-mode-btn {
+    flex: 1 1 0%;
+    padding: 7px 12px;
+    border-radius: 7px;
+    font-size: 12px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    border: 1px solid var(--calm-border);
+    background: var(--calm-inset);
+    color: var(--calm-text-muted);
+    cursor: pointer;
+    transition: border-color 120ms ease, background 120ms ease, color 120ms ease;
+  }
+  html[data-sheet-shell="calm"] #periodic-hp-modal[data-calm-modal="1"] .calm-periodic-mode-btn:hover {
+    color: var(--calm-text);
+    border-color: var(--calm-border-strong);
+  }
+  html[data-sheet-shell="calm"] #periodic-hp-modal[data-calm-modal="1"] .calm-periodic-mode-btn.is-damage.active {
+    background: color-mix(in srgb, var(--calm-crimson) 22%, var(--calm-surface));
+    border-color: color-mix(in srgb, #fb7185 55%, var(--calm-border));
+    color: #fecdd3;
+  }
+  html[data-sheet-shell="calm"] #periodic-hp-modal[data-calm-modal="1"] .calm-periodic-mode-btn.is-heal.active {
+    background: color-mix(in srgb, var(--calm-emerald) 22%, var(--calm-surface));
+    border-color: color-mix(in srgb, #34d399 55%, var(--calm-border));
+    color: #d1fae5;
+  }
+  html[data-sheet-shell="calm"] #periodic-hp-modal[data-calm-modal="1"] .calm-periodic-amt-lbl {
+    display: block;
+    font-size: 10.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    margin-bottom: 4px;
+  }
+  html[data-sheet-shell="calm"] #periodic-hp-modal[data-calm-modal="1"] .calm-periodic-amt-lbl.is-damage {
+    color: #fda4af;
+  }
+  html[data-sheet-shell="calm"] #periodic-hp-modal[data-calm-modal="1"] .calm-periodic-amt-lbl.is-heal {
+    color: #6ee7b7;
+  }
+  html[data-sheet-shell="calm"] #periodic-hp-modal[data-calm-modal="1"] .calm-periodic-preset-btn {
+    padding: 4px 8px;
+    border-radius: 6px;
+    font-size: 10.5px;
+    font-weight: 600;
+    border: 1px solid var(--calm-border);
+    background: var(--calm-inset);
+    color: var(--calm-text);
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    cursor: pointer;
+    transition: border-color 120ms ease, background 120ms ease;
+  }
+  html[data-sheet-shell="calm"] #periodic-hp-modal[data-calm-modal="1"] .calm-periodic-preset-btn.is-damage:hover {
+    border-color: color-mix(in srgb, #fb7185 50%, var(--calm-border));
+    background: color-mix(in srgb, var(--calm-crimson) 14%, var(--calm-inset));
+  }
+  html[data-sheet-shell="calm"] #periodic-hp-modal[data-calm-modal="1"] .calm-periodic-preset-btn.is-heal:hover {
+    border-color: color-mix(in srgb, #34d399 50%, var(--calm-border));
+    background: color-mix(in srgb, var(--calm-emerald) 14%, var(--calm-inset));
+  }
+  html[data-sheet-shell="calm"] #periodic-hp-modal[data-calm-modal="1"] .calm-periodic-save-btn {
+    padding: 6px 14px;
+    border-radius: 7px;
+    font-size: 12px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    border: 1px solid transparent;
+    color: #ffffff;
+    cursor: pointer;
+    transition: filter 120ms ease;
+  }
+  html[data-sheet-shell="calm"] #periodic-hp-modal[data-calm-modal="1"] .calm-periodic-save-btn.is-damage {
+    background: color-mix(in srgb, var(--calm-crimson) 78%, #1e293b);
+    border-color: color-mix(in srgb, #fb7185 50%, transparent);
+  }
+  html[data-sheet-shell="calm"] #periodic-hp-modal[data-calm-modal="1"] .calm-periodic-save-btn.is-heal {
+    background: color-mix(in srgb, var(--calm-emerald) 78%, #0f172a);
+    border-color: color-mix(in srgb, #34d399 50%, transparent);
+  }
+  html[data-sheet-shell="calm"] #periodic-hp-modal[data-calm-modal="1"] .calm-periodic-save-btn:hover {
+    filter: brightness(1.08);
   }
 }
