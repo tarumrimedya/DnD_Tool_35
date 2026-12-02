@@ -4197,6 +4197,14 @@ html[data-sheet-shell="calm"][data-calm-spells-owned="1"] #tab-spells > :not(#ca
   display: none;
 }
 
+html[data-sheet-shell="calm"][data-calm-inventory-owned="1"] #tab-inventory > :not(#calm-gear-root) {
+  display: none !important;
+}
+
+.calm-gear-root {
+  display: none;
+}
+
 @media (min-width: 1024px) {
   html[data-sheet-shell="calm"][data-calm-spells-owned="1"] .calm-prep-root,
   html[data-sheet-shell="calm"][data-calm-spells-owned="1"] #calm-prep-root {
@@ -4832,5 +4840,461 @@ html[data-sheet-shell="calm"][data-calm-spells-owned="1"] #tab-spells > :not(#ca
   }
   html[data-sheet-shell="calm"] #periodic-hp-modal[data-calm-modal="1"] .calm-periodic-save-btn:hover {
     filter: brightness(1.08);
+  }
+
+  /* ==========================================================================
+     12. PHASE 3 STAGE 2 — CALM GEAR v2 LENS (sheet_gear.js)
+     ========================================================================== */
+  html[data-sheet-shell="calm"][data-calm-inventory-owned="1"] .calm-gear-root,
+  html[data-sheet-shell="calm"][data-calm-inventory-owned="1"] #calm-gear-root {
+    container-type: inline-size;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+    padding-bottom: 96px;
+  }
+
+  /* Shared segmented track for Prep & Gear headers */
+  .calm-seg-track {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border-radius: 7px;
+    background: var(--calm-inset);
+    border: 1px solid var(--calm-border);
+  }
+
+  /* Gear Command Bar */
+  .calm-gear-command-bar {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 10px;
+  }
+  .calm-gear-cmd-left,
+  .calm-gear-cmd-center,
+  .calm-gear-cmd-right {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+  .calm-gear-cmd-right {
+    justify-content: flex-end;
+  }
+  .calm-gear-global-search {
+    height: 32px;
+    flex: 1 1 200px;
+    min-width: 140px;
+  }
+  @container (max-width: 720px) {
+    .calm-gear-command-bar {
+      grid-template-columns: minmax(0, 1fr) auto;
+    }
+    .calm-gear-cmd-left {
+      flex-wrap: wrap;
+    }
+    .calm-gear-cmd-center {
+      grid-column: 1 / -1;
+      order: 3;
+    }
+  }
+
+  /* Encumbrance & Currency Command Pills */
+  .calm-enc-pill {
+    gap: 7px;
+    color: var(--calm-text);
+  }
+  .calm-enc-pill.is-light .calm-enc-label { color: color-mix(in srgb, var(--calm-emerald) 80%, var(--calm-text)); }
+  .calm-enc-pill.is-medium .calm-enc-label { color: color-mix(in srgb, var(--calm-accent) 78%, var(--calm-text)); }
+  .calm-enc-pill.is-heavy .calm-enc-label { color: color-mix(in srgb, var(--calm-crimson) 78%, var(--calm-text)); }
+  .calm-enc-label {
+    font-size: 11px;
+    font-weight: 700;
+  }
+  .calm-enc-val {
+    font-size: 11px;
+    color: var(--calm-text-secondary);
+  }
+  .calm-enc-bar {
+    width: 44px;
+    height: 5px;
+    border-radius: 999px;
+    background: var(--calm-surface);
+    border: 1px solid var(--calm-border);
+    overflow: hidden;
+    display: inline-block;
+  }
+  .calm-enc-fill {
+    display: block;
+    height: 100%;
+    border-radius: 999px;
+    background: var(--calm-emerald);
+  }
+  .calm-enc-pill.is-medium .calm-enc-fill { background: var(--calm-accent); }
+  .calm-enc-pill.is-heavy .calm-enc-fill { background: var(--calm-crimson); }
+
+  .calm-curr-pill {
+    color: var(--calm-text);
+    white-space: nowrap;
+  }
+  .calm-gear-add-btn {
+    background: var(--calm-accent-soft);
+    border-color: color-mix(in srgb, var(--calm-accent) 42%, var(--calm-border));
+    color: var(--calm-text);
+    font-weight: 700;
+  }
+  .calm-gear-add-btn:hover {
+    border-color: var(--calm-accent);
+  }
+
+  /* Currency Popover */
+  .calm-curr-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    margin-bottom: 8px;
+  }
+  .calm-curr-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 5px 7px;
+    border-radius: 6px;
+    background: var(--calm-inset);
+    border: 1px solid var(--calm-border);
+  }
+  .calm-curr-lbl {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--calm-text-secondary);
+  }
+  .calm-curr-ctrl {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .calm-curr-input {
+    width: 56px;
+    height: 24px;
+    padding: 0 5px;
+    border-radius: 5px;
+    background: var(--calm-surface);
+    border: 1px solid var(--calm-border);
+    color: var(--calm-text);
+    font-size: 12px;
+    font-weight: 700;
+    text-align: right;
+  }
+  .calm-curr-input:focus {
+    outline: none;
+    border-color: var(--calm-accent);
+  }
+  .calm-curr-totals {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding-top: 6px;
+    border-top: 1px solid var(--calm-border);
+    font-size: 11px;
+    color: var(--calm-text-secondary);
+  }
+
+  /* Gear Stacked Cards Grid */
+  .calm-gear-cards-grid {
+    container-type: inline-size;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    align-items: start;
+  }
+  .calm-gear-cards-grid > .calm-card-slot {
+    grid-column: 1 / -1;
+    min-width: 0;
+  }
+  .calm-gear-cards-grid > .calm-card-slot.calm-span-half {
+    grid-column: span 1;
+  }
+  @container (max-width: 859px) {
+    .calm-gear-cards-grid > .calm-card-slot.calm-span-half {
+      grid-column: 1 / -1;
+    }
+  }
+  .calm-gear-card-body {
+    container-type: inline-size;
+    padding: 12px 16px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  /* Paper-Doll Silhouette Layout (6 Left | Figure | 6 Right + Hands Dock) */
+  .calm-sil-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(160px, 200px) minmax(0, 1fr);
+    gap: 10px;
+    align-items: stretch;
+  }
+  .calm-sil-col {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+  }
+  .calm-sil-center {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-width: 0;
+  }
+  .calm-sil-stage {
+    position: relative;
+    width: 100%;
+    max-width: 200px;
+    aspect-ratio: 460 / 520;
+    min-height: 268px;
+    border-radius: 10px;
+    background: var(--calm-inset);
+    border: 1px solid var(--calm-border);
+    overflow: hidden;
+  }
+  .calm-sil-cfg-btn {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    z-index: 3;
+    height: 24px;
+    padding: 0 7px;
+    border-radius: 5px;
+    font-size: 10.5px;
+    font-weight: 700;
+    background: var(--calm-surface);
+    border: 1px solid var(--calm-border);
+    color: var(--calm-text-secondary);
+    cursor: pointer;
+  }
+  .calm-sil-cfg-btn:hover {
+    color: var(--calm-text);
+    border-color: var(--calm-border-strong);
+  }
+  .calm-sil-svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+    color: var(--calm-text);
+  }
+  .calm-sil-node {
+    cursor: pointer;
+    transition: opacity 120ms ease;
+  }
+  .calm-sil-node:hover circle:nth-child(2) {
+    fill-opacity: 0.38;
+    stroke-opacity: 0.95;
+  }
+  .calm-sil-hands-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  @container (max-width: 560px) {
+    .calm-sil-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .calm-sil-center {
+      order: -1;
+    }
+    .calm-sil-hands-row {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  /* Compact Calm Slot Cards */
+  .calm-slot-card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 5px 8px;
+    min-height: 40px;
+    border-radius: 8px;
+    background: var(--calm-inset);
+    border: 1px solid var(--calm-border);
+    transition: border-color 120ms ease, background 120ms ease;
+    min-width: 0;
+  }
+  .calm-slot-card.is-active {
+    background: var(--calm-elevated);
+    border-color: color-mix(in srgb, var(--calm-accent) 38%, var(--calm-border));
+  }
+  .calm-slot-card.is-empty {
+    border-style: dashed;
+    opacity: 0.78;
+  }
+  .calm-slot-card.is-inactive {
+    opacity: 0.65;
+  }
+  .calm-slot-card.is-dim {
+    opacity: 0.35;
+  }
+  .calm-slot-card:hover {
+    border-color: var(--calm-border-strong);
+  }
+  .calm-slot-card-body {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    text-align: left;
+    background: transparent;
+    border: none;
+    padding: 0;
+    cursor: pointer;
+    color: inherit;
+  }
+  .calm-slot-card-head {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+  .calm-slot-ico {
+    font-size: 12px;
+    line-height: 1;
+    flex-shrink: 0;
+  }
+  .calm-slot-lbl {
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--calm-text-muted);
+  }
+  .calm-slot-empty-txt {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--calm-text-muted);
+  }
+  .calm-slot-flag {
+    font-size: 9.5px;
+    font-weight: 700;
+    padding: 0 5px;
+    border-radius: 4px;
+    border: 1px solid var(--calm-border);
+    background: var(--calm-surface);
+    color: var(--calm-text-secondary);
+  }
+  .calm-slot-flag.is-clasp {
+    border-color: color-mix(in srgb, var(--calm-emerald) 45%, var(--calm-border));
+    color: color-mix(in srgb, var(--calm-emerald) 80%, var(--calm-text));
+  }
+  .calm-slot-flag.is-melded,
+  .calm-slot-flag.is-wild {
+    border-color: color-mix(in srgb, var(--calm-crimson) 45%, var(--calm-border));
+    color: color-mix(in srgb, var(--calm-crimson) 78%, var(--calm-text));
+  }
+  .calm-slot-name {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--calm-text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .calm-slot-sub {
+    font-size: 10.5px;
+    color: var(--calm-text-secondary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .calm-slot-card-acts {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+  }
+  .calm-slot-act-btn {
+    height: 24px;
+    padding: 0 6px;
+    border-radius: 5px;
+    font-size: 10.5px;
+    font-weight: 700;
+    background: var(--calm-surface);
+    border: 1px solid var(--calm-border);
+    color: var(--calm-text-secondary);
+    cursor: pointer;
+  }
+  .calm-slot-act-btn:hover {
+    color: var(--calm-text);
+    border-color: var(--calm-border-strong);
+  }
+  .calm-slot-act-btn.is-on {
+    border-color: color-mix(in srgb, var(--calm-emerald) 48%, var(--calm-border));
+    color: color-mix(in srgb, var(--calm-emerald) 80%, var(--calm-text));
+  }
+
+  /* Companion Gear View */
+  .calm-comp-empty {
+    padding: 20px 16px;
+    border-radius: 8px;
+    border: 1px dashed var(--calm-border-strong);
+    background: var(--calm-inset);
+    text-align: center;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+  }
+  .calm-comp-gear-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 8px 12px;
+    border-radius: 8px;
+    background: var(--calm-inset);
+    border: 1px solid var(--calm-border);
+  }
+  .calm-comp-gear-meta {
+    font-size: 11.5px;
+    color: var(--calm-text-secondary);
+  }
+  .calm-comp-slots-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+    gap: 8px;
+  }
+
+  /* Gear Pool Category Strip */
+  .calm-gear-pool-cats {
+    flex-wrap: wrap;
+  }
+
+  /* Dark Calm select inside popovers (mounted on document.body) */
+  html[data-sheet-shell="calm"] .calm-mini-select,
+  html[data-sheet-shell="calm"] .calm-prep-mini-select {
+    background: var(--calm-inset);
+    color: var(--calm-text);
+    border: 1px solid var(--calm-border-strong);
+    border-radius: 5px;
+    font-weight: 600;
+    height: 26px;
+    padding: 0 8px;
+    cursor: pointer;
+  }
+  html[data-sheet-shell="calm"] .calm-mini-select option,
+  html[data-sheet-shell="calm"] .calm-prep-mini-select option {
+    background: var(--calm-surface);
+    color: var(--calm-text);
+  }
+
+  /* Midnight theme flat card harmony */
+  html[data-sheet-theme="midnight"][data-sheet-shell="calm"] #calm-gear-root .calm-stacked-card {
+    box-shadow: none;
   }
 }

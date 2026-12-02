@@ -62,6 +62,7 @@
   // ---------------------------------------------------------------------------
   let _shellMode = 'calm';
   let _themeName = 'slate';
+  const _modeListeners = new Set();
 
   function _applyDomAttrs() {
     if (typeof document !== 'undefined' && document.documentElement) {
@@ -77,6 +78,11 @@
     isCalm() {
       return _shellMode === 'calm';
     },
+    onModeChange(fn) {
+      if (typeof fn !== 'function') return () => {};
+      _modeListeners.add(fn);
+      return () => { _modeListeners.delete(fn); };
+    },
     setMode(rawMode, opts = {}) {
       const normalized = String(rawMode || '').toLowerCase().trim();
       const next = VALID_SHELLS.includes(normalized) ? normalized : 'calm';
@@ -85,6 +91,13 @@
         _safeStorageSet(STORAGE_SHELL_KEY, next);
       }
       _applyDomAttrs();
+      for (const listener of _modeListeners) {
+        try {
+          listener(_shellMode);
+        } catch (err) {
+          _reportErr('shell:onModeChange', err);
+        }
+      }
       return _shellMode;
     }
   };

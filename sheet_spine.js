@@ -1171,6 +1171,11 @@
       _activeLens = mapped;
       _syncDatasetFlags();
       renderTopbar();
+      if (mapped === 'prep' && root.Sheet && root.Sheet.prep && typeof root.Sheet.prep.scheduleRender === 'function') {
+        root.Sheet.prep.scheduleRender();
+      } else if (mapped === 'gear' && root.Sheet && root.Sheet.gear && typeof root.Sheet.gear.scheduleRender === 'function') {
+        root.Sheet.gear.scheduleRender();
+      }
     }
   }
 

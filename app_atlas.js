@@ -547,7 +547,7 @@
       ],
       keywords: ['inventory', 'gear', 'equipment', 'body slots', 'silhouette', 'armor', 'ring', 'amulet', 'belt', 'cloak', 'companion gear', 'wilding clasp'],
       aliases: ['equip armor', 'equip magic item', 'where is inventory'],
-      selectors: ['#tab-btn-inventory', '#btn-body-view-silhouette', '#btn-body-view-list', '#btn-body-view-companion']
+      selectors: ['#tab-btn-inventory', '#btn-body-view-silhouette', '#btn-body-view-list', '#btn-body-view-companion', '[data-action="gear:slots-view"]', '[data-action="gear:entity-view"]', '[data-action="gear:currency-popover"]']
     },
     {
       key: 'inventory.add_item',
@@ -576,7 +576,7 @@
       ],
       keywords: ['encumbrance', 'carrying capacity', 'carry weight', 'total weight', 'weight', 'light load', 'medium load', 'heavy load', 'overloaded'],
       aliases: ['check encumbrance', 'carrying limit', 'how much can i carry', 'weight limit'],
-      selectors: ['#carrying-status-badge', '#inv-total-weight', '#inv-weight-bar']
+      selectors: ['#carrying-status-badge', '#inv-total-weight', '#inv-weight-bar', '[data-action="gear:encumbrance-info"]']
     },
 
     // =========================================================================

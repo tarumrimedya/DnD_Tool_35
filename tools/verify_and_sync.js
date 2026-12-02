@@ -66,6 +66,7 @@ const CORE_FILES = [
   'sheet_spine.js',
   'sheet_play.js',
   'sheet_prep.js',
+  'sheet_gear.js',
   'dev_review_notes.js',
   'styles/sheet_shell.css',
   'ui_components.js',
@@ -490,6 +491,7 @@ function main() {
     'sheet_spine.js':     { inlineEvents: 0,   windowAssigns: 0 },
     'sheet_play.js':      { inlineEvents: 0,   windowAssigns: 0 },
     'sheet_prep.js':      { inlineEvents: 0,   windowAssigns: 0 },
+    'sheet_gear.js':      { inlineEvents: 0,   windowAssigns: 0 },
     'dev_review_notes.js':{ inlineEvents: 0,   windowAssigns: 0 },
     'ui_components.js':   { inlineEvents: 0,   windowAssigns: 2 },
     'rule_master.js':     { inlineEvents: 0,   windowAssigns: 1 },
@@ -544,8 +546,8 @@ function main() {
   }
 
   // 6c. Delegated Action Registration Completeness Gate (index.html + hub.html + modules)
-  const ACTION_PRODUCER_FILES = ['index.html', 'sheet_spine.js', 'sheet_play.js', 'char_hud.js', 'char_combat.js', 'char_spells.js', 'char_progression.js', 'char_inventory.js', 'rule_master.js', 'hub.html', 'hub_notes.js', 'ui_shared.js', 'supabase_auth.js'];
-  const ACTION_REGISTRY_FILES = ['ui_components.js', 'sheet_spine.js', 'sheet_play.js', 'char_hud.js', 'char_combat.js', 'char_spells.js', 'char_progression.js', 'char_inventory.js', 'char_store.js', 'rule_master.js', 'hub.html', 'hub_dice.js', 'hub_notes.js', 'ui_shared.js', 'supabase_auth.js'];
+  const ACTION_PRODUCER_FILES = ['index.html', 'sheet_spine.js', 'sheet_play.js', 'sheet_gear.js', 'char_hud.js', 'char_combat.js', 'char_spells.js', 'char_progression.js', 'char_inventory.js', 'rule_master.js', 'hub.html', 'hub_notes.js', 'ui_shared.js', 'supabase_auth.js'];
+  const ACTION_REGISTRY_FILES = ['ui_components.js', 'sheet_spine.js', 'sheet_play.js', 'sheet_gear.js', 'char_hud.js', 'char_combat.js', 'char_spells.js', 'char_progression.js', 'char_inventory.js', 'char_store.js', 'rule_master.js', 'hub.html', 'hub_dice.js', 'hub_notes.js', 'ui_shared.js', 'supabase_auth.js'];
   const registeredActions = new Set();
   for (const rel of ACTION_REGISTRY_FILES) {
     const full = path.join(ROOT, rel);
@@ -616,7 +618,7 @@ function main() {
     const validPages = new Set(['sheet', 'hub', 'crafter']);
     const validSheetTabs = new Set(['tab-combat', 'tab-defense', 'tab-spells', 'tab-inventory', 'tab-core', 'tab-dice', 'tab-database']);
     const pageSources = {
-      sheet: ['index.html', 'char_hud.js', 'char_combat.js', 'char_spells.js', 'char_inventory.js', 'char_progression.js'],
+      sheet: ['index.html', 'char_hud.js', 'char_combat.js', 'char_spells.js', 'char_inventory.js', 'char_progression.js', 'sheet_spine.js', 'sheet_play.js', 'sheet_prep.js', 'sheet_gear.js'],
       hub: ['hub.html', 'hub_notes.js'],
       crafter: ['forge_sandbox.html', 'forge_sandbox.js']
     };

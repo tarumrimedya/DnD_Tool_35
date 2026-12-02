@@ -25,6 +25,16 @@ function runSheetShellTests() {
   assert.strictEqual(Sheet.shell.isCalm(), false);
   assert.strictEqual(Sheet.shell.setMode('invalid', { persist: false }), 'calm');
 
+  // Verify onModeChange subscription + unsubscribe
+  const seenModes = [];
+  const unsubMode = Sheet.shell.onModeChange(mode => seenModes.push(mode));
+  Sheet.shell.setMode('classic', { persist: false });
+  Sheet.shell.setMode('calm', { persist: false });
+  unsubMode();
+  Sheet.shell.setMode('classic', { persist: false });
+  Sheet.shell.setMode('calm', { persist: false });
+  assert.deepStrictEqual(seenModes, ['classic', 'calm'], 'onModeChange should fire until unsubscribed');
+
   assert.strictEqual(Sheet.theme.set('obsidian', { persist: false }), 'obsidian');
   assert.strictEqual(Sheet.theme.set('midnight', { persist: false }), 'midnight');
   assert.strictEqual(Sheet.theme.set('neon-trash', { persist: false }), 'slate');

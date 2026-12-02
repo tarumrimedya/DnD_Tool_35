@@ -3227,11 +3227,25 @@
     }
 
     let _srdInitTriggeredForInventory = false;
+    function _isCalmInventoryOwned() {
+      return Boolean(typeof window !== 'undefined' && window.Sheet && window.Sheet.regions && window.Sheet.regions.owns('inventory'));
+    }
+
+    function _notifyCalmGearRender(onlySlots) {
+      if (typeof window !== 'undefined' && window.Sheet && window.Sheet.gear && typeof window.Sheet.gear.scheduleRender === 'function') {
+        window.Sheet.gear.scheduleRender(Array.isArray(onlySlots) && onlySlots.length > 0 ? { dirty: onlySlots } : undefined);
+      }
+    }
+
     // 🎒 INVENTORY, 14 BODY SLOTS & GEAR POOL (Madde 6 & 8)
     function renderInventory() {
       if (!character) return;
       if (!character.bodySlots) character.bodySlots = {};
       if (!character.gearPool) character.gearPool = [];
+      if (_isCalmInventoryOwned()) {
+        _notifyCalmGearRender();
+        return;
+      }
 
       if (!_srdInitTriggeredForInventory && window.SrdCompendium && typeof window.SrdCompendium.init === 'function') {
         if (typeof window.SrdCompendium.isReady !== 'function' || !window.SrdCompendium.isReady()) {
@@ -3758,10 +3772,14 @@
             imgEl.setAttribute('href', src);
             imgEl.setAttribute('xlink:href', src);
           }
+          _notifyCalmGearRender(['bodySlots']);
         }
       };
       s.onerror = () => { _heroSilhouetteScriptLoading = false; };
       document.head.appendChild(s);
+    }
+    if (typeof window !== 'undefined' && window.Sheet) {
+      window.Sheet.ensureHeroSilhouetteLoaded = ensureHeroSilhouetteLoaded;
     }
 
     function getSilhouetteImageSrc(charObj) {
@@ -4267,37 +4285,22 @@
     }
 
     function renderItemInlineChoiceSelectHtml(itemObj, locationKind, refKey) {
-      if (!itemObj || typeof itemObj !== 'object') return '';
-      let chArr = Array.isArray(itemObj.choices) && itemObj.choices.length > 0 ? itemObj.choices : null;
-      if (!chArr && window.SrdCompendium && typeof window.SrdCompendium.getById === 'function') {
-        const baseRec = (itemObj.baseItemId && window.SrdCompendium.getById(itemObj.baseItemId))
-          || (itemObj.id && window.SrdCompendium.getById(itemObj.id))
-          || (itemObj.masterDbName && typeof window.SrdCompendium.getByName === 'function' ? window.SrdCompendium.getByName(itemObj.masterDbName) : null);
-        if (baseRec && Array.isArray(baseRec.choices) && baseRec.choices.length > 0) chArr = baseRec.choices;
+      if (typeof window !== 'undefined' && window.UI && window.UI.Calm && typeof window.UI.Calm.renderItemChoiceSelect === 'function') {
+        return window.UI.Calm.renderItemChoiceSelect(itemObj, locationKind, refKey, {
+          doc: typeof character !== 'undefined' ? character : null,
+          variant: 'classic'
+        });
       }
-      const ch0 = chArr && chArr[0];
-      if (!ch0 || !Array.isArray(ch0.options) || ch0.options.length === 0) return '';
-      let opts = ch0.options.slice();
-      if (ch0.key === 'skill' && typeof character !== 'undefined' && Array.isArray(character?.skills) && character.skills.length > 0) {
-        const skSet = new Set(opts);
-        character.skills.forEach(sk => { if (sk && sk.name) skSet.add(sk.name); });
-        opts = Array.from(skSet).sort((a, b) => a.localeCompare(b));
-      }
-      const curVal = itemObj.chosenOption || itemObj.choice || ch0.value || '';
-      return `
-        <div class="inline-flex items-center gap-1 mt-0.5" data-action="inventory:noop-stop">
-          <span class="text-[10px] font-bold text-amber-300">${UI.escapeHtml(ch0.label || 'Choice')}:</span>
-          <select data-change-action="inventory:set-item-choice" data-loc="${UI.escapeAttr(locationKind)}" data-ref="${UI.escapeAttr(refKey)}" class="h-5 bg-slate-950 border border-amber-600/60 rounded px-1.5 text-[10px] text-white font-bold cursor-pointer focus:outline-none">
-            <option value="">-- Select --</option>
-            ${opts.map(o => `<option value="${UI.escapeAttr(o)}" ${String(curVal).toLowerCase() === String(o).toLowerCase() ? 'selected' : ''}>${UI.escapeHtml(o)}</option>`).join('')}
-          </select>
-        </div>
-      `;
+      return '';
     }
 
     function renderBodySlotsSilhouette() {
       if (!character) return;
       if (!character.bodySlots) character.bodySlots = {};
+      if (_isCalmInventoryOwned()) {
+        _notifyCalmGearRender();
+        return;
+      }
 
       // Make sure the weapon sets exist before the slots render
       if (typeof ensureWeaponSetsData === 'function') {
@@ -4765,6 +4768,10 @@
     }
 
     function renderCompanionGearView() {
+      if (_isCalmInventoryOwned()) {
+        _notifyCalmGearRender();
+        return;
+      }
       const container = document.getElementById('body-slots-companion-view');
       if (!container) return;
 
@@ -5692,6 +5699,10 @@
 
     // Render Gear Pool Table (Madde 6 & 8)
     function renderGearPoolTable() {
+      if (_isCalmInventoryOwned()) {
+        _notifyCalmGearRender();
+        return;
+      }
       const tbody = document.getElementById('gear-pool-tbody');
       if (!tbody) return;
       tbody.innerHTML = '';
@@ -8426,6 +8437,10 @@
     }
 
     function renderConsumables(containerOverride, sheetOverride) {
+      if (!containerOverride && !sheetOverride && _isCalmInventoryOwned()) {
+        _notifyCalmGearRender();
+        return '';
+      }
       const container = containerOverride || (typeof document !== 'undefined' ? document.getElementById('consumables-container') : null);
       if (!container && !sheetOverride) return '';
 

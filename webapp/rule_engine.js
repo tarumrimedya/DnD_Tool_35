@@ -17695,6 +17695,42 @@ const RuleEngine = {
   },
 
   /**
+   * Canonical D&D 3.5e RAW check for whether an inventory/gearPool item is a true consumable
+   * (potion, scroll, wand, elixir, oil, ammo) as opposed to wearable armor/weapons/rings/wondrous items
+   * or non-wearable utility gear. Single source of truth used by deriveInventoryView & UI.
+   */
+  isConsumableOrSlotlessItem(item, masterDbArr) {
+    if (!item || typeof item !== 'object') return false;
+    const cat = String(item.category || '').toLowerCase().trim();
+    const slot = String(item.slot || '').toLowerCase().trim();
+    const name = String(item.name || '').toLowerCase().trim();
+
+    if (cat === 'weapon' || cat === 'armor' || cat === 'shield') return false;
+    if ([
+      'main hand', 'off hand', 'off-hand', 'two-handed', 'both hands',
+      'armor', 'body armor', 'shield', 'off-hand/shield',
+      'ring', 'head', 'eyes', 'neck', 'shoulders', 'torso', 'belt', 'bracers', 'gloves', 'boots'
+    ].includes(slot)) {
+      return false;
+    }
+
+    if (Array.isArray(masterDbArr) && masterDbArr.length > 0) {
+      const cleanName = String(item.masterDbName || item.name || '').toLowerCase().trim();
+      const m = masterDbArr.find(e => e && String(e.name || '').toLowerCase().trim() === cleanName);
+      if (m) {
+        const mType = String(m.type || '').toLowerCase().trim();
+        if (['weapon', 'armor', 'shield', 'ring'].includes(mType)) return false;
+        if (mType.includes('potion') || mType.includes('scroll') || mType.includes('wand') || mType.includes('consumable')) return true;
+      }
+    }
+
+    if (['consumable', 'scroll', 'potion', 'wand', 'oil', 'elixir', 'ammo'].includes(cat)) return true;
+    if (slot === 'consumable') return true;
+    if (/^(?:scroll|potion|wand|elixir|oil) of\b/.test(name)) return true;
+    return false;
+  },
+
+  /**
    * Pure Inventory View-Model Derivation (Phase R4):
    * Computes `encumbranceView`, `wealthView`, `bodySlotsView`, `poolRows`, `weaponsView`, and `armorView`
    * without mutating `w.bodySlots` or `w.gearPool` during render.
@@ -17808,8 +17844,12 @@ const RuleEngine = {
         cloned.dailyCharges = normDc;
       }
       const inBelt = Boolean(cloned.isBelt || cloned.inBelt);
-      const isEquippable = EQUIP_CATS.has(cloned.category);
-      const isConsumable = Boolean(cloned.category === 'Consumable' || inBelt || normDc);
+      const slotLow = String(cloned.slot || '').toLowerCase().trim();
+      const isSlotless = ['none', 'slotless', 'gear', 'other', 'tool'].includes(slotLow);
+      const dbRef = Array.isArray(w._masterDb) ? w._masterDb : (typeof masterDb !== 'undefined' ? masterDb : null);
+      const isConsumable = this.isConsumableOrSlotlessItem(cloned, dbRef);
+      const isEquippable = !isConsumable && !isSlotless && EQUIP_CATS.has(cloned.category);
+      const isPackOnly = !isConsumable && !isEquippable;
       return Object.assign(cloned, {
         idx,
         id: cloned.id !== undefined ? cloned.id : `pool_${idx}`,
@@ -17821,10 +17861,12 @@ const RuleEngine = {
         cost: unitCost,
         charges: normDc ? normDc.current : (Number(cloned.charges) || 0),
         dailyCharges: normDc,
+        hasDailyCharges: Boolean(normDc),
         inBelt,
         isBelt: inBelt,
         isEquippable,
         isConsumable,
+        isPackOnly,
         isEquipped,
         equippedSlotKey
       });

@@ -9283,36 +9283,20 @@
     // D&D 3.5e RAW Inventory & Slot Validators (Master DB as Single Source of Truth)
     function isConsumableOrSlotless(item) {
       if (!item) return false;
-      const cat = (item.category || '').toLowerCase().trim();
-      const slot = (item.slot || '').toLowerCase().trim();
-      const name = (item.name || '').toLowerCase().trim();
-
-      // KESİN KURAL 1: Silah, Zırh veya Kalkan asla sarf malzemesi / tüketilebilir OLAMAZ!
-      if (cat === 'weapon' || cat === 'armor' || cat === 'shield') return false;
-      if (slot === 'main hand' || slot === 'off hand' || slot === 'two-handed' || slot === 'both hands' || slot === 'armor' || slot === 'shield' || slot === 'off-hand/shield') return false;
-
-      // Rule 2: Weapon, Armor, or Shield entries in SrdCompendium cannot be consumable
       const baseMatch = typeof findBaseItemInSrdCore === 'function' ? findBaseItemInSrdCore(item.name) : null;
       if (baseMatch && ['weapon', 'armor', 'shield'].includes((baseMatch.type || '').toLowerCase())) {
         return false;
       }
-
-      // Check Master DB if available
-      if (typeof masterDb !== 'undefined' && Array.isArray(masterDb)) {
-        const cleanName = (item.masterDbName || item.name || '').toLowerCase().trim();
-        const m = masterDb.find(e => (e.name || '').toLowerCase().trim() === cleanName);
-        if (m) {
-          const mType = (m.type || '').toLowerCase().trim();
-          if (['weapon', 'armor', 'shield', 'ring'].includes(mType)) return false;
-          if (mType.includes('potion') || mType.includes('scroll') || mType.includes('wand') || mType.includes('consumable')) return true;
-        }
+      if (typeof RuleEngine !== 'undefined' && typeof RuleEngine.isConsumableOrSlotlessItem === 'function') {
+        return RuleEngine.isConsumableOrSlotlessItem(item, typeof masterDb !== 'undefined' ? masterDb : null);
       }
-
-      // Yalnızca gerçek sarf malzemeleri tüketilebilirdir
-      if (cat === 'consumable' || cat === 'scroll' || cat === 'potion' || cat === 'wand') return true;
-      if (slot === 'consumable') return true;
-      if (name.startsWith('scroll of') || name.startsWith('potion of') || name.startsWith('wand of') || name.startsWith('elixir of') || name.startsWith('oil of')) return true;
-      return false;
+      const cat = (item.category || '').toLowerCase().trim();
+      const slot = (item.slot || '').toLowerCase().trim();
+      const name = (item.name || '').toLowerCase().trim();
+      if (cat === 'weapon' || cat === 'armor' || cat === 'shield') return false;
+      if (['main hand', 'off hand', 'off-hand', 'two-handed', 'both hands', 'armor', 'shield', 'off-hand/shield'].includes(slot)) return false;
+      if (['consumable', 'scroll', 'potion', 'wand'].includes(cat) || slot === 'consumable') return true;
+      return /^(?:scroll|potion|wand|elixir|oil) of\b/.test(name);
     }
 
     function getValidSlotForItem(item) {

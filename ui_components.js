@@ -2008,6 +2008,158 @@
     `;
   }
 
+  /**
+   * Single canonical renderer for inline `@Choice` <select> (Skill / Energy / Alignment / etc.)
+   * shared across Classic (`variant: 'classic'`) and Calm (`variant: 'calm'`).
+   */
+  function calmRenderItemChoiceSelect(itemObj, locationKind, refKey, opts = {}) {
+    if (!itemObj || typeof itemObj !== 'object') return '';
+    const doc = opts.doc || (typeof window !== 'undefined' ? window.character : null);
+    let chArr = Array.isArray(itemObj.choices) && itemObj.choices.length > 0 ? itemObj.choices : null;
+    if (!chArr && typeof window !== 'undefined' && window.SrdCompendium && typeof window.SrdCompendium.getById === 'function') {
+      const baseRec = (itemObj.baseItemId && window.SrdCompendium.getById(itemObj.baseItemId))
+        || (itemObj.id && window.SrdCompendium.getById(itemObj.id))
+        || (itemObj.masterDbName && typeof window.SrdCompendium.getByName === 'function' ? window.SrdCompendium.getByName(itemObj.masterDbName) : null);
+      if (baseRec && Array.isArray(baseRec.choices) && baseRec.choices.length > 0) chArr = baseRec.choices;
+    }
+    const ch0 = chArr && chArr[0];
+    if (!ch0 || !Array.isArray(ch0.options) || ch0.options.length === 0) return '';
+    let optionsList = ch0.options.slice();
+    if (ch0.key === 'skill' && doc && Array.isArray(doc.skills) && doc.skills.length > 0) {
+      const skSet = new Set(optionsList);
+      doc.skills.forEach(sk => { if (sk && sk.name) skSet.add(sk.name); });
+      optionsList = Array.from(skSet).sort((a, b) => a.localeCompare(b));
+    }
+    const selKey = String(ch0.key || 'choice');
+    const curVal = String(
+      itemObj.chosenOption
+      || itemObj.choice
+      || ch0.value
+      || (itemObj.chosenChoices && typeof itemObj.chosenChoices === 'object' ? itemObj.chosenChoices[selKey] : '')
+      || (itemObj.choiceSelections && typeof itemObj.choiceSelections === 'object' ? itemObj.choiceSelections[selKey] : '')
+      || ''
+    ).trim();
+
+    if (opts.variant === 'classic') {
+      return `
+        <div class="inline-flex items-center gap-1 mt-0.5" data-action="inventory:noop-stop">
+          <span class="text-[10px] font-bold text-amber-300">${escapeHtml(ch0.label || 'Choice')}:</span>
+          <select data-change-action="inventory:set-item-choice" data-loc="${escapeAttr(locationKind)}" data-ref="${escapeAttr(refKey)}" class="h-5 bg-slate-950 border border-amber-600/60 rounded px-1.5 text-[10px] text-white font-bold cursor-pointer focus:outline-none">
+            <option value="">-- Select --</option>
+            ${optionsList.map(o => `<option value="${escapeAttr(o)}" ${curVal.toLowerCase() === String(o).toLowerCase() ? 'selected' : ''}>${escapeHtml(o)}</option>`).join('')}
+          </select>
+        </div>
+      `;
+    }
+
+    return `<select class="calm-mini-select" data-change-action="inventory:set-item-choice" data-loc="${escapeAttr(locationKind)}" data-ref="${escapeAttr(refKey)}" aria-label="${escapeAttr(ch0.label || 'Choice')}">
+      <option value="">— ${escapeHtml(ch0.label || 'Select')} —</option>
+      ${optionsList.map(o => `<option value="${escapeAttr(o)}"${curVal.toLowerCase() === String(o).toLowerCase() ? ' selected' : ''}>${escapeHtml(o)}</option>`).join('')}
+    </select>`;
+  }
+
+  /**
+   * Shared fixed-position Calm popover controller mounted directly on `document.body`
+   * (avoids `container-type: inline-size` containing-block clipping) with generic
+   * `[data-calm-pop-toggle]` awareness and Escape/outside-click dismissal.
+   */
+  function calmCreatePopover(config = {}) {
+    const id = String(config.id || 'calm-popover');
+    const ariaLabel = String(config.ariaLabel || 'Details');
+    const closeAction = String(config.closeAction || 'calm:close-popover');
+    let _kind = '';
+    let _listenersBound = false;
+
+    function getEl() {
+      if (typeof document === 'undefined') return null;
+      let pop = document.getElementById(id);
+      if (!pop && document.body) {
+        pop = document.createElement('div');
+        pop.id = id;
+        pop.className = 'calm-popover';
+        pop.setAttribute('role', 'dialog');
+        pop.setAttribute('aria-label', ariaLabel);
+        pop.hidden = true;
+        document.body.appendChild(pop);
+      }
+      return pop;
+    }
+
+    function close() {
+      _kind = '';
+      const pop = getEl();
+      if (pop) pop.hidden = true;
+    }
+
+    function isOpen() {
+      const pop = getEl();
+      return Boolean(pop && !pop.hidden);
+    }
+
+    function isOpenKind(kind) {
+      return isOpen() && Boolean(_kind && _kind === String(kind || ''));
+    }
+
+    function _ensureListeners() {
+      if (_listenersBound || typeof document === 'undefined') return;
+      _listenersBound = true;
+      document.addEventListener('click', (ev) => {
+        const pop = getEl();
+        if (!pop || pop.hidden) return;
+        const target = ev && ev.target && typeof ev.target.closest === 'function' ? ev.target : null;
+        if (target && (target.closest(`#${id}`) || (!target.isConnected && target.closest('.calm-pop-body, .calm-pop-head')))) {
+          if (target.closest('.calm-pop-menu-btn, .calm-pop-footer .calm-tool-btn') && !target.closest('[data-keep-open]')) {
+            setTimeout(close, 0);
+          }
+          return;
+        }
+        if (target && target.closest('[data-calm-pop-toggle]')) {
+          return;
+        }
+        if (target && !target.isConnected) {
+          return;
+        }
+        close();
+      });
+      document.addEventListener('keydown', (ev) => {
+        if (ev && ev.key === 'Escape' && isOpen()) close();
+      });
+    }
+
+    function show(anchorEl, title, bodyHtml, widthPx = 330, kind = 'info') {
+      _ensureListeners();
+      const pop = getEl();
+      if (!pop) return;
+      _kind = String(kind || 'info');
+      if (typeof document !== 'undefined' && document.body && pop.parentNode !== document.body) {
+        document.body.appendChild(pop);
+      }
+      pop.innerHTML = `
+        <div class="calm-pop-head">
+          <span class="calm-pop-title">${escapeHtml(title)}</span>
+          <button type="button" class="calm-pop-close" data-action="${escapeAttr(closeAction)}" aria-label="Close">✕</button>
+        </div>
+        <div class="calm-pop-body">${bodyHtml}</div>
+      `;
+      pop.style.width = `${widthPx}px`;
+      pop.hidden = false;
+      if (anchorEl && typeof anchorEl.getBoundingClientRect === 'function' && typeof window !== 'undefined') {
+        const rect = anchorEl.getBoundingClientRect();
+        const popRect = pop.getBoundingClientRect();
+        const pw = popRect.width || widthPx;
+        const ph = popRect.height || 260;
+        const left = Math.min(window.innerWidth - pw - 12, Math.max(12, rect.left + rect.width / 2 - pw / 2));
+        const top = rect.bottom + ph + 14 <= window.innerHeight
+          ? rect.bottom + 6
+          : Math.max(58, rect.top - ph - 6);
+        pop.style.left = `${Math.round(left)}px`;
+        pop.style.top = `${Math.round(top)}px`;
+      }
+    }
+
+    return { getEl, isOpen, isOpenKind, show, close };
+  }
+
   const UI = {
     escapeHtml,
     escapeAttr,
@@ -2034,6 +2186,8 @@
       buildSpellInfoPopoverHtml: calmBuildSpellInfoPopoverHtml,
       buildLevelHeadHtml: calmBuildLevelHeadHtml,
       buildSpellRowHtml: calmBuildSpellRowHtml,
+      createPopover: calmCreatePopover,
+      renderItemChoiceSelect: calmRenderItemChoiceSelect,
       Layout: {
         normalize: calmNormalizeLayout,
         load: calmLoadLayout,

@@ -2240,6 +2240,9 @@
         if (_isPrepLensActive()) scheduleRender();
       });
     }
+    if (root.Sheet && root.Sheet.shell && typeof root.Sheet.shell.onModeChange === 'function') {
+      root.Sheet.shell.onModeChange(() => _syncOwnership());
+    }
 
     scheduleRender();
   }
