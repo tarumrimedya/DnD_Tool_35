@@ -11757,6 +11757,10 @@
     }
 
     function openWildShapeModal() {
+      if (window.CalmModals && window.CalmModals.isCalmActive()) {
+        window.CalmModals.openWildShapeModal();
+        return;
+      }
       let modal = document.getElementById('wild-shape-picker-modal');
       if (!modal) {
         modal = document.createElement('div');
@@ -18158,6 +18162,13 @@
         if (typeof updateCombatModifierHoverTooltipPos === 'function') {
           updateCombatModifierHoverTooltipPos(e);
         }
+      });
+    }
+
+    if (window.CalmModals && typeof window.CalmModals.registerBridge === 'function') {
+      window.CalmModals.registerBridge('combat', {
+        getActiveFormView: () => getCombatActiveFormView(),
+        assumeWildShape: (monsterId, monsterName) => assumeWildShapeForm(monsterId, monsterName)
       });
     }
 

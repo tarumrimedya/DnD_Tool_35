@@ -24,8 +24,7 @@
 
   const CARD_DEFS = [
     { key: 'bodySlots', icon: '🛡️', label: 'Equipped Gear & Body Slots', short: 'Equipped Gear', tone: 'cyan' },
-    { key: 'pool', icon: '🎒', label: 'Backpack & Gear Pool', short: 'Backpack', tone: 'accent' },
-    { key: 'consumables', icon: '🧪', label: 'Consumables & Charged Items', short: 'Consumables', tone: 'emerald' }
+    { key: 'pool', icon: '🎒', label: 'Backpack & Gear Pool', short: 'Backpack', tone: 'accent' }
   ];
   const DEFAULT_GEAR_ORDER = CARD_DEFS.map(c => c.key);
   const CARD_META = {};
@@ -58,14 +57,6 @@
     { key: 'slotless', name: 'Slotless / Pack',    icon: '🎒', hint: 'Saddlebags, Ioun Stones' }
   ];
 
-  const CONSUMABLE_GROUP_META = [
-    { key: 'healing',      label: 'Healing & Potions',      icon: '💚' },
-    { key: 'wand_damage',  label: 'Wands & Offensive',      icon: '⚡' },
-    { key: 'buff',         label: 'Buff & Utility',         icon: '🧪' },
-    { key: 'daily_charge', label: 'Daily Charged Items',    icon: '💍' },
-    { key: 'other',        label: 'Other Consumables',      icon: '📦' }
-  ];
-
   const _dirtyCards = new Set(['command', ...DEFAULT_GEAR_ORDER]);
   let _rafId = 0;
   let _booted = false;
@@ -75,7 +66,7 @@
     charSig: '',
     search: '',
     entityView: 'hero',      // 'hero' | 'companion'
-    poolCategory: 'all',     // 'all' | 'weapons' | 'armor' | 'wondrous' | 'misc'
+    poolCategory: 'all',     // 'all' | 'weapons' | 'armor' | 'wondrous' | 'consumables' | 'misc'
     collapsed: {}
   };
 
@@ -293,6 +284,9 @@
 
   function _poolMatchesCategory(row, catKey) {
     if (catKey === 'all') return true;
+    const isCons = _isConsumablePoolRow(row);
+    if (catKey === 'consumables') return isCons;
+    if (isCons) return false;
     const cat = String(row?.category || '').toLowerCase();
     if (catKey === 'weapons') return cat === 'weapon' || cat === 'ammo';
     if (catKey === 'armor') return cat === 'armor' || cat === 'shield';
@@ -536,15 +530,20 @@
   }
 
   function _buildSlotCardHtml(def, slotEntry, doc, isTwoHandConflict) {
+    const isHandSlot = def.col === 'hands';
+    const handCls = isHandSlot ? ' is-hand-slot' : '';
     const isOccupied = Boolean(slotEntry && slotEntry.isOccupied);
     if (!isOccupied) {
       return `
-        <button type="button" class="calm-slot-card is-empty" data-action="inventory:open-slot-equip" data-slot-key="${_escAttr(def.key)}" title="Equip item in ${_escAttr(def.fullLabel)}">
-          <div class="calm-slot-card-head">
-            <span class="calm-slot-ico">${def.icon}</span>
-            <span class="calm-slot-lbl">${_escHtml(def.label)}</span>
+        <button type="button" class="calm-slot-card is-empty${handCls}" data-action="inventory:open-slot-equip" data-slot-key="${_escAttr(def.key)}" title="Equip item in ${_escAttr(def.fullLabel)}">
+          <div class="calm-slot-card-body">
+            <div class="calm-slot-card-head">
+              <span class="calm-slot-ico">${def.icon}</span>
+              <span class="calm-slot-lbl">${_escHtml(def.label)}</span>
+            </div>
+            <div class="calm-slot-name calm-slot-empty-name">Empty</div>
+            <div class="calm-slot-sub calm-slot-empty-sub">+ Click to equip</div>
           </div>
-          <div class="calm-slot-empty-txt">+ Empty slot</div>
         </button>
       `;
     }
@@ -573,7 +572,7 @@
     `;
 
     return `
-      <div class="calm-slot-card${isActive ? ' is-active' : ' is-inactive'}${isFilteredOut ? ' is-dim' : ''}">
+      <div class="calm-slot-card${isActive ? ' is-active' : ' is-inactive'}${isFilteredOut ? ' is-dim' : ''}${handCls}">
         <div class="calm-slot-card-body" role="button" tabindex="0" data-action="gear:slot-info" data-slot-key="${_escAttr(def.key)}">
           <div class="calm-slot-card-head">
             <span class="calm-slot-ico">${def.icon}</span>
@@ -631,7 +630,8 @@
                 <span class="calm-slot-ico">${sd.icon}</span>
                 <span class="calm-slot-lbl">${_escHtml(sd.name)}</span>
               </div>
-              <div class="calm-slot-empty-txt">${_escHtml(sd.hint)}</div>
+              <div class="calm-slot-name calm-slot-empty-name">Empty</div>
+              <div class="calm-slot-sub calm-slot-empty-sub">${_escHtml(sd.hint)}</div>
             </div>
             <div class="calm-slot-card-acts">
               <button type="button" class="calm-slot-act-btn" data-action="inventory:open-companion-equip" data-slot-key="${_escAttr(sd.key)}">+ Equip</button>
@@ -700,6 +700,7 @@
               <div class="calm-slot-col">${leftHtml}</div>
               <div class="calm-slot-col">${rightHtml}</div>
             </div>
+            <div class="calm-slot-hands-head"><span>⚔️ Weapons &amp; Hands</span></div>
             <div class="calm-slot-hands-row">${handsHtml}</div>
           </div>
         `;
@@ -748,6 +749,7 @@
       { id: 'weapons', label: 'Weapons' },
       { id: 'armor', label: 'Armor' },
       { id: 'wondrous', label: 'Wondrous' },
+      { id: 'consumables', label: 'Consumables' },
       { id: 'misc', label: 'Misc' }
     ].map(c => `<button type="button" class="calm-seg-btn${_state.poolCategory === c.id ? ' active' : ''}" data-action="gear:pool-cat" data-cat="${_escAttr(c.id)}">${_escHtml(c.label)}</button>`).join('');
 
@@ -765,16 +767,17 @@
 
         const tags = [
           { label: r.category || 'Gear', cls: 'calm-src-tag' },
-          qty !== 1 ? { label: `×${qty}`, cls: 'calm-meta-tag' } : null,
           r.isBelt ? { label: 'Belt', cls: 'calm-meta-tag' } : null,
           profWarn ? { label: '⚠ Non-Prof', cls: 'calm-meta-tag' } : null
         ].filter(Boolean);
 
-        const ctaHtml = isConsumable
+        const qtyBadgeHtml = qty !== 1 ? `<span class="calm-meta-tag calm-num calm-row-qty">×${_escHtml(qty)}</span>` : '';
+        const ctaBtnHtml = isConsumable
           ? `<button type="button" class="calm-cast-btn calm-cast-control" data-action="gear:use-pool-item" data-item-id="${_escAttr(pid)}" ${qty <= 0 ? 'disabled' : ''}>Use</button>`
           : (isPackOnly
             ? `<span class="calm-row-tag">${r.isBelt ? 'Belt Pack' : 'Pack'}</span>`
             : `<button type="button" class="calm-cast-btn calm-cast-support" data-action="inventory:equip-pool-item" data-item-id="${_escAttr(pid)}">Equip</button>`);
+        const ctaHtml = `<div class="calm-gear-row-cta">${qtyBadgeHtml}${ctaBtnHtml}</div>`;
 
         return root.UI.Calm.buildSpellRowHtml({
           name: r.name,
@@ -809,90 +812,6 @@
           </div>
           <div class="calm-prep-head-right">
             <button type="button" class="calm-collapse-btn" data-action="gear:toggle-collapse" data-card="pool" aria-expanded="${isCollapsed ? 'false' : 'true'}">${_escHtml(colLbl)}</button>
-          </div>
-        </div>
-        ${bodyHtml}
-      </section>
-    `;
-  }
-
-  // ---------------------------------------------------------------------------
-  // Card 3: Consumables & Daily Charged Items
-  // ---------------------------------------------------------------------------
-  function _renderConsumablesCard(doc, derived, isFirst) {
-    const inv = _getInvView(doc, derived);
-    const cg = inv.consumablesGrouped || { allItems: [], byGroup: {} };
-    const allItems = Array.isArray(cg.allItems) ? cg.allItems : [];
-    const isCollapsed = Boolean(_state.collapsed.consumables);
-    const colLbl = isFirst ? (isCollapsed ? 'Expand ▾' : 'Collapse ▴') : (isCollapsed ? '▾' : '▴');
-
-    let bodyHtml = '';
-    if (!isCollapsed) {
-      const groupsHtml = CONSUMABLE_GROUP_META.map(g => {
-        const list = (cg.byGroup && Array.isArray(cg.byGroup[g.key])) ? cg.byGroup[g.key] : [];
-        const matched = list.filter(item => _matchesSearch(item, g.label));
-        if (matched.length === 0) return '';
-
-        const headHtml = root.UI.Calm.buildLevelHeadHtml({
-          title: `${g.icon} ${g.label}`,
-          slotPills: [`<span class="calm-slot-pill calm-num">${_escHtml(matched.length)}</span>`],
-          rightHtml: ''
-        });
-
-        const rowsHtml = matched.map(item => {
-          const isDaily = item.isDaily !== undefined
-            ? Boolean(item.isDaily)
-            : Boolean(item.dailyCharges && typeof item.dailyCharges.max === 'number');
-          const curQty = isDaily ? (item.dailyCharges?.current ?? 0) : (item.qty ?? 0);
-          const maxQty = isDaily ? (item.dailyCharges?.max ?? 0) : null;
-          const isExhausted = curQty <= 0;
-          const targetId = item.sourceType === 'pool'
-            ? String(item.poolId ?? '')
-            : (item.sourceType === 'slot' ? String(item.slotKey ?? '') : String(item.idx ?? ''));
-          const qtyTag = isDaily ? `${curQty}/${maxQty}/day` : `×${curQty}`;
-          const tags = [
-            item.isBelt ? { label: 'On Belt', cls: 'calm-src-tag' } : null,
-            item.fromSlot ? { label: 'Equipped', cls: 'calm-src-tag' } : null
-          ].filter(Boolean);
-
-          return root.UI.Calm.buildSpellRowHtml({
-            name: item.name,
-            summary: String(item.fullEffect || item.shortEffect || item.effect || 'Consumable item'),
-            metaTag: qtyTag,
-            spent: isExhausted,
-            tags,
-            rowAction: 'gear:consumable-info',
-            rowData: { sourceType: item.sourceType || 'pool', id: targetId },
-            castLabel: g.key === 'daily_charge' ? 'Trigger' : 'Use',
-            castClass: 'calm-cast-support',
-            disabled: isExhausted,
-            castAction: 'gear:use-consumable',
-            castData: { sourceType: item.sourceType || 'pool', id: targetId },
-            moreAction: 'gear:consumable-more',
-            moreTitle: 'Consumable options',
-            moreData: { sourceType: item.sourceType || 'pool', id: targetId }
-          });
-        }).join('');
-
-        return `<div class="calm-spell-lvl-group">${headHtml}<div class="calm-spell-rows">${rowsHtml}</div></div>`;
-      }).filter(Boolean).join('');
-
-      bodyHtml = `
-        <div class="calm-gear-card-body">
-          ${groupsHtml || '<div class="calm-empty-note">No consumables or daily charged magic items found.</div>'}
-        </div>
-      `;
-    }
-
-    return `
-      <section class="calm-stacked-card calm-prep-card tone-emerald">
-        <div class="calm-prep-card-head">
-          <div class="calm-prep-head-left">
-            <span class="calm-card-title">🧪 Consumables &amp; Charged Items</span>
-            <span class="calm-prep-vital calm-num">${_escHtml(allItems.length)} active</span>
-          </div>
-          <div class="calm-prep-head-right">
-            <button type="button" class="calm-collapse-btn" data-action="gear:toggle-collapse" data-card="consumables" aria-expanded="${isCollapsed ? 'false' : 'true'}">${_escHtml(colLbl)}</button>
           </div>
         </div>
         ${bodyHtml}
@@ -979,7 +898,6 @@
   function _renderCardById(cardId, doc, derived, isFirst) {
     if (cardId === 'bodySlots') return _renderBodySlotsCard(doc, derived, isFirst);
     if (cardId === 'pool') return _renderPoolCard(doc, derived, isFirst);
-    if (cardId === 'consumables') return _renderConsumablesCard(doc, derived, isFirst);
     return '';
   }
 
@@ -1242,63 +1160,6 @@
         root.Actions.invoke('consumable:use', { sourceType: 'pool', id: pid }, ev);
       }
       scheduleRender();
-    });
-
-    root.Actions.register('gear:consumable-info', (el, data) => {
-      const srcType = String((data && data.sourceType) || 'pool');
-      const idVal = String((data && data.id) || '');
-      const doc = _getDoc();
-      const all = _getInvView(doc, _getDerived(doc)).consumablesGrouped?.allItems || [];
-      const found = all.find(x => {
-        const xId = x.sourceType === 'pool' ? String(x.poolId ?? '') : (x.sourceType === 'slot' ? String(x.slotKey ?? '') : String(x.idx ?? ''));
-        return x.sourceType === srcType && xId === idVal;
-      });
-      if (found) {
-        _openItemInfoPopover(el, found.raw || found, {
-          slotKey: found.sourceType === 'slot' ? idVal : undefined,
-          poolId: found.sourceType === 'pool' ? idVal : undefined,
-          isConsumable: true,
-          icon: '🧪'
-        });
-      }
-    });
-
-    root.Actions.register('gear:use-consumable', (_el, data, ev) => {
-      const srcType = String((data && data.sourceType) || 'pool');
-      const idVal = String((data && data.id) || '');
-      if (root.Actions.has('consumable:use')) {
-        root.Actions.invoke('consumable:use', { sourceType: srcType, id: idVal }, ev);
-      }
-      scheduleRender();
-    });
-
-    root.Actions.register('gear:consumable-more', (el, data) => {
-      const srcType = String((data && data.sourceType) || 'pool');
-      const idVal = String((data && data.id) || '');
-      const doc = _getDoc();
-      const all = _getInvView(doc, _getDerived(doc)).consumablesGrouped?.allItems || [];
-      const found = all.find(x => {
-        const xId = x.sourceType === 'pool' ? String(x.poolId ?? '') : (x.sourceType === 'slot' ? String(x.slotKey ?? '') : String(x.idx ?? ''));
-        return x.sourceType === srcType && xId === idVal;
-      });
-      if (!found) return;
-      const raw = found.raw || found;
-      let items = [];
-      if (srcType === 'pool') {
-        items = _buildPoolMenuItems(idVal, Object.assign({}, raw, { isBelt: found.isBelt }), true);
-      } else if (srcType === 'slot') {
-        items = [
-          `<button type="button" class="calm-pop-menu-btn" data-action="inventory:restore-slot-charge" data-slot-key="${_escAttr(idVal)}" data-amount="1"><span>↺ Restore +1 Charge</span></button>`,
-          `<button type="button" class="calm-pop-menu-btn" data-action="inventory:open-slot-equip" data-slot-key="${_escAttr(idVal)}"><span>⇄ Swap Item</span></button>`,
-          _canForgeItem(raw) ? `<button type="button" class="calm-pop-menu-btn" data-action="inventory:forge-slot-item" data-slot-key="${_escAttr(idVal)}"><span>🛠️ Open in Rule Crafter</span></button>` : '',
-          `<button type="button" class="calm-pop-menu-btn" data-action="inventory:unequip-slot" data-slot-key="${_escAttr(idVal)}"><span>✕ Unequip</span></button>`
-        ].filter(Boolean);
-      } else {
-        items = [
-          `<button type="button" class="calm-pop-menu-btn" data-action="gear:consumable-info" data-source-type="${_escAttr(srcType)}" data-id="${_escAttr(idVal)}"><span>ⓘ Inspect Details</span></button>`
-        ];
-      }
-      _showPopover(el, found.name || 'Consumable Options', `<div class="calm-pop-menu-list">${items.join('')}</div>`, 235, 'menu');
     });
 
     root.Actions.register('gear:layout-menu', (el) => {

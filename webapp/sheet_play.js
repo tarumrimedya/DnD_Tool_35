@@ -616,7 +616,7 @@
             <div class="calm-hand-top">
               <span class="calm-hand-role">Main Hand · ${_escHtml(s1Stats?.isShield ? 'Shield' : effS1Grip)}</span>
               <div class="calm-hand-right">
-                ${s1.mainWeapon && s1.mainWeapon !== 'None' ? `<button type="button" class="calm-info-btn" data-action="entity:inspect" data-entity-kind="weapon" data-entity-name="${_escAttr(s1.mainWeapon)}" data-index="1" title="Inspect Weapon">ⓘ</button>` : ''}
+                ${s1.mainWeapon && s1.mainWeapon !== 'None' ? `<button type="button" class="calm-info-btn" data-action="play:weapon-info" data-hand="main" data-weapon-name="${_escAttr(s1.mainWeapon)}" title="Quick Weapon Summary">ⓘ</button>` : ''}
                 <span class="calm-hand-badge${is1 ? ' active' : ''}">${_escHtml(hand1Status)}</span>
               </div>
             </div>
@@ -628,7 +628,7 @@
             <div class="calm-hand-top">
               <span class="calm-hand-role">${isTwfActive ? 'Off-Hand (TWF)' : (isCard2Shield ? 'Off-Hand (Shield)' : 'Off-Hand')}</span>
               <div class="calm-hand-right">
-                ${card2WepName && card2WepName !== 'None' && !isTwoHandLocked ? `<button type="button" class="calm-info-btn" data-action="entity:inspect" data-entity-kind="weapon" data-entity-name="${_escAttr(card2WepName)}" data-index="2" title="Inspect Off-Hand">ⓘ</button>` : ''}
+                ${card2WepName && card2WepName !== 'None' && !isTwoHandLocked ? `<button type="button" class="calm-info-btn" data-action="play:weapon-info" data-hand="off" data-weapon-name="${_escAttr(card2WepName)}" title="Quick Off-Hand Summary">ⓘ</button>` : ''}
                 <span class="calm-hand-badge${isTwfActive ? ' twf' : (is2 && !isTwoHandLocked ? ' active' : '')}">${_escHtml(hand2Status)}</span>
               </div>
             </div>
@@ -2693,6 +2693,64 @@
     }
 
     root.Actions.register('play:maneuver-info', _openManeuverInfoPopover);
+
+    root.Actions.register('play:weapon-info', (el, data) => {
+      const doc = _getDoc();
+      if (!doc) return;
+      const hand = String((data && data.hand) || 'main');
+      const rawName = String((data && data.weaponName) || '').trim();
+      const slotKey = hand === 'off' ? 'offHand' : 'mainHand';
+      const slotEntry = doc.bodySlots?.[slotKey] && doc.bodySlots[slotKey].name !== '-' ? doc.bodySlots[slotKey] : null;
+      const wepArrEntry = (Array.isArray(doc.weapons) ? doc.weapons : []).find(w => w && w.name === rawName) || null;
+      const dbEntry = (root.UI && root.UI.Calm && typeof root.UI.Calm.hydrateEntry === 'function')
+        ? root.UI.Calm.hydrateEntry(slotEntry || wepArrEntry || { name: rawName }, doc, 'Item')
+        : (slotEntry || wepArrEntry || { name: rawName });
+      const raw = Object.assign({}, dbEntry, wepArrEntry || {}, slotEntry || {});
+      const isShield = Boolean(root.RuleEngine && typeof root.RuleEngine.isPureShieldItem === 'function' && root.RuleEngine.isPureShieldItem(raw, raw.name || rawName));
+
+      const enh = Number(raw.enhancementBonus ?? raw.weapon?.enhancementBonus ?? raw.armor?.enhancementBonus ?? 0) || 0;
+      const rawMat = String(raw.material || '').trim();
+      const matEntry = rawMat && root.SrdCompendium && typeof root.SrdCompendium.getById === 'function'
+        ? root.SrdCompendium.getById(rawMat)
+        : null;
+      const matLabel = matEntry?.name
+        || (rawMat ? rawMat.replace(/^mat[-_]/i, '').replace(/[-_]+/g, ' ').replace(/\b\w/g, c => c.toUpperCase()) : '');
+
+      const metaRows = [
+        { label: 'Slot / Hand', value: hand === 'off' ? (isShield ? 'Off-Hand (Shield)' : 'Off-Hand') : 'Main Hand' }
+      ];
+      const dmg = raw.damage || raw.dice || raw.weapon?.damageDice;
+      if (dmg) {
+        const cMin = Number(raw.critRange || raw.critMin || raw.weapon?.effectiveCritRange || raw.weapon?.baseCritRange) || 20;
+        const cMult = Number(raw.critMult || raw.weapon?.critMultiplier) || 2;
+        const critStr = cMin < 20 ? `${cMin}-20/×${cMult}` : `20/×${cMult}`;
+        const dType = raw.dmgType || raw.weapon?.dmgType || '';
+        metaRows.push({ label: 'Damage / Crit', value: `${dmg}${dType ? ' ' + dType : ''} (${critStr})` });
+      }
+      const shAc = raw.acBonus ?? raw.armor?.armorBonus;
+      if (shAc !== undefined && shAc !== null && Number(shAc) !== 0) {
+        metaRows.push({ label: 'Shield AC', value: `+${Number(shAc)}${raw.checkPenalty ? ` · ACP ${raw.checkPenalty}` : ''}` });
+      }
+      if (enh > 0 || matLabel) {
+        metaRows.push({ label: 'Craft / Material', value: [enh > 0 ? `+${enh}` : '', matLabel].filter(Boolean).join(' · ') });
+      }
+
+      const sumRes = (root.UI && root.UI.Calm && typeof root.UI.Calm.summarizeBlocks === 'function')
+        ? root.UI.Calm.summarizeBlocks(raw, { doc, kind: 'Item' })
+        : null;
+      const chips = (sumRes && Array.isArray(sumRes.fullChips) && sumRes.fullChips.length > 0)
+        ? `<div class="calm-pop-blocks">${sumRes.fullChips.slice(0, 6).map(c => `<span class="calm-pop-block-chip">${_escHtml(c)}</span>`).join('')}</div>`
+        : '';
+      const desc = String(raw.desc || raw.description || raw.benefit || raw.shortDescription || '').trim();
+      const body = `
+        <div class="calm-pop-meta-grid">
+          ${metaRows.map(r => `<span class="calm-pop-meta-lbl">${_escHtml(r.label)}</span><span class="calm-pop-meta-val">${_escHtml(r.value)}</span>`).join('')}
+        </div>
+        ${chips}
+        ${desc ? `<div class="calm-pop-desc">${_escHtml(desc)}</div>` : ''}
+      `;
+      _showPopover(el, `${isShield ? '🛡️' : '⚔️'} ${raw.name || rawName || 'Weapon'}`, body, '', 330, 'weapon');
+    });
 
     root.Actions.register('play:row-more', (el, data, ev) => {
       if (data && data.moreKind === 'maneuver') {

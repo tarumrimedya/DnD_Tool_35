@@ -6196,6 +6196,10 @@
     }
 
     function openReadyManeuverFromPoolModal(slotIdx = 0) {
+      if (window.CalmModals && window.CalmModals.isCalmActive()) {
+        window.CalmModals.openReadyManeuverModal(slotIdx);
+        return;
+      }
       let modal = document.getElementById('maneuver-ready-pool-modal');
       if (!modal) {
         modal = document.createElement('div');
@@ -7353,6 +7357,10 @@
     }
 
     function openSpellManeuverPickerModal(initialType = 'Spell', preselectLevel = null, poolOverride = null) {
+      if (window.CalmModals && window.CalmModals.isCalmActive()) {
+        window.CalmModals.openSpellManeuverPicker(initialType, preselectLevel, poolOverride);
+        return;
+      }
       closeSpellPickerAddMenu();
       _spellPickerPoolOverride = poolOverride || null;
       _spellPickerMetamagic = [];
@@ -7404,6 +7412,9 @@
 
     function closeSpellManeuverPickerModal() {
       closeSpellPickerAddMenu();
+      if (window.CalmModals && typeof window.CalmModals.close === 'function') {
+        window.CalmModals.close('calm-modal-learn');
+      }
       const modal = document.getElementById('spell-maneuver-modal');
       if (modal) modal.classList.add('hidden');
       window._spellPickerIsDomainSlot = false;
@@ -8560,7 +8571,7 @@
         }
         if (!character.spellcasting) character.spellcasting = {};
         if (targetPool === 'spellbook') {
-          const activeFilterSource = document.getElementById('spell-picker-source-filter')?.value || 'auto';
+          const activeFilterSource = document.getElementById('calm-learn-source-filter')?.value || document.getElementById('spell-picker-source-filter')?.value || 'auto';
           const resolvedLvlVal = resolveSpellLevelForPool(item, 'prepared', activeFilterSource);
           if (resolvedLvlVal === null || resolvedLvlVal === undefined || !Number.isFinite(Number(resolvedLvlVal))) {
             showDiceTopToast({ icon: '⚠️', title: 'Not on Spellbook Class List', breakdown: `${item.name} is not an eligible arcane spell for this spellbook.`, total: 'Blocked' });
@@ -8609,7 +8620,7 @@
         const poolKey = targetPool === 'prepared' ? 'preparedSpells' : (targetPool === 'divine' ? 'divineSpells' : 'knownSpells');
         if (!Array.isArray(character.spellcasting[poolKey])) character.spellcasting[poolKey] = [];
 
-        const activeFilterSource = document.getElementById('spell-picker-source-filter')?.value || 'auto';
+        const activeFilterSource = document.getElementById('calm-learn-source-filter')?.value || document.getElementById('spell-picker-source-filter')?.value || 'auto';
         const resolvedLvlVal = resolveSpellLevelForPool(item, targetPool, activeFilterSource);
         const baseResolvedLvl = resolvedLvlVal !== null && resolvedLvlVal !== undefined ? Number(resolvedLvlVal) : 1;
         const srcMm = Array.isArray(metamagicOverride) ? metamagicOverride : _spellPickerMetamagic;
@@ -9020,6 +9031,10 @@
     // e.g. a 3rd-level spell fetched from a level 0 slot. Widen only the filters that hide it, redraw, and return a
     // note saying what changed ('' when it was visible).
     function revealFetchedPickerEntries(entries, pickerType) {
+      if (window.CalmModals && typeof window.CalmModals.isOpen === 'function' && window.CalmModals.isOpen('calm-modal-learn')) {
+        window.CalmModals.refreshLearnModal(entries);
+        return '';
+      }
       const wanted = (Array.isArray(entries) ? entries : []).filter(e => e && e.name);
       const shown = renderSpellPickerResults();
       const isShown = (e) => shown.some(m => String(m.name || '').toLowerCase() === String(e.name).toLowerCase());
@@ -9056,15 +9071,18 @@
       return notes.join(' ');
     }
 
-    async function triggerSpellPickerAiSearch() {
-      const q = (document.getElementById('spell-picker-search')?.value || '').trim();
+    async function triggerSpellPickerAiSearch(overrideQuery = null) {
+      const calmLearnOpen = Boolean(window.CalmModals && typeof window.CalmModals.isOpen === 'function' && window.CalmModals.isOpen('calm-modal-learn'));
+      const q = String((overrideQuery !== null && overrideQuery !== undefined ? overrideQuery : (calmLearnOpen ? document.getElementById('calm-learn-search')?.value : document.getElementById('spell-picker-search')?.value)) || '').trim();
       const type = window._currentSpellPickerType || 'Spell';
       if (!q) {
         showToast('Please enter a spell or maneuver name to search.', 'error', { wrap: true });
         return;
       }
 
-      const resultsBox = document.getElementById('spell-picker-results-container');
+      const resultsBox = calmLearnOpen
+        ? document.querySelector('#calm-modal-learn [data-calm-modal-slot="body"]')
+        : document.getElementById('spell-picker-results-container');
       if (!resultsBox) return;
 
       // Layer 1 Deterministic Fast-Path (0 Tokens, <0.3 ms) before requiring Gemini API Key
@@ -9138,15 +9156,27 @@
 
       const safeQ = (typeof UI !== 'undefined' && typeof UI.escapeHtml === 'function') ? UI.escapeHtml(q) : q;
       const safeType = (typeof UI !== 'undefined' && typeof UI.escapeHtml === 'function') ? UI.escapeHtml(type) : type;
-      resultsBox.innerHTML = `
-        <div class="p-5 bg-slate-950/90 border border-purple-500/50 rounded-xl text-center space-y-2.5 shadow-2xl">
-          <div class="inline-block w-7 h-7 border-2 border-purple-400 border-t-transparent rounded-full animate-spin"></div>
-          <div class="text-xs font-bold text-purple-200">✨ Rule Master crafting D&D 3.5e RAW data...</div>
-          <div id="spell-picker-ai-status" class="text-[11px] text-slate-400 font-mono">
-            "${safeQ}" (${safeType}) ➔ Scanning official D&D 3.5e sourcebooks...
+      if (calmLearnOpen) {
+        resultsBox.innerHTML = `
+          <div class="calm-modal-scroll">
+            <div class="calm-m-empty">
+              <div class="calm-m-empty-ico">✨</div>
+              <p class="calm-m-empty-title">Rule Master crafting D&amp;D 3.5e RAW data…</p>
+              <p id="spell-picker-ai-status" class="calm-m-empty-sub">"${safeQ}" (${safeType}) — scanning official sourcebooks…</p>
+            </div>
           </div>
-        </div>
-      `;
+        `;
+      } else {
+        resultsBox.innerHTML = `
+          <div class="p-5 bg-slate-950/90 border border-purple-500/50 rounded-xl text-center space-y-2.5 shadow-2xl">
+            <div class="inline-block w-7 h-7 border-2 border-purple-400 border-t-transparent rounded-full animate-spin"></div>
+            <div class="text-xs font-bold text-purple-200">✨ Rule Master crafting D&D 3.5e RAW data...</div>
+            <div id="spell-picker-ai-status" class="text-[11px] text-slate-400 font-mono">
+              "${safeQ}" (${safeType}) ➔ Scanning official D&D 3.5e sourcebooks...
+            </div>
+          </div>
+        `;
+      }
 
       const statusEl = document.getElementById('spell-picker-ai-status');
 
@@ -9182,13 +9212,26 @@
         const safeErrMsg = (typeof UI !== 'undefined' && typeof UI.escapeHtml === 'function')
           ? UI.escapeHtml(err.message || 'Could not fetch entry.')
           : String(err.message || 'Could not fetch entry.');
-        resultsBox.innerHTML = `
-          <div class="p-4 bg-rose-950/60 border border-rose-600 rounded-xl text-center space-y-2">
-            <div class="text-rose-400 font-bold text-xs">⚠️ Rule Master Lookup Error</div>
-            <p class="text-[11px] text-slate-300">${safeErrMsg}</p>
-            <button type="button" data-action="spells:picker-results-refresh" class="mt-2 text-xs bg-slate-800 hover:bg-slate-700 text-white font-bold py-1 px-3 rounded-lg border border-slate-700">Back to List</button>
-          </div>
-        `;
+        if (calmLearnOpen) {
+          resultsBox.innerHTML = `
+            <div class="calm-modal-scroll">
+              <div class="calm-m-empty">
+                <div class="calm-m-empty-ico">⚠️</div>
+                <p class="calm-m-empty-title">Rule Master Lookup Error</p>
+                <p class="calm-m-empty-sub">${safeErrMsg}</p>
+                <button type="button" data-action="spells:picker-results-refresh" class="calm-m-btn">← Back to List</button>
+              </div>
+            </div>
+          `;
+        } else {
+          resultsBox.innerHTML = `
+            <div class="p-4 bg-rose-950/60 border border-rose-600 rounded-xl text-center space-y-2">
+              <div class="text-rose-400 font-bold text-xs">⚠️ Rule Master Lookup Error</div>
+              <p class="text-[11px] text-slate-300">${safeErrMsg}</p>
+              <button type="button" data-action="spells:picker-results-refresh" class="mt-2 text-xs bg-slate-800 hover:bg-slate-700 text-white font-bold py-1 px-3 rounded-lg border border-slate-700">Back to List</button>
+            </div>
+          `;
+        }
       }
     }
 
@@ -13555,6 +13598,10 @@
       Actions.register('spells:subsys-open-picker', (el, data) => {
         const disc = data.discipline || window._currentMagicDiscipline;
         if (!SUBSYSTEM_PICKER_META[disc]) return;
+        if (window.CalmModals && window.CalmModals.isCalmActive()) {
+          window.CalmModals.openSubsysPickerModal(disc);
+          return;
+        }
         _subsysPickerState = (_subsysPickerState && _subsysPickerState.discipline === disc)
           ? null
           : { discipline: disc, query: '', levelFilter: 'all' };
@@ -14268,6 +14315,10 @@
         addMasterDbItemToCharacter(data.name || '', mm);
       });
       Actions.register('spells:picker-results-refresh', (el, data, event) => {
+        if (window.CalmModals && typeof window.CalmModals.isOpen === 'function' && window.CalmModals.isOpen('calm-modal-learn')) {
+          window.CalmModals.refreshLearnModal();
+          return;
+        }
         renderSpellPickerResults();
       });
       Actions.register('spells:toggle-homebrew', (el, data, event) => {
@@ -14343,6 +14394,39 @@
           triggerSpellPickerAiSearch();
         }
       });
+
+      if (window.CalmModals && typeof window.CalmModals.registerBridge === 'function') {
+        window.CalmModals.registerBridge('spells', {
+          getRawPoolOverride: () => _spellPickerPoolOverride,
+          setPoolOverride: (v) => { _spellPickerPoolOverride = v || null; },
+          getMetamagic: () => Array.isArray(_spellPickerMetamagic) ? _spellPickerMetamagic : [],
+          setMetamagic: (arr) => { _spellPickerMetamagic = Array.isArray(arr) ? arr : []; },
+          resetCatalogCache: () => { _spellCatalogCacheKey = ''; },
+          getCombinedCatalog: () => getCombinedSpellManeuverCatalog(),
+          isChildEntry: (it) => isMasterDbChildEntry(it),
+          isMatchingSource: (it, src) => isSpellMatchingTargetSource(it, src),
+          resolveAutoSource: (pool) => resolveAutoSpellFilterSource(pool),
+          resolveLevel: (it, pool, src) => resolveSpellLevelForPool(it, pool, src),
+          formatClassLevels: (it) => formatSpellClassLevelsSummary(it),
+          formatAction: (it) => formatSrdSpellAction(it),
+          stripHtml: (s) => stripSpellHtml(s),
+          getChildren: (it) => getSpellOrManeuverChildren(it),
+          getInitiatorInfo: () => getInitiatorInfo(),
+          checkDisciplinePrereq: (it, ch) => checkMartialDisciplinePrereq(it, ch),
+          computeRemainingCeilings: (known, ceilings) => computeRemainingMartialSlotCeilings(known, ceilings),
+          getKnownQuota: (lvl) => getSpellsKnownQuota(lvl),
+          getPrepMmInfo: (sp) => getPreparedSpellMetamagicInfo(sp),
+          getDomains: (ch) => (typeof getCharacterClericDomains === 'function' ? getCharacterClericDomains(ch) : []),
+          hasDomainCap: (ch) => (typeof hasClericDomainCapability === 'function' ? hasClericDomainCapability(ch) : false),
+          getSpellsView: () => (typeof getSpellsView === 'function' ? getSpellsView() : null),
+          addPickerItem: (escapedName, mmOverride) => addMasterDbItemToCharacter(escapedName, mmOverride),
+          readyManeuver: (escapedName) => readyKnownManeuverFromModal(escapedName),
+          triggerAiSearch: (q) => triggerSpellPickerAiSearch(q),
+          getSubsystemMeta: (disc) => SUBSYSTEM_PICKER_META[disc] || null,
+          getSubsystemEntries: (srdType) => getSubsystemEntriesFromCompendium(srdType),
+          getSpellbookClassId: () => (typeof getActiveSpellbookClassId === 'function' ? getActiveSpellbookClassId() : '')
+        });
+      }
     })();
 
 

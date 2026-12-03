@@ -4577,6 +4577,10 @@
     // 👑 BODY SLOT QUICK EQUIP MODAL
     // ====================================================
     function openSlotEquipModal(slotKey) {
+      if (window.CalmModals && window.CalmModals.isCalmActive()) {
+        window.CalmModals.openSlotEquipModal(slotKey);
+        return;
+      }
       _currentEquipSlotKey = slotKey;
       const modal = document.getElementById('slot-equip-modal');
       const def = BODY_SLOT_DEFS.find(d => d.key === slotKey);
@@ -4595,6 +4599,9 @@
     }
 
     function closeSlotEquipModal() {
+      if (window.CalmModals && typeof window.CalmModals.close === 'function') {
+        window.CalmModals.close('calm-modal-slot-equip');
+      }
       const modal = document.getElementById('slot-equip-modal');
       if (modal) modal.classList.add('hidden');
       _currentEquipSlotKey = null;
@@ -4995,6 +5002,10 @@
     }
 
     function openCompanionEquipModal(slotKey) {
+      if (window.CalmModals && window.CalmModals.isCalmActive()) {
+        window.CalmModals.openSlotEquipModal(slotKey, { companion: true });
+        return;
+      }
       _activeCompanionEquipSlotKey = slotKey;
       const modal = ensureCompanionEquipModalDom();
       const def = COMPANION_SLOT_DEFS.find(d => d.key === slotKey) || { key: slotKey, name: slotKey, icon: '🐾' };
@@ -5017,6 +5028,9 @@
     }
 
     function closeCompanionEquipModal() {
+      if (window.CalmModals && typeof window.CalmModals.close === 'function') {
+        window.CalmModals.close('calm-modal-slot-equip');
+      }
       const modal = document.getElementById('companion-equip-modal');
       if (modal) modal.classList.add('hidden');
       _activeCompanionEquipSlotKey = null;
@@ -5180,9 +5194,22 @@
           payload: { slotKey },
           meta: { label: `Toggle Body Slot (${slotKey})` }
         });
-        try { renderWeaponSetsUI(); } catch (e) { reportError('char_inventory:toggleSlotActive:sets', e); }
-        try { recalculateOffense(); } catch (e) { reportError('char_inventory:toggleSlotActive:offense', e); }
-        renderAll({ skipRecompute: true });
+        const regions = window.Sheet && window.Sheet.regions;
+        const calmOwnsInv = Boolean(regions && typeof regions.owns === 'function' && regions.owns('inventory'));
+        const calmOwnsCombat = Boolean(regions && typeof regions.owns === 'function' && regions.owns('combat'));
+        if (calmOwnsInv) {
+          if (!calmOwnsCombat) {
+            try { renderWeaponSetsUI(); } catch (e) { reportError('char_inventory:toggleSlotActive:sets', e); }
+            try { recalculateOffense(); } catch (e) { reportError('char_inventory:toggleSlotActive:offense', e); }
+          }
+          if (window.Sheet && window.Sheet.bus && typeof window.Sheet.bus.emit === 'function') {
+            window.Sheet.bus.emit(['inventory', 'abilities', 'defense', 'saves', 'combat', 'effects'], { source: 'inventory:toggleSlotActive', slotKey });
+          }
+        } else {
+          try { renderWeaponSetsUI(); } catch (e) { reportError('char_inventory:toggleSlotActive:sets', e); }
+          try { recalculateOffense(); } catch (e) { reportError('char_inventory:toggleSlotActive:offense', e); }
+          renderAll({ skipRecompute: true });
+        }
       }
     }
 
@@ -6387,6 +6414,10 @@
     }
 
     function openAddPoolItemModal() {
+      if (window.CalmModals && window.CalmModals.isCalmActive()) {
+        window.CalmModals.openAddItemModal();
+        return;
+      }
       const useDrawer = Boolean(window.DnDUI && typeof window.DnDUI.openCompendiumDrawer === 'function');
       resetAddPoolCustomTabForm(useDrawer);
 
@@ -6408,6 +6439,9 @@
     }
 
     function closeAddPoolItemModal() {
+      if (window.CalmModals && typeof window.CalmModals.close === 'function') {
+        window.CalmModals.close('calm-modal-add-item');
+      }
       const modal = document.getElementById('add-pool-item-modal');
       if (modal) modal.classList.add('hidden');
       if (window.DnDUI && typeof window.DnDUI.closeCompendiumDrawer === 'function') {
@@ -6813,8 +6847,9 @@
         return;
       }
 
+      const calmAiOpen = Boolean(window.CalmModals && typeof window.CalmModals.isOpen === 'function' && window.CalmModals.isOpen('calm-modal-add-item'));
       const resultsBox = document.getElementById('pool-search-results-box');
-      if (!resultsBox) return;
+      if (!resultsBox && !calmAiOpen) return;
 
       if (typeof SrdCompendium !== 'undefined' && typeof SrdCompendium.ensureTypesLoaded === 'function') {
         try { await SrdCompendium.ensureTypesLoaded(['Spell', 'Weapon', 'Armor', 'Equipment']); } catch (e) { reportError('char_inventory:ensureTypesLoaded', e); }
@@ -6822,6 +6857,10 @@
 
       const stageAndRenderAiPoolEntries = (entries) => {
         window._poolCurrentAiEntries = entries;
+        if (calmAiOpen && window.CalmModals && typeof window.CalmModals.setAddItemAiState === 'function') {
+          window.CalmModals.setAddItemAiState('results', entries);
+          return;
+        }
         renderAiPoolResultCards(entries, q);
       };
 
@@ -6841,8 +6880,11 @@
         return;
       }
 
-      // Render loading state with spinner and active status text
-      resultsBox.innerHTML = `
+      if (calmAiOpen && window.CalmModals && typeof window.CalmModals.setAddItemAiState === 'function') {
+        window.CalmModals.setAddItemAiState('loading');
+      } else if (resultsBox) {
+        // Render loading state with spinner and active status text
+        resultsBox.innerHTML = `
         <div class="p-5 bg-slate-950/90 border border-purple-500/50 rounded-xl text-center space-y-2.5 shadow-2xl">
           <div class="inline-block w-7 h-7 border-2 border-purple-400 border-t-transparent rounded-full animate-spin"></div>
           <div class="text-xs font-bold text-purple-200">✨ Rule Master crafting D&D 3.5e RAW data...</div>
@@ -6852,6 +6894,7 @@
           <p class="text-[10px] text-slate-500">Scanning PHB, DMG, Magic Item Compendium, and splatbooks for item statistics and modifiers.</p>
         </div>
       `;
+      }
 
       const statusEl = document.getElementById('pool-ai-status-text');
 
@@ -6869,7 +6912,11 @@
 
         stageAndRenderAiPoolEntries(RuleMaster.convertRowsToEntries(rows));
       } catch (err) {
-        resultsBox.innerHTML = `
+        if (calmAiOpen && window.CalmModals && typeof window.CalmModals.setAddItemAiState === 'function') {
+          window.CalmModals.setAddItemAiState('error', err.message || 'No response from API.');
+          return;
+        }
+        if (resultsBox) resultsBox.innerHTML = `
           <div class="p-4 bg-rose-950/50 border border-rose-800 rounded-xl space-y-2 text-rose-300">
             <div class="text-xs font-bold flex items-center gap-1.5">
               <span>⚠️</span>
@@ -7761,6 +7808,11 @@
     window.openForgeForSpotlightItem = openForgeForSpotlightItem;
 
     function openCharacterCompendiumDrawer(defaultCategory = 'all_gear') {
+      if (window.CalmModals && window.CalmModals.isCalmActive()) {
+        const catMap = { Armor: 'armor', Weapon: 'weapon', Consumable: 'potion', Crystal: 'crystal', Item: 'wondrous', all_gear: 'all' };
+        window.CalmModals.openAddItemModal({ category: catMap[defaultCategory] || 'all' });
+        return;
+      }
       resetAddPoolCustomTabForm();
       if (window.DnDUI && typeof window.DnDUI.openCompendiumDrawer === 'function') {
         window.DnDUI.openCompendiumDrawer({
@@ -9490,4 +9542,34 @@
       actionsApi.register('inventory:reset-to-clean-character', (el, data, event) => {
         resetToCleanCharacter();
       });
+
+      if (window.CalmModals && typeof window.CalmModals.registerBridge === 'function') {
+        window.CalmModals.registerBridge('inventory', {
+          getSlotDefs: () => BODY_SLOT_DEFS,
+          getCompanionSlotDefs: () => COMPANION_SLOT_DEFS,
+          getActiveCompanion: () => getActiveInventoryCompanion(),
+          getValidSlot: (it) => getValidSlotForItem(it),
+          isConsumableOrSlotless: (it) => isConsumableOrSlotless(it),
+          getUnifiedCatalog: () => getUnifiedEquipmentCatalog(),
+          getUnaddedItems: () => getMasterDbItemsNotInInventory(),
+          getOwnedNamesSet: () => getOwnedItemNamesSet(),
+          mapGearCategory: (it) => mapEntryToGearCategory(it),
+          matchesPoolCategory: (it, catKey) => itemMatchesPoolCategory(it, catKey),
+          cleanDesc: (raw) => cleanPoolItemDescription(raw),
+          isForgeEditable: (it) => isForgeEditableItem(it),
+          getProfWarning: (it) => getEquipmentProficiencyWarning(it),
+          equipPoolItem: (itemId, slotKey) => equipPoolItem(itemId, slotKey),
+          unequipSlot: (slotKey) => unequipSlot(slotKey),
+          equipCompanionItem: (itemId, slotKey) => equipItemToCompanion(itemId, slotKey),
+          unequipCompanionSlot: (slotKey) => unequipCompanionSlot(slotKey),
+          addPoolSpotlightItem: (idx) => addMasterDbItemDirectlyToPool(idx, null),
+          addAiPoolItem: (idx) => addAiItemToPoolAndDb(idx, null),
+          openForgeForPoolItem: (itemId) => openForgeForPoolItem(itemId),
+          openForgeForSpotlightItem: (idx, isAi) => openForgeForSpotlightItem(idx, isAi),
+          openForgeForSlotItem: (slotKey) => openForgeForSlotItem(slotKey),
+          openNewItemCrafter: (qName, catKey) => actionsApi.invoke('inventory:open-item-forge', { query: qName, category: catKey }),
+          searchAiPoolItem: (query) => searchAiForPoolItem(query),
+          getCategoryIcon: (cat) => getGearCategoryIcon(cat)
+        });
+      }
     })();

@@ -1675,32 +1675,38 @@
       activatedBuff = match.name;
       activatedRounds = match.rounds;
       activatedSummary = match.summary || match.notes || '';
-    } else if (compendiumEntry && ((Array.isArray(compendiumEntry.effects) && compendiumEntry.effects.length > 0) || (compendiumEntry.ruleFlags && Object.keys(compendiumEntry.ruleFlags).length > 0))) {
-      const buffTitle = String(compendiumEntry.name || name).replace(/^(Potion|Oil|Elixir)\s+of\s+/i, '').trim();
-      const v3Effects = Array.isArray(compendiumEntry.effects) ? JSON.parse(JSON.stringify(compendiumEntry.effects)) : [];
-      const v3Flags = compendiumEntry.ruleFlags ? JSON.parse(JSON.stringify(compendiumEntry.ruleFlags)) : {};
-      const durMin = Math.round(defaultRounds / 10);
-      const durText = defaultRounds >= 600 ? `${Math.round(defaultRounds / 600)} hr.` : (defaultRounds >= 10 ? `${durMin} min. (${defaultRounds} rounds)` : `${defaultRounds} rounds`);
-      const newBuff = {
-        id: 'buff_pot_' + (payload.nowTs || Date.now()),
-        schemaVersion: 3,
-        name: buffTitle,
-        source: (plan && plan.isPotion) ? 'Potion' : 'Magic Item',
-        category: 'Buff',
-        active: true,
-        rounds: defaultRounds,
-        duration: durText,
-        durationText: durText,
-        casterLevel: Number(compendiumEntry.casterLevel) || 3,
-        summary: compendiumEntry.shortDescription || buffTitle,
-        notes: `Activated via ${name}`,
-        effects: v3Effects,
-        ruleFlags: v3Flags
-      };
-      doc.buffs.push(newBuff);
-      activatedBuff = newBuff.name;
-      activatedRounds = defaultRounds;
-      activatedSummary = newBuff.summary;
+    } else {
+      const compEffects = Array.isArray(compendiumEntry?.effects) ? compendiumEntry.effects : [];
+      const itemEffects = Array.isArray(item?.effects) ? item.effects : [];
+      const v3Effects = JSON.parse(JSON.stringify(compEffects.length > 0 ? compEffects : itemEffects));
+      const compFlags = (compendiumEntry && compendiumEntry.ruleFlags && typeof compendiumEntry.ruleFlags === 'object') ? compendiumEntry.ruleFlags : {};
+      const itemFlags = (item && item.ruleFlags && typeof item.ruleFlags === 'object') ? item.ruleFlags : {};
+      const v3Flags = JSON.parse(JSON.stringify(Object.keys(compFlags).length > 0 ? compFlags : itemFlags));
+      if (v3Effects.length > 0 || Object.keys(v3Flags).length > 0) {
+        const buffTitle = String((compendiumEntry && compendiumEntry.name) || name).replace(/^(Potion|Oil|Elixir)\s+of\s+/i, '').trim();
+        const durMin = Math.round(defaultRounds / 10);
+        const durText = defaultRounds >= 600 ? `${Math.round(defaultRounds / 600)} hr.` : (defaultRounds >= 10 ? `${durMin} min. (${defaultRounds} rounds)` : `${defaultRounds} rounds`);
+        const newBuff = {
+          id: 'buff_pot_' + (payload.nowTs || Date.now()),
+          schemaVersion: 3,
+          name: buffTitle,
+          source: (plan && plan.isPotion) ? 'Potion' : 'Magic Item',
+          category: 'Buff',
+          active: true,
+          rounds: defaultRounds,
+          duration: durText,
+          durationText: durText,
+          casterLevel: Number(compendiumEntry?.casterLevel || item?.casterLevel) || 3,
+          summary: (compendiumEntry && compendiumEntry.shortDescription) || item?.desc || item?.effect || buffTitle,
+          notes: `Activated via ${name}`,
+          effects: v3Effects,
+          ruleFlags: v3Flags
+        };
+        doc.buffs.push(newBuff);
+        activatedBuff = newBuff.name;
+        activatedRounds = defaultRounds;
+        activatedSummary = newBuff.summary;
+      }
     }
 
     setOutcome({

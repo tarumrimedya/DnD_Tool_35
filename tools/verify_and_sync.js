@@ -67,6 +67,7 @@ const CORE_FILES = [
   'sheet_play.js',
   'sheet_prep.js',
   'sheet_gear.js',
+  'sheet_modals.js',
   'dev_review_notes.js',
   'styles/sheet_shell.css',
   'ui_components.js',

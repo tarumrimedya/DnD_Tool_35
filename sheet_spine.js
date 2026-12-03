@@ -303,6 +303,64 @@
     };
   }
 
+  function _computeDefenseAndSaveBuffDeltas(doc, derived, isCompanion) {
+    const zero = { ac: 0, touch: 0, ff: 0, fort: 0, ref: 0, will: 0 };
+    if (isCompanion || !doc || !derived) return zero;
+    const activeBuffNames = new Set();
+    const pushName = (raw) => {
+      const s = String(raw || '').toLowerCase().replace(/^buff:\s*/i, '').trim();
+      if (s) activeBuffNames.add(s);
+    };
+    if (Array.isArray(derived.activeBuffs)) derived.activeBuffs.forEach(b => pushName(b && (b.name || b.label)));
+    if (Array.isArray(doc.buffs)) doc.buffs.filter(b => b && b.active !== false).forEach(b => pushName(b.name || b.label));
+    if (Array.isArray(doc.activeLegoBuffs)) doc.activeLegoBuffs.filter(b => b && b.active !== false).forEach(b => pushName(b.name || b.label));
+    if (Array.isArray(derived.conditions)) derived.conditions.forEach(c => pushName(typeof c === 'string' ? c : (c && (c.name || c.label))));
+    if (Array.isArray(doc.conditions)) doc.conditions.forEach(c => pushName(typeof c === 'string' ? c : (c && (c.name || c.label))));
+    if (activeBuffNames.size === 0) return zero;
+
+    const isBuffSource = (srcName) => {
+      const low = String(srcName || '').toLowerCase().replace(/^buff:\s*/i, '').trim();
+      if (!low) return false;
+      if (activeBuffNames.has(low)) return true;
+      for (const bn of activeBuffNames) {
+        if (low.startsWith(bn + ' ') || low.startsWith(bn + '(')) return true;
+      }
+      return false;
+    };
+
+    const stackFn = (root.RuleEngine && typeof root.RuleEngine.resolveBonusStacking === 'function')
+      ? (list) => root.RuleEngine.resolveBonusStacking(list, doc)
+      : (list) => (Array.isArray(list) ? list.reduce((s, x) => s + (Number(x?.val) || 0), 0) : 0);
+
+    const bucketBuffDelta = (list) => {
+      if (!Array.isArray(list) || list.length === 0) return 0;
+      const nonBuff = list.filter(item => !isBuffSource(item && item.source));
+      if (nonBuff.length === list.length) return 0;
+      return stackFn(list) - stackFn(nonBuff);
+    };
+
+    const dSaveSources = (derived.saves && derived.saves.sources) || (doc.evaluatedSaves && doc.evaluatedSaves.sources) || {};
+    const acSources = (derived.acBreakdown && derived.acBreakdown.sources) || (doc.acBreakdown && doc.acBreakdown.sources) || {};
+    const tacDelta = Number(derived.acBreakdown?.tacticalDelta ?? doc.acBreakdown?.tacticalDelta) || 0;
+
+    const dArmor = bucketBuffDelta(acSources.armor);
+    const dShield = bucketBuffDelta(acSources.shield);
+    const dNatural = bucketBuffDelta(acSources.natural);
+    const dDefl = bucketBuffDelta(acSources.deflection);
+    const dDodge = bucketBuffDelta(acSources.dodge);
+    const dMisc = bucketBuffDelta(acSources.misc);
+    const dSize = bucketBuffDelta(acSources.size);
+
+    return {
+      ac: dArmor + dShield + dNatural + dDefl + dDodge + dMisc + dSize + tacDelta,
+      touch: dDefl + dDodge + dMisc + dSize + tacDelta,
+      ff: dArmor + dShield + dNatural + dDefl + dMisc + dSize + tacDelta,
+      fort: bucketBuffDelta(dSaveSources.fort),
+      ref: bucketBuffDelta(dSaveSources.ref),
+      will: bucketBuffDelta(dSaveSources.will)
+    };
+  }
+
   // ---------------------------------------------------------------------------
   // 3. 272px Left Spine Granular Renderer
   // ---------------------------------------------------------------------------
@@ -390,22 +448,31 @@
 
     // 3x2 Defense & Saves (AC / Touch / Flat-F | Fort / Ref / Will)
     const sitMap = view.isCompanion ? { ac: [], fort: [], ref: [], will: [] } : _getSituationalMap();
+    const defDeltas = _computeDefenseAndSaveBuffDeltas(doc, derived, view.isCompanion);
     const acTotal = Number(view.ac && view.ac.total) || 10;
     const acTouch = Number(view.ac && view.ac.touch) || 10;
     const acFlat = Number((view.ac && (view.ac.flatFooted ?? view.ac.flat)) ?? 10);
     const speedVal = Number((view.speed && view.speed.land) ?? view.speed ?? 30) || 30;
 
     const defCells = [
-      { key: 'ac', label: 'AC', val: String(acTotal), roll: false, cls: 'calm-cell-ac calm-cell-clickable', spark: sitMap.ac.length },
-      { key: 'touch', label: 'Touch', val: String(acTouch), roll: false, cls: 'calm-cell-ac-sub calm-cell-clickable', spark: 0 },
-      { key: 'ff', label: 'Flat-F', val: String(acFlat), roll: false, cls: 'calm-cell-ac-sub calm-cell-clickable', spark: 0 },
-      { key: 'fort', label: 'Fort', val: _fmtSigned(view.saves.fort), roll: true, cls: 'calm-rollable', saveKey: 'Fortitude', spark: sitMap.fort.length },
-      { key: 'ref', label: 'Ref', val: _fmtSigned(view.saves.ref), roll: true, cls: 'calm-rollable', saveKey: 'Reflex', spark: sitMap.ref.length },
-      { key: 'will', label: 'Will', val: _fmtSigned(view.saves.will), roll: true, cls: 'calm-rollable', saveKey: 'Will', spark: sitMap.will.length }
+      { key: 'ac', label: 'AC', val: String(acTotal), roll: false, cls: 'calm-cell-ac calm-cell-clickable', spark: sitMap.ac.length, delta: defDeltas.ac },
+      { key: 'touch', label: 'Touch', val: String(acTouch), roll: false, cls: 'calm-cell-ac-sub calm-cell-clickable', spark: 0, delta: defDeltas.touch },
+      { key: 'ff', label: 'Flat-F', val: String(acFlat), roll: false, cls: 'calm-cell-ac-sub calm-cell-clickable', spark: 0, delta: defDeltas.ff },
+      { key: 'fort', label: 'Fort', val: _fmtSigned(view.saves.fort), roll: true, cls: 'calm-rollable', saveKey: 'Fortitude', spark: sitMap.fort.length, delta: defDeltas.fort },
+      { key: 'ref', label: 'Ref', val: _fmtSigned(view.saves.ref), roll: true, cls: 'calm-rollable', saveKey: 'Reflex', spark: sitMap.ref.length, delta: defDeltas.ref },
+      { key: 'will', label: 'Will', val: _fmtSigned(view.saves.will), roll: true, cls: 'calm-rollable', saveKey: 'Will', spark: sitMap.will.length, delta: defDeltas.will }
     ];
 
-    const defenseHtml = defCells.map(c => `
-      <div class="calm-cell calm-num ${c.cls}"
+    const defenseHtml = defCells.map(c => {
+      const toneCls = c.delta > 0 ? ' buffed' : (c.delta < 0 ? ' debuffed' : '');
+      const deltaBadge = c.delta > 0
+        ? `<span class="calm-delta-up" title="Active buff effect">↑${c.delta}</span>`
+        : (c.delta < 0 ? `<span class="calm-delta-dn" title="Active debuff/penalty">↓${Math.abs(c.delta)}</span>` : '');
+      const rightMeta = (deltaBadge || c.spark > 0)
+        ? `<span class="calm-cell-badges">${deltaBadge}${c.spark > 0 ? `<button type="button" class="calm-spark" data-action="calm:spark" data-key="${_escAttr(c.key)}" title="Situational bonus reminder">✦${c.spark > 1 ? c.spark : ''}</button>` : ''}</span>`
+        : '';
+      return `
+      <div class="calm-cell calm-num ${c.cls}${toneCls}"
         ${c.roll
           ? `data-action="calm:roll-save" data-save-key="${_escAttr(c.saveKey)}" title="Click to roll ${_escAttr(c.saveKey)} save"`
           : `role="button" tabindex="0" data-action="calm:info" data-kind="defense" data-key="${_escAttr(c.key)}" title="Click for ${_escAttr(c.label)} breakdown"`}>
@@ -413,11 +480,12 @@
           ${c.roll
             ? `<button type="button" class="calm-cell-lbl-btn" data-action="calm:info" data-kind="defense" data-key="${_escAttr(c.key)}" title="Click for ${_escAttr(c.saveKey)} save breakdown">${_escHtml(c.label)}</button>`
             : `<span class="calm-cell-lbl">${_escHtml(c.label)}</span>`}
-          ${c.spark > 0 ? `<button type="button" class="calm-spark" data-action="calm:spark" data-key="${_escAttr(c.key)}" title="Situational bonus reminder">✦${c.spark > 1 ? c.spark : ''}</button>` : ''}
+          ${rightMeta}
         </div>
         <div class="calm-cell-val">${_escHtml(c.val)}</div>
       </div>
-    `).join('');
+    `;
+    }).join('');
 
     const { buffs, conditions } = _getActiveEffectsData();
     const effectsSummary = `✨ ${buffs.length} Buff${buffs.length === 1 ? '' : 's'} · ⚠ ${conditions.length} Condition${conditions.length === 1 ? '' : 's'}`;

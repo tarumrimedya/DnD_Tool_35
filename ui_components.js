@@ -547,7 +547,7 @@
     if (t === 'attack') {
       return `Attack: ${eff.rider || eff.natural || eff.weaponMod || 'Extra Attack'}`;
     }
-    return eff.name || eff.spell || `Rule: ${t}`;
+    return eff.label || eff.name || eff.spell || `Rule: ${t}`;
   }
 
   function _collectRuleBlockSummaries(entry) {
@@ -625,7 +625,8 @@
     if (entry.asf !== undefined) addStat('ASF', `${entry.asf}%`);
     const slotVal = (entry.item && entry.item.slot) || entry.slot;
     if (slotVal && String(slotVal).toLowerCase() !== 'none') addStat('Slot', slotVal);
-    if (entry.gpValue !== undefined || (entry.item && entry.item.price)) addStat('Value', `${entry.gpValue !== undefined ? entry.gpValue : entry.item.price} gp`);
+    const priceVal = entry.priceGp !== undefined ? entry.priceGp : (entry.gpValue !== undefined ? entry.gpValue : (entry.cost !== undefined ? entry.cost : (entry.item && entry.item.price)));
+    if (priceVal !== undefined && priceVal !== null && priceVal !== '') addStat('Value', `${priceVal} gp`);
     const prereq = entry.prereq || (entry.prerequisites && entry.prerequisites.text);
     if (prereq && prereq !== '-') addStat('Prerequisites', prereq);
     if (kind === 'class' && entry.hd) addStat('Hit Die', `d${entry.hd}`);
@@ -1045,6 +1046,11 @@
 
     Actions.register('entity:close-inspector', () => {
       closeEntityInspector();
+    });
+
+    Actions.register('calm-modal:close', (el, dataset) => {
+      if (dataset && dataset.modalId) calmModalClose(dataset.modalId);
+      else calmModalCloseTop();
     });
 
     Actions.register('entity:edit-crafter', () => {
@@ -2079,6 +2085,8 @@
    */
   const _calmPopoverInstances = new Map();
   const _calmPopoverStack = [];
+  const _calmModalStack = [];
+  const _calmModalCallbacks = new Map();
   let _calmGlobalPopListenersBound = false;
   let _calmPopRepoRaf = 0;
 
@@ -2095,6 +2103,10 @@
           ev.stopImmediatePropagation();
           return;
         }
+      }
+      if (calmModalCloseTop()) {
+        ev.stopImmediatePropagation();
+        return;
       }
     });
 
@@ -2252,6 +2264,219 @@
     return api;
   }
 
+  /**
+   * Canonical Option A Calm Modal System (`UI.Calm.Modal`):
+   * Single-column list + inline detail expand, 3 fixed size tiers (`lg`, `md`, `sm`),
+   * automatic <=767px Mobile Bottom Sheet adaptation, and surgical slot updates so
+   * toolbar search focus stays preserved while filtering.
+   */
+  function calmModalIsOpen(id) {
+    if (typeof document === 'undefined' || !id) return false;
+    const el = document.getElementById(String(id));
+    return Boolean(el && !el.hidden && el.isConnected);
+  }
+
+  function calmModalClose(id) {
+    if (typeof document === 'undefined' || !id) return false;
+    const modalId = String(id);
+    const idx = _calmModalStack.lastIndexOf(modalId);
+    if (idx >= 0) _calmModalStack.splice(idx, 1);
+    const el = document.getElementById(modalId);
+    const wasOpen = Boolean(el && !el.hidden);
+    if (el) {
+      el.hidden = true;
+      el.remove();
+    }
+    const cb = _calmModalCallbacks.get(modalId);
+    _calmModalCallbacks.delete(modalId);
+    if (wasOpen && typeof cb === 'function') {
+      try { cb(modalId); } catch (_) {}
+    }
+    return wasOpen;
+  }
+
+  function calmModalCloseTop() {
+    for (let i = _calmModalStack.length - 1; i >= 0; i--) {
+      const id = _calmModalStack[i];
+      if (calmModalIsOpen(id)) return calmModalClose(id);
+    }
+    return false;
+  }
+
+  function calmModalCloseAll() {
+    const ids = _calmModalStack.slice().reverse();
+    ids.forEach(id => calmModalClose(id));
+  }
+
+  function calmModalOpen(opts = {}) {
+    if (typeof document === 'undefined' || !document.body) return null;
+    _ensureCalmGlobalPopListeners();
+    const id = String(opts.id || 'calm-modal-dialog');
+    const size = ['sm', 'md', 'lg'].includes(opts.size) ? opts.size : 'lg';
+    const icon = String(opts.icon || '');
+    const title = String(opts.title || 'Modal');
+    const badge = String(opts.badge || '');
+    const ariaLabel = String(opts.ariaLabel || title);
+    const toolbarHtml = String(opts.toolbarHtml || '');
+    const bodyHtml = String(opts.bodyHtml || '');
+    const footerLeftHtml = String(opts.footerLeftHtml || '');
+    const footerRightHtml = String(opts.footerRightHtml || '');
+
+    if (typeof opts.onClose === 'function') {
+      _calmModalCallbacks.set(id, opts.onClose);
+    } else {
+      _calmModalCallbacks.delete(id);
+    }
+
+    let backdrop = document.getElementById(id);
+    if (!backdrop) {
+      backdrop = document.createElement('div');
+      backdrop.id = id;
+      backdrop.className = 'calm-modal-backdrop';
+      backdrop.setAttribute('role', 'dialog');
+      backdrop.setAttribute('aria-modal', 'true');
+      backdrop.setAttribute('data-calm-modal-v2', '1');
+      backdrop.addEventListener('click', (ev) => {
+        if (ev && ev.target === backdrop) {
+          calmModalClose(id);
+        }
+      });
+      document.body.appendChild(backdrop);
+    } else if (backdrop.parentNode !== document.body) {
+      document.body.appendChild(backdrop);
+    }
+
+    backdrop.setAttribute('aria-label', ariaLabel);
+    backdrop.hidden = false;
+
+    const pillHtml = badge
+      ? `<span class="calm-modal-pill calm-num" data-calm-modal-slot="badge">${escapeHtml(badge)}</span>`
+      : `<span class="calm-modal-pill calm-num" data-calm-modal-slot="badge" hidden></span>`;
+
+    backdrop.innerHTML = `
+      <section class="calm-modal-shell calm-modal-${size}">
+        <div class="calm-modal-drag-handle" aria-hidden="true"><span></span></div>
+        <header class="calm-modal-head">
+          <div class="calm-modal-head-left">
+            ${icon ? `<span class="calm-modal-ico" data-calm-modal-slot="icon">${escapeHtml(icon)}</span>` : `<span class="calm-modal-ico" data-calm-modal-slot="icon" hidden></span>`}
+            <h3 class="calm-modal-title" data-calm-modal-slot="title">${escapeHtml(title)}</h3>
+            ${pillHtml}
+          </div>
+          <button type="button" class="calm-modal-close" data-action="calm-modal:close" data-modal-id="${escapeAttr(id)}" title="Close" aria-label="Close">✕</button>
+        </header>
+        <div class="calm-modal-toolbar" data-calm-modal-slot="toolbar"${toolbarHtml ? '' : ' hidden'}>${toolbarHtml}</div>
+        <div class="calm-modal-body" data-calm-modal-slot="body">${bodyHtml}</div>
+        <footer class="calm-modal-foot" data-calm-modal-slot="footer">
+          <div class="calm-modal-foot-left" data-calm-modal-slot="footer-left">${footerLeftHtml}</div>
+          <div class="calm-modal-foot-right" data-calm-modal-slot="footer-right">${footerRightHtml}</div>
+        </footer>
+      </section>
+    `;
+
+    const existingIdx = _calmModalStack.indexOf(id);
+    if (existingIdx >= 0) _calmModalStack.splice(existingIdx, 1);
+    _calmModalStack.push(id);
+    return backdrop;
+  }
+
+  function calmModalUpdate(id, patch = {}) {
+    if (typeof document === 'undefined' || !id) return false;
+    const backdrop = document.getElementById(String(id));
+    if (!backdrop) return false;
+
+    if (patch.title !== undefined) {
+      const el = backdrop.querySelector('[data-calm-modal-slot="title"]');
+      if (el) el.textContent = String(patch.title || '');
+    }
+    if (patch.icon !== undefined) {
+      const el = backdrop.querySelector('[data-calm-modal-slot="icon"]');
+      if (el) {
+        const txt = String(patch.icon || '');
+        el.textContent = txt;
+        el.hidden = !txt;
+      }
+    }
+    if (patch.badge !== undefined) {
+      const el = backdrop.querySelector('[data-calm-modal-slot="badge"]');
+      if (el) {
+        const txt = String(patch.badge || '');
+        el.textContent = txt;
+        el.hidden = !txt;
+      }
+    }
+    if (patch.toolbarHtml !== undefined) {
+      const el = backdrop.querySelector('[data-calm-modal-slot="toolbar"]');
+      if (el) {
+        const h = String(patch.toolbarHtml || '');
+        el.innerHTML = h;
+        el.hidden = !h;
+      }
+    }
+    if (patch.bodyHtml !== undefined) {
+      const el = backdrop.querySelector('[data-calm-modal-slot="body"]');
+      if (el) el.innerHTML = String(patch.bodyHtml || '');
+    }
+    if (patch.footerLeftHtml !== undefined) {
+      const el = backdrop.querySelector('[data-calm-modal-slot="footer-left"]');
+      if (el) el.innerHTML = String(patch.footerLeftHtml || '');
+    }
+    if (patch.footerRightHtml !== undefined) {
+      const el = backdrop.querySelector('[data-calm-modal-slot="footer-right"]');
+      if (el) el.innerHTML = String(patch.footerRightHtml || '');
+    }
+    return true;
+  }
+
+  function calmModalBuildRowHtml(cfg = {}) {
+    const idAttr = cfg.id ? ` data-entry-id="${escapeAttr(cfg.id)}"` : '';
+    const extraAttrs = cfg.extraAttrs ? ` ${cfg.extraAttrs}` : '';
+    const rowAction = cfg.rowAction ? ` data-action="${escapeAttr(cfg.rowAction)}"` : '';
+    const expanded = Boolean(cfg.expanded && cfg.detailHtml);
+    const metaHtml = cfg.meta ? `<span class="calm-m-row-meta">${cfg.meta}</span>` : '';
+    const subHtml = cfg.summary ? `<div class="calm-m-row-sub">${escapeHtml(cfg.summary)}</div>` : '';
+    const ctaHtml = cfg.actionHtml ? `<div class="calm-m-row-cta">${cfg.actionHtml}</div>` : '';
+    const detailHtml = expanded ? `<div class="calm-m-inline-detail">${cfg.detailHtml}</div>` : '';
+
+    return `
+      <div class="calm-m-row${expanded ? ' is-expanded' : ''}"${idAttr}>
+        <div class="calm-m-row-head"${rowAction}${idAttr}${extraAttrs}${cfg.rowAction ? ' role="button" tabindex="0"' : ''}>
+          <div class="calm-m-row-main">
+            <div class="calm-m-row-top">
+              <span class="calm-m-row-title">${escapeHtml(cfg.title || '')}</span>
+              ${metaHtml}
+            </div>
+            ${subHtml}
+          </div>
+          ${ctaHtml}
+        </div>
+        ${detailHtml}
+      </div>
+    `;
+  }
+
+  function calmModalBuildEntryDetailHtml(entry, kind = 'item', extraStats = []) {
+    if (!entry || typeof entry !== 'object') return '';
+    const doc = (root.CharStore && typeof root.CharStore.getDoc === 'function' ? root.CharStore.getDoc() : null) || root.character || null;
+    const hydrated = calmHydrateEntry(entry, doc, kind);
+    const statList = Array.isArray(extraStats) && extraStats.length > 0
+      ? extraStats
+      : _collectStatChips(hydrated, kind).slice(0, 6);
+    const statLineHtml = statList.length > 0
+      ? `<div class="calm-m-stat-line">${statList.map(st => `<span><strong>${escapeHtml(st.label)}:</strong> ${escapeHtml(st.val)}</span>`).join('')}</div>`
+      : '';
+
+    const blocks = _collectRuleBlockSummaries(hydrated);
+    const blocksHtml = blocks.length > 0
+      ? `<div class="calm-v3-chips">${blocks.map(b => `<span class="calm-v3-chip">${escapeHtml(b)}</span>`).join('')}</div>`
+      : '';
+
+    const rawDesc = hydrated.description || hydrated.benefit || hydrated.text || hydrated.desc || hydrated.notes || hydrated.shortDescription || '';
+    const cleanDesc = _cleanInspectorHtml(rawDesc);
+    const descHtml = cleanDesc ? `<p class="calm-m-desc-text">${escapeHtml(cleanDesc)}</p>` : '';
+
+    return [statLineHtml, blocksHtml, descHtml].filter(Boolean).join('');
+  }
+
   const UI = {
     escapeHtml,
     escapeAttr,
@@ -2280,6 +2505,15 @@
       buildSpellRowHtml: calmBuildSpellRowHtml,
       createPopover: calmCreatePopover,
       renderItemChoiceSelect: calmRenderItemChoiceSelect,
+      Modal: {
+        open: calmModalOpen,
+        update: calmModalUpdate,
+        close: calmModalClose,
+        closeAll: calmModalCloseAll,
+        isOpen: calmModalIsOpen,
+        buildRowHtml: calmModalBuildRowHtml,
+        buildEntryDetailHtml: calmModalBuildEntryDetailHtml
+      },
       Layout: {
         normalize: calmNormalizeLayout,
         load: calmLoadLayout,
