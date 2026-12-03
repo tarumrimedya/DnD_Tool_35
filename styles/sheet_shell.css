@@ -5596,7 +5596,21 @@ html[data-sheet-shell="calm"] :is(
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
-  padding: 6px 12px;
+  scrollbar-gutter: stable;
+  padding: 6px 10px 6px 16px;
+}
+
+.calm-modal-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+
+.calm-modal-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.calm-modal-scroll::-webkit-scrollbar-thumb {
+  background: var(--calm-border-strong);
+  border-radius: 999px;
 }
 
 .calm-m-row {
@@ -5612,7 +5626,8 @@ html[data-sheet-shell="calm"] :is(
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 9px 10px;
+  margin: 0 -8px;
+  padding: 9px 8px;
   border-radius: 8px;
   cursor: pointer;
   transition: background 120ms ease;
@@ -5673,7 +5688,7 @@ html[data-sheet-shell="calm"] :is(
 
 /* Inline Accordion Detail */
 .calm-m-inline-detail {
-  margin: 2px 10px 10px;
+  margin: 2px 0 10px;
   padding: 10px 12px;
   border-radius: 8px;
   background: var(--calm-inset);
@@ -5753,6 +5768,20 @@ html[data-sheet-shell="calm"] :is(
   filter: brightness(1.08);
 }
 
+/* Soft tinted row action CTA so Done stays visually primary */
+.calm-m-btn-row-cta {
+  min-width: 74px;
+  background: var(--calm-accent-soft);
+  border-color: color-mix(in srgb, var(--calm-accent) 34%, var(--calm-border));
+  color: color-mix(in srgb, var(--calm-accent) 28%, var(--calm-text));
+}
+
+.calm-m-btn-row-cta:hover {
+  background: color-mix(in srgb, var(--calm-accent) 26%, var(--calm-surface));
+  border-color: color-mix(in srgb, var(--calm-accent) 72%, var(--calm-border));
+  color: var(--calm-text);
+}
+
 .calm-m-btn-danger {
   background: var(--calm-crimson-soft);
   border-color: color-mix(in srgb, var(--calm-crimson) 45%, var(--calm-border));
@@ -5804,7 +5833,7 @@ html[data-sheet-shell="calm"] :is(
 }
 
 .calm-equipped-strip {
-  margin: 10px 14px 4px;
+  margin: 10px 16px 4px;
   padding: 10px 12px;
   border-radius: 8px;
   background: var(--calm-inset);

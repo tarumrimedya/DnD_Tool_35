@@ -417,7 +417,7 @@
         } else {
           const ctaWord = rawOverride === 'spellbook' ? '+ Scribe' : (targetPool === 'prepared' || targetPool === 'divine' ? '+ Prepare' : '+ Learn');
           actionHtml = `
-            <button type="button" class="calm-m-btn calm-m-btn-primary" data-action="calm-learn:add" data-name="${_escAttr(escape(item.name))}" title="${countText ? 'Current / Max: ' + _escAttr(countText) : ''}">
+            <button type="button" class="calm-m-btn calm-m-btn-row-cta" data-action="calm-learn:add" data-name="${_escAttr(escape(item.name))}" title="${countText ? 'Current / Max: ' + _escAttr(countText) : ''}">
               <span>${ctaWord}</span>
               ${countText ? `<span class="calm-m-btn-cnt calm-num">${_escHtml(countText)}</span>` : ''}
             </button>
@@ -810,7 +810,7 @@
         const detailHtml = expanded ? root.UI.Calm.Modal.buildEntryDetailHtml(item, 'item') : '';
         const actionHtml = `
           <button type="button" class="calm-m-btn calm-m-btn-ghost" data-action="calm-item:forge" data-index="${idx}" data-is-ai="true" title="Customize in Rule Crafter">⚒️</button>
-          <button type="button" class="calm-m-btn calm-m-btn-primary" data-action="calm-item:add-ai" data-index="${idx}">+ Add</button>
+          <button type="button" class="calm-m-btn calm-m-btn-row-cta" data-action="calm-item:add-ai" data-index="${idx}">+ Add</button>
         `;
         return root.UI.Calm.Modal.buildRowHtml({
           id: rowKey,
@@ -872,7 +872,7 @@
           : '';
         const actionHtml = `
           ${forgeBtn}
-          <button type="button" class="calm-m-btn calm-m-btn-primary" data-action="calm-item:add" data-index="${idx}">+ Add</button>
+          <button type="button" class="calm-m-btn calm-m-btn-row-cta" data-action="calm-item:add" data-index="${idx}">+ Add</button>
         `;
         return root.UI.Calm.Modal.buildRowHtml({
           id: rowKey,
@@ -1050,7 +1050,7 @@
           : '';
         const actionHtml = `
           ${forgeBtn}
-          <button type="button" class="calm-m-btn calm-m-btn-primary" data-action="calm-equip:pick" data-item-id="${_escAttr(itemIdStr)}">Equip</button>
+          <button type="button" class="calm-m-btn calm-m-btn-row-cta" data-action="calm-equip:pick" data-item-id="${_escAttr(itemIdStr)}">Equip</button>
         `;
         return root.UI.Calm.Modal.buildRowHtml({
           id: itemIdStr,
@@ -1076,7 +1076,7 @@
       `,
       footerRightHtml: `
         <button type="button" class="calm-m-btn calm-m-btn-ghost" data-action="calm-equip:browse">+ Browse Compendium</button>
-        <button type="button" class="calm-m-btn" data-action="calm-modal:close" data-modal-id="${SLOT_EQUIP_ID}">Done</button>
+        <button type="button" class="calm-m-btn calm-m-btn-primary" data-action="calm-modal:close" data-modal-id="${SLOT_EQUIP_ID}">Done</button>
       `
     });
   }
@@ -1157,7 +1157,7 @@
         const meta = `L${Number(m.level) || 1} · ${_escHtml(m.discipline || 'Iron Heart')} · ${_escHtml(m.action || 'Standard Action')}`;
         const summary = m.notes || m.benefit || '';
         const detailHtml = expanded ? root.UI.Calm.Modal.buildEntryDetailHtml(m, 'maneuver') : '';
-        const actionHtml = `<button type="button" class="calm-m-btn calm-m-btn-primary" data-action="calm-ready:pick" data-name="${_escAttr(escape(m.name))}">Ready</button>`;
+        const actionHtml = `<button type="button" class="calm-m-btn calm-m-btn-row-cta" data-action="calm-ready:pick" data-name="${_escAttr(escape(m.name))}">Ready</button>`;
         return root.UI.Calm.Modal.buildRowHtml({
           id: key,
           title: m.name,
@@ -1180,7 +1180,7 @@
       badge: `${readied.length}/${maxReadied} Readied`,
       bodyHtml: renderBody(),
       footerLeftHtml: `<button type="button" class="calm-m-btn calm-m-btn-ghost" data-action="calm-ready:learn">+ Learn Maneuver</button>`,
-      footerRightHtml: `<button type="button" class="calm-m-btn" data-action="calm-modal:close" data-modal-id="${READY_MNV_ID}">Done</button>`
+      footerRightHtml: `<button type="button" class="calm-m-btn calm-m-btn-primary" data-action="calm-modal:close" data-modal-id="${READY_MNV_ID}">Done</button>`
     });
   }
 
@@ -1228,7 +1228,7 @@
         const key = String(item.id || item.name || '');
         const expanded = _state.subsys.expandedKey === key;
         const detailHtml = expanded ? root.UI.Calm.Modal.buildEntryDetailHtml(item, 'spell') : '';
-        const actionHtml = `<button type="button" class="calm-m-btn calm-m-btn-primary" data-action="calm-subsys:add" data-discipline="${_escAttr(disc)}" data-entry-id="${_escAttr(item.id || '')}" data-entry-name="${_escAttr(item.name || '')}">+ Add</button>`;
+        const actionHtml = `<button type="button" class="calm-m-btn calm-m-btn-row-cta" data-action="calm-subsys:add" data-discipline="${_escAttr(disc)}" data-entry-id="${_escAttr(item.id || '')}" data-entry-name="${_escAttr(item.name || '')}">+ Add</button>`;
         return root.UI.Calm.Modal.buildRowHtml({
           id: key,
           title: item.name,
@@ -1376,7 +1376,7 @@
           ]) : '';
           const actionHtml = isCur
             ? `<span class="calm-m-pill is-done">Active Form</span>`
-            : `<button type="button" class="calm-m-btn calm-m-btn-primary" data-action="calm-ws:assume" data-monster-id="${_escAttr(m.id)}" data-monster-name="${_escAttr(m.name)}">Assume</button>`;
+            : `<button type="button" class="calm-m-btn calm-m-btn-row-cta" data-action="calm-ws:assume" data-monster-id="${_escAttr(m.id)}" data-monster-name="${_escAttr(m.name)}">Assume</button>`;
           return root.UI.Calm.Modal.buildRowHtml({
             id: m.id,
             title: m.name,
@@ -1394,7 +1394,7 @@
       bodyHtml,
       footerRightHtml: `
         <span class="calm-m-foot-count calm-num">${shown.length}${eligible.length > shown.length ? ` of ${eligible.length}` : ''} shown</span>
-        <button type="button" class="calm-m-btn" data-action="calm-modal:close" data-modal-id="${WILD_SHAPE_ID}">Done</button>
+        <button type="button" class="calm-m-btn calm-m-btn-primary" data-action="calm-modal:close" data-modal-id="${WILD_SHAPE_ID}">Done</button>
       `
     });
   }
@@ -1427,7 +1427,7 @@
       `,
       bodyHtml: '<div class="calm-modal-scroll"><div class="calm-m-empty">Loading…</div></div>',
       footerLeftHtml: `<span class="calm-m-foot-count">Click row for form stats</span>`,
-      footerRightHtml: `<button type="button" class="calm-m-btn" data-action="calm-modal:close" data-modal-id="${WILD_SHAPE_ID}">Done</button>`
+      footerRightHtml: `<button type="button" class="calm-m-btn calm-m-btn-primary" data-action="calm-modal:close" data-modal-id="${WILD_SHAPE_ID}">Done</button>`
     });
 
     _renderWildShapeBodyAndFooter();
