@@ -4529,11 +4529,12 @@
           character.activeOffHand = isTwfOn ? currentMainWep : 'None';
         } else if (mainIsTwoHand && !hasOversized) {
           // Rule 1, 2, 3: Two-handed weapon without oversized feat forces 2-Hand grip, empties Set 2, and limits to single weapon
+          const isMainSlotInactive = character.bodySlots?.mainHand?.active === false;
           character.tactical.weaponSets.set1.grip = '2-Hand';
           character.tactical.weaponSets.set2.mainWeapon = 'None';
           character.tactical.weaponSets.set2.grip = 'Off-Hand';
-          character.tactical.weaponSets.activeSets = [1];
-          character.tactical.weaponSets.activeSet = 1;
+          character.tactical.weaponSets.activeSets = isMainSlotInactive ? [] : [1];
+          character.tactical.weaponSets.activeSet = isMainSlotInactive ? 'none' : 1;
           character.activeOffHand = 'None';
         } else {
           let s2Wep = character.tactical.weaponSets.set2.mainWeapon;
@@ -8635,7 +8636,9 @@
         return chain;
       }
 
-      const wepName = character.activeWeapon || character.tactical?.weaponSets?.set1?.mainWeapon || 'Unarmed Strike';
+      const wepName = character.activeWeapon === 'None'
+        ? 'Unarmed Strike'
+        : (character.activeWeapon || character.tactical?.weaponSets?.set1?.mainWeapon || 'Unarmed Strike');
       const wep = (character.weapons || []).find(w => w && w.name === wepName) || findWeaponEverywhere(wepName) || { name: 'Unarmed Strike', dice: '1d3', critMin: 20, critMult: 2, dmgType: 'Bludgeoning', isLight: true };
       if (!wep) return [];
       if (typeof hydrateGearItemStats === 'function') hydrateGearItemStats(wep);
@@ -9023,7 +9026,9 @@
         return;
       }
 
-      const wepName = character.activeWeapon || character.tactical?.weaponSets?.set1?.mainWeapon || 'Unarmed Strike';
+      const wepName = character.activeWeapon === 'None'
+        ? 'Unarmed Strike'
+        : (character.activeWeapon || character.tactical?.weaponSets?.set1?.mainWeapon || 'Unarmed Strike');
       const wep = (character.weapons || []).find(w => w && w.name === wepName) || findWeaponEverywhere(wepName) || { name: 'Unarmed Strike', dice: '1d3', critMin: 20, critMult: 2, dmgType: 'Bludgeoning', isLight: true };
       if (!wep) return;
       if (typeof hydrateGearItemStats === 'function') hydrateGearItemStats(wep);
@@ -11138,7 +11143,9 @@
 
     function rollAttackOfOpportunity() {
       const mainWepId = character.tactical?.weaponSets?.set1?.mainWeaponId || character.activeWeaponId || '';
-      const wepName = character.activeWeapon || character.tactical?.weaponSets?.set1?.mainWeapon || 'Unarmed Strike';
+      const wepName = character.activeWeapon === 'None'
+        ? 'Unarmed Strike'
+        : (character.activeWeapon || character.tactical?.weaponSets?.set1?.mainWeapon || 'Unarmed Strike');
       const allWeps = Array.isArray(character.weapons) ? character.weapons : [];
       const wep = (mainWepId && allWeps.find(w => w && w.id === mainWepId)) ||
         allWeps.find(w => w && w.name === wepName) ||

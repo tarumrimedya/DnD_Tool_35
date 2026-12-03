@@ -57,7 +57,7 @@
         _err('save', e);
       }
       const cntBtn = document.getElementById('dev-rn-drawer-btn');
-      if (cntBtn) cntBtn.textContent = `📋 Notlar (${notes.length})`;
+      if (cntBtn) cntBtn.textContent = `📋 Notes (${notes.length})`;
     }
 
     function toast(msg) {
@@ -165,8 +165,8 @@
     const bar = document.createElement('div');
     bar.id = 'dev-rn-bar';
     bar.innerHTML = `
-      <button type="button" class="dev-rn-pill-btn" id="dev-rn-mode-btn" data-rn-action="toggle" title="Toggle Review Note Mode (Alt+N)">📌 Not Modu</button>
-      <button type="button" class="dev-rn-pill-btn" id="dev-rn-drawer-btn" data-rn-action="drawer">📋 Notlar (0)</button>
+      <button type="button" class="dev-rn-pill-btn" id="dev-rn-mode-btn" data-rn-action="toggle" title="Toggle Review Note Mode (Alt+N)">📌 Note Mode</button>
+      <button type="button" class="dev-rn-pill-btn" id="dev-rn-drawer-btn" data-rn-action="drawer">📋 Notes (0)</button>
     `;
 
     const outline = document.createElement('div');
@@ -181,16 +181,16 @@
     composer.hidden = true;
     composer.innerHTML = `
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-        <span style="font-size:11.5px; font-weight:700; color:#7dd3fc;" id="dev-rn-comp-title">📌 Yeni Not</span>
+        <span style="font-size:11.5px; font-weight:700; color:#7dd3fc;" id="dev-rn-comp-title">📌 New Note</span>
         <button type="button" class="dev-rn-sbtn" style="background:transparent; color:#94a3b8;" data-rn-action="cancel">✕</button>
       </div>
       <div style="font-size:10.5px; color:#94a3b8; margin-bottom:6px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" id="dev-rn-comp-ctx"></div>
-      <textarea id="dev-rn-comp-input" class="dev-rn-textarea" placeholder="Notunu yaz… (Enter: Kaydet · Shift+Enter: Satır · Esc: İptal)"></textarea>
+      <textarea id="dev-rn-comp-input" class="dev-rn-textarea" placeholder="Write a note… (Enter: Save · Shift+Enter: New Line · Esc: Cancel)"></textarea>
       <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-top:8px;">
-        <button type="button" class="dev-rn-sbtn" id="dev-rn-comp-del" style="background:rgba(225,29,72,0.16); color:#fda4af; border:1px solid rgba(225,29,72,0.35);" data-rn-action="del-editing" hidden>Sil</button>
+        <button type="button" class="dev-rn-sbtn" id="dev-rn-comp-del" style="background:rgba(225,29,72,0.16); color:#fda4af; border:1px solid rgba(225,29,72,0.35);" data-rn-action="del-editing" hidden>Delete</button>
         <div style="display:flex; gap:6px; margin-left:auto;">
-          <button type="button" class="dev-rn-sbtn" style="background:#1e293b; color:#cbd5e1;" data-rn-action="cancel">İptal</button>
-          <button type="button" class="dev-rn-sbtn" style="background:#0284c7; color:#fff;" data-rn-action="save">Kaydet</button>
+          <button type="button" class="dev-rn-sbtn" style="background:#1e293b; color:#cbd5e1;" data-rn-action="cancel">Cancel</button>
+          <button type="button" class="dev-rn-sbtn" style="background:#0284c7; color:#fff;" data-rn-action="save">Save</button>
         </div>
       </div>
     `;
@@ -201,17 +201,17 @@
     drawer.innerHTML = `
       <div class="dev-rn-dhead">
         <div>
-          <div style="font-size:13px; font-weight:800;">📋 Preview Tasarım Notları</div>
-          <div style="font-size:11px; color:#94a3b8;">Tıklayınca kaydettiğin tema/lens konumuna döner</div>
+          <div style="font-size:13px; font-weight:800;">📋 Preview Review Notes</div>
+          <div style="font-size:11px; color:#94a3b8;">Click to jump back to saved theme/lens state</div>
         </div>
         <button type="button" class="dev-rn-sbtn" style="background:transparent; color:#94a3b8;" data-rn-action="drawer-close">✕</button>
       </div>
       <div style="padding:8px 12px; border-bottom:1px solid #1e2636; display:grid; grid-template-columns:1fr auto; gap:8px;">
-        <button type="button" class="dev-rn-sbtn" style="height:30px; background:#0284c7; color:#fff;" data-rn-action="copy">📋 Tümünü Kopyala</button>
-        <button type="button" class="dev-rn-sbtn" id="dev-rn-clear-btn" style="height:30px; background:rgba(225,29,72,0.14); color:#fda4af; border:1px solid rgba(225,29,72,0.3);" data-rn-action="clear">Temizle</button>
+        <button type="button" class="dev-rn-sbtn" style="height:30px; background:#0284c7; color:#fff;" data-rn-action="copy">📋 Copy All</button>
+        <button type="button" class="dev-rn-sbtn" id="dev-rn-clear-btn" style="height:30px; background:rgba(225,29,72,0.14); color:#fda4af; border:1px solid rgba(225,29,72,0.3);" data-rn-action="clear">Clear</button>
       </div>
       <div id="dev-rn-fallback-wrap" style="padding:8px 12px; border-bottom:1px solid #1e2636;" hidden>
-        <div style="font-size:10.5px; color:#7dd3fc; margin-bottom:4px;">Pano engellendiyse Ctrl+C ile kopyala:</div>
+        <div style="font-size:10.5px; color:#7dd3fc; margin-bottom:4px;">If clipboard is blocked, copy with Ctrl+C:</div>
         <textarea id="dev-rn-fallback" class="dev-rn-textarea" readonly style="min-height:84px;"></textarea>
       </div>
       <div class="dev-rn-dbody" id="dev-rn-list"></div>
@@ -270,7 +270,7 @@
       const list = document.getElementById('dev-rn-list');
       if (!list) return;
       if (notes.length === 0) {
-        list.innerHTML = `<div style="text-align:center; color:#64748b; padding:24px 8px; font-size:12px;">Henüz not yok.<br/>Sağ üstteki <strong>📌 Not Modu</strong>'nu açıp ekranda herhangi bir öğeye tıkla (<code>Alt+N</code>).</div>`;
+        list.innerHTML = `<div style="text-align:center; color:#64748b; padding:24px 8px; font-size:12px;">No notes yet.<br/>Enable <strong>📌 Note Mode</strong> (<code>Alt+N</code>) and click any element.</div>`;
         return;
       }
       list.innerHTML = notes.map(n => `
@@ -280,7 +280,7 @@
               <span class="dev-rn-pin" style="position:static; transform:none; width:20px; height:20px; font-size:10px;">${Number(n.num) || 1}</span>
               <span class="dev-rn-tag">${_esc(n.theme)} · ${_esc(n.rightPinned)} · ${_esc(n.lens)}</span>
             </div>
-            <button type="button" class="dev-rn-sbtn" style="background:transparent; color:#fda4af;" data-rn-action="del" data-id="${_esc(n.id)}" title="Sil">✕</button>
+            <button type="button" class="dev-rn-sbtn" style="background:transparent; color:#fda4af;" data-rn-action="del" data-id="${_esc(n.id)}" title="Delete">✕</button>
           </div>
           <button type="button" style="text-align:left; background:transparent; border:0; color:inherit; cursor:pointer; padding:0;" data-rn-action="jump" data-id="${_esc(n.id)}">
             <div style="font-size:10.5px; color:#64748b; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${_esc(n.selector)}${n.snippet ? ' · "' + _esc(n.snippet) + '"' : ''}</div>
@@ -308,13 +308,13 @@
       if (existing) {
         editingId = existing.id;
         pendingDraft = null;
-        title.textContent = `📌 Not #${existing.num} Düzenle`;
+        title.textContent = `📌 Edit Note #${existing.num}`;
         ctxEl.textContent = `[${existing.theme} · ${existing.lens}] ${existing.selector}`;
         inp.value = existing.text;
         delBtn.hidden = false;
       } else {
         editingId = null;
-        title.textContent = `📌 Yeni Not (#${notes.length + 1})`;
+        title.textContent = `📌 New Note (#${notes.length + 1})`;
         ctxEl.textContent = `[${pendingDraft.theme} · ${pendingDraft.lens}] ${pendingDraft.selector}`;
         inp.value = '';
         delBtn.hidden = true;
@@ -329,15 +329,15 @@
     function saveCurrentNote() {
       const inp = document.getElementById('dev-rn-comp-input');
       const text = String(inp && inp.value || '').trim();
-      if (!text) return toast('Boş not kaydedilemez');
+      if (!text) return toast('Cannot save an empty note');
       if (editingId) {
         const target = notes.find(n => n.id === editingId);
         if (target) target.text = text;
-        toast(`Not #${target ? target.num : ''} güncellendi`);
+        toast(`Note #${target ? target.num : ''} updated`);
       } else if (pendingDraft) {
         const num = notes.length + 1;
         notes.push(Object.assign({ id: `rn_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, num, text }, pendingDraft));
-        toast(`Not #${num} eklendi`);
+        toast(`Note #${num} added`);
       }
       composer.hidden = true;
       pendingDraft = null;
@@ -347,8 +347,8 @@
     }
 
     async function copyMarkdown() {
-      if (notes.length === 0) return toast('Kopyalanacak not yok');
-      const lines = [`# Calm Sheet Preview Notları (${notes.length} adet)`];
+      if (notes.length === 0) return toast('No notes to copy');
+      const lines = [`# Calm Sheet Preview Notes (${notes.length})`];
       notes.forEach(n => {
         const snip = n.snippet ? ` ("${n.snippet}")` : '';
         lines.push(`${n.num}. [${n.shell} | ${n.theme} | ${n.rightPinned} | ${n.lens} | ${n.charTag} | ${n.viewport}] \`${n.selector}\`${snip}: ${n.text}`);
@@ -360,7 +360,7 @@
         if (navigator.clipboard && navigator.clipboard.writeText) {
           await navigator.clipboard.writeText(md);
           fbWrap.hidden = true;
-          toast(`${notes.length} not panoya kopyalandı!`);
+          toast(`${notes.length} note(s) copied to clipboard`);
           return;
         }
       } catch (e) {
@@ -370,7 +370,7 @@
       fbWrap.hidden = false;
       fbArea.focus();
       fbArea.select();
-      toast('Ctrl+C ile kopyalayabilirsin');
+      toast('Copy manually with Ctrl+C');
     }
 
     function handleAction(btn, ev) {
@@ -379,7 +379,7 @@
         noteMode = !noteMode;
         composer.hidden = true;
         syncUi();
-        toast(noteMode ? 'Not Modu açık: sayfada herhangi bir öğeye tıkla' : 'Not Modu kapalı');
+        toast(noteMode ? 'Note Mode enabled: click any element on screen' : 'Note Mode disabled');
       } else if (act === 'drawer') {
         drawerOpen = !drawerOpen;
         syncUi();
@@ -397,7 +397,7 @@
           notes = notes.filter(n => n.id !== editingId);
           notes.forEach((n, idx) => { n.num = idx + 1; });
           saveNotes();
-          toast('Not silindi');
+          toast('Note deleted');
         }
         composer.hidden = true;
         editingId = null;
@@ -438,20 +438,20 @@
         const clrBtn = document.getElementById('dev-rn-clear-btn');
         if (!clearArmed) {
           clearArmed = true;
-          if (clrBtn) clrBtn.textContent = 'Emin misin?';
+          if (clrBtn) clrBtn.textContent = 'Confirm Clear?';
           setTimeout(() => {
             clearArmed = false;
-            if (clrBtn) clrBtn.textContent = 'Temizle';
+            if (clrBtn) clrBtn.textContent = 'Clear';
           }, 3000);
           return;
         }
         clearArmed = false;
-        if (clrBtn) clrBtn.textContent = 'Temizle';
+        if (clrBtn) clrBtn.textContent = 'Clear';
         notes = [];
         saveNotes();
         document.getElementById('dev-rn-fallback-wrap').hidden = true;
         syncUi();
-        toast('Tüm notlar temizlendi');
+        toast('All notes cleared');
       }
     }
 

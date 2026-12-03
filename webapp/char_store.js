@@ -123,7 +123,9 @@
     if (typeof localStorage === 'undefined' || !localStorage || !doc) return;
     try {
       localStorage.setItem(getSessionStorageKey(doc), JSON.stringify(session || createDefaultSession()));
-    } catch (_) {}
+    } catch (err) {
+      if (typeof root.reportError === 'function') root.reportError('char_store:saveSession', err);
+    }
   }
 
   function applySheetModeToDom(rawMode) {
@@ -368,7 +370,9 @@
               if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
                 window.dispatchEvent(new CustomEvent('sheet:changed', { detail: { source: 'reconcileSrdSnapshots' } }));
               }
-            } catch (_) {}
+            } catch (err) {
+              if (typeof root.reportError === 'function') root.reportError('CharStore.reconcileDispatch', err);
+            }
             if (typeof root.renderAll === 'function') {
               try { root.renderAll(); } catch (err) {
                 if (typeof root.reportError === 'function') root.reportError('CharStore.replaceDocRender', err);
@@ -1218,7 +1222,9 @@
               if (dmgB && dmgA && dmgB !== dmgA) {
                 diffs.push({ key: 'offense.damage', label: 'Damage', from: dmgB, to: dmgA });
               }
-            } catch (_) {}
+            } catch (err) {
+              if (typeof root.reportError === 'function') root.reportError('CharStore.previewDiff', err);
+            }
           }
         }
         return { ok: true, aborted: null, outcome: lastOut, diffs, warnings, afterDoc: curDoc, afterSheet };
@@ -2940,33 +2946,42 @@
     return doc;
   });
 
-  function applyWeaponSetStateToDoc(doc, payload) {
+  function _isPureShieldSafe(engine, item, nameStr) {
+    if (engine && typeof engine.isPureShieldItem === 'function') {
+      return engine.isPureShieldItem(item, nameStr);
+    }
+    const offName = String(nameStr || (typeof item === 'string' ? item : item?.name) || '').trim();
+    if (!offName || offName === 'None' || offName === '-') return true;
+    if (/buckler/i.test(offName)) return true;
+    if (item && typeof item === 'object') {
+      const cat = String(item.category || '').toLowerCase().trim();
+      const dmgT = String(item.dmgType || item.weapon?.dmgType || '').toLowerCase().trim();
+      if (cat === 'shield' || dmgT === 'shield') return true;
+    }
+    return /\bshield\b/i.test(offName) && !/shield\s*bash/i.test(offName);
+  }
+
+  function syncHandState(doc, opts = {}) {
     ensureCombatActionStructures(doc);
     if (!doc.tactical.weaponSets || typeof doc.tactical.weaponSets !== 'object') {
       const wList = Array.isArray(doc.weapons) ? doc.weapons : [];
       doc.tactical.weaponSets = {
         activeSets: [1],
         activeSet: 1,
-        set1: { mainWeapon: doc.activeWeapon || wList[0]?.name || 'Unarmed Strike', grip: '1-Hand' },
+        set1: { mainWeapon: doc.activeWeapon && doc.activeWeapon !== 'None' ? doc.activeWeapon : (wList[0]?.name || 'Unarmed Strike'), grip: '1-Hand' },
         set2: { mainWeapon: doc.activeOffHand && doc.activeOffHand !== 'None' ? doc.activeOffHand : (wList[1]?.name || 'None'), grip: 'Off-Hand' }
       };
     }
     const sets = doc.tactical.weaponSets;
-    const setNum = Number(payload.setNum) || 1;
-    doc.activeWeaponSet = setNum;
-
-    if (Array.isArray(payload.activeSets)) {
-      sets.activeSets = payload.activeSets.slice();
-    } else if (!Array.isArray(sets.activeSets) || sets.activeSets.length === 0) {
-      sets.activeSets = [1];
-    }
-
     const engine = (typeof root !== 'undefined' && root.RuleEngine) ? root.RuleEngine : null;
-    const s1Main = sets.set1?.mainWeapon;
+    const mh = doc.bodySlots?.mainHand || null;
+    const oh = doc.bodySlots?.offHand || null;
+    const mhOccupied = Boolean(mh && mh.name && mh.name !== '-');
+    const ohOccupied = Boolean(oh && oh.name && oh.name !== '-');
+    const s1Main = sets.set1?.mainWeapon || (mhOccupied ? mh.name : doc.activeWeapon) || 'Unarmed Strike';
     const mainIsDouble = engine && typeof engine.isDoubleWeapon === 'function' ? engine.isDoubleWeapon(s1Main) : false;
     const mainIsTwoHand = engine && typeof engine.isTwoHandedWeapon === 'function' ? engine.isTwoHandedWeapon(s1Main) : false;
     const hasOversized = engine && typeof engine.hasOversizedWeaponFeat === 'function' ? engine.hasOversizedWeaponFeat(doc) : false;
-    const isTwoHandLocked = mainIsTwoHand && !mainIsDouble && !hasOversized;
 
     if (!Array.isArray(doc.tacticalRiders)) doc.tacticalRiders = [];
     let twfMod = doc.tacticalRiders.find(m => m && m.name && (m.name.includes('TWF') || m.name.includes('Two-Weapon')));
@@ -2985,65 +3000,100 @@
       doc.tacticalRiders.push(twfMod);
     }
 
-    if (isTwoHandLocked) {
-      if (!sets.set1) sets.set1 = { mainWeapon: s1Main || 'Unarmed Strike', grip: '2-Hand' };
-      if (!sets.set2) sets.set2 = { mainWeapon: 'None', grip: 'Off-Hand' };
-      sets.set1.grip = '2-Hand';
-      sets.set2.mainWeapon = 'None';
-      sets.set2.grip = 'Off-Hand';
-      sets.activeSets = [1];
-      sets.activeSet = 1;
-      doc.activeWeapon = sets.set1.mainWeapon;
-      doc.activeOffHand = 'None';
-      twfMod.active = false;
-      return { setNum: 1, isTwoHandLocked: true };
-    }
+    const setNum = Number(opts.setNum) || 1;
+    let blockedByTwoHand = false;
 
-    sets.activeSet = (sets.activeSets.includes(1) && sets.activeSets.includes(2))
-      ? 'both'
-      : (sets.activeSets.includes(2) ? 2 : 1);
+    if (opts.source === 'slot') {
+      if (opts.slotKey === 'offHand' && ohOccupied && oh.active !== false && mhOccupied && mh.active !== false && mainIsTwoHand && !mainIsDouble && !hasOversized) {
+        oh.active = false;
+        blockedByTwoHand = true;
+      }
+      const next1 = mhOccupied ? (mh.active !== false) : (Array.isArray(sets.activeSets) ? sets.activeSets.includes(1) : true);
+      let next2 = ohOccupied ? (oh.active !== false) : (Array.isArray(sets.activeSets) ? sets.activeSets.includes(2) : false);
+      if (next1 && mainIsTwoHand && !mainIsDouble && !hasOversized) {
+        next2 = false;
+        if (ohOccupied) oh.active = false;
+      }
+      sets.activeSets = [next1 ? 1 : 0, next2 ? 2 : 0].filter(Boolean);
+      doc.activeWeaponSet = next1 ? 1 : (next2 ? 2 : 1);
+    } else {
+      doc.activeWeaponSet = setNum;
+      if (Array.isArray(opts.activeSets)) {
+        sets.activeSets = Array.from(new Set(opts.activeSets.filter(n => n === 1 || n === 2))).sort((a, b) => a - b);
+      } else if (!Array.isArray(sets.activeSets)) {
+        sets.activeSets = [1];
+      }
+      if (mainIsTwoHand && !mainIsDouble && !hasOversized) {
+        if (!sets.set1) sets.set1 = { mainWeapon: s1Main || 'Unarmed Strike', grip: '2-Hand' };
+        if (!sets.set2) sets.set2 = { mainWeapon: 'None', grip: 'Off-Hand' };
+        sets.set1.grip = '2-Hand';
+        sets.set2.mainWeapon = 'None';
+        sets.set2.grip = 'Off-Hand';
+        const wantsEmpty = Array.isArray(opts.activeSets) && opts.activeSets.length === 0;
+        sets.activeSets = wantsEmpty ? [] : [1];
+        if (mhOccupied) mh.active = !wantsEmpty;
+        if (ohOccupied) oh.active = false;
+      } else {
+        const nextIs1 = sets.activeSets.includes(1);
+        const nextIs2 = sets.activeSets.includes(2);
+        if (mhOccupied) mh.active = nextIs1;
+        if (ohOccupied) oh.active = nextIs2;
+      }
+    }
 
     const is1 = sets.activeSets.includes(1);
     const is2 = sets.activeSets.includes(2);
     const isDual = is1 && is2;
+    sets.activeSet = isDual ? 'both' : (is2 ? 2 : (is1 ? 1 : 'none'));
 
-    if (mainIsDouble && sets.set2) {
+    if (mainIsDouble && sets.set2 && sets.set1) {
       sets.set2.mainWeapon = sets.set1.mainWeapon;
       sets.set2.grip = 'Off-Hand';
     }
 
     if (isDual) {
-      doc.activeWeapon = sets.set1.mainWeapon;
-      doc.activeOffHand = mainIsDouble ? sets.set1.mainWeapon : (sets.set2?.mainWeapon || 'None');
+      doc.activeWeapon = sets.set1?.mainWeapon || (mhOccupied ? mh.name : 'Unarmed Strike');
+      doc.activeOffHand = mainIsDouble ? doc.activeWeapon : (sets.set2?.mainWeapon || (ohOccupied ? oh.name : 'None'));
       if (sets.set1) sets.set1.grip = '1-Hand';
-
       let isOffWeapon;
-      if (typeof payload.isOffWeapon === 'boolean') {
-        isOffWeapon = payload.isOffWeapon;
+      if (typeof opts.isOffWeapon === 'boolean') {
+        isOffWeapon = opts.isOffWeapon;
       } else if (mainIsDouble) {
         isOffWeapon = true;
       } else {
-        const offName = String(doc.activeOffHand || '').trim();
-        const offLower = offName.toLowerCase();
-        const offSlot = doc.bodySlots?.offHand;
-        const isPureShield = !offName || offName === 'None' || offLower.includes('buckler') ||
-          (offSlot && offSlot.name === offName && (offSlot.category === 'Shield' || String(offSlot.dmgType || '').toLowerCase() === 'shield'));
-        isOffWeapon = !isPureShield;
+        isOffWeapon = !_isPureShieldSafe(engine, oh, doc.activeOffHand);
       }
       twfMod.active = isOffWeapon;
     } else if (is1) {
-      doc.activeWeapon = sets.set1.mainWeapon;
+      doc.activeWeapon = sets.set1?.mainWeapon || (mhOccupied ? mh.name : 'Unarmed Strike');
       doc.activeOffHand = 'None';
-      const singleGrip = mainIsDouble ? '2-Hand' : (sets.set1.grip || '1-Hand');
-      if (sets.set1) sets.set1.grip = singleGrip;
+      if (sets.set1) sets.set1.grip = (mainIsDouble || (mainIsTwoHand && !hasOversized)) ? '2-Hand' : (sets.set1.grip || '1-Hand');
       twfMod.active = false;
     } else if (is2) {
-      doc.activeWeapon = sets.set2?.mainWeapon || 'None';
+      doc.activeWeapon = sets.set2?.mainWeapon || (ohOccupied ? oh.name : 'None');
+      doc.activeOffHand = 'None';
+      twfMod.active = false;
+    } else {
+      doc.activeWeapon = 'None';
       doc.activeOffHand = 'None';
       twfMod.active = false;
     }
 
-    return { setNum, isTwoHandLocked: false };
+    return {
+      setNum: is1 ? 1 : (is2 ? 2 : setNum),
+      isTwoHandLocked: Boolean(mainIsTwoHand && !mainIsDouble && !hasOversized && (opts.source !== 'slot' || is1)),
+      blockedByTwoHand,
+      mainWeaponName: mhOccupied ? mh.name : s1Main
+    };
+  }
+
+  function applyWeaponSetStateToDoc(doc, payload) {
+    return syncHandState(doc, {
+      source: 'weaponSet',
+      setNum: payload?.setNum,
+      activeSets: Array.isArray(payload?.activeSets) ? payload.activeSets : undefined,
+      isOffWeapon: typeof payload?.isOffWeapon === 'boolean' ? payload.isOffWeapon : undefined
+    });
   }
 
   CharStore.registerReducer('combat/switchWeaponSet', (doc, action, stateObj) => {
@@ -3729,6 +3779,13 @@
       return doc;
     }
     slot.active = payload.value !== undefined ? Boolean(payload.value) : !Boolean(slot.active);
+    if (slotKey === 'mainHand' || slotKey === 'offHand') {
+      const handRes = syncHandState(doc, { source: 'slot', slotKey });
+      if (handRes.blockedByTwoHand) {
+        setStoreOutcome(stateObj, { status: 'two_hand_blocked', slotKey, active: false, itemName: slot.name, mainWeaponName: handRes.mainWeaponName });
+        return doc;
+      }
+    }
     setStoreOutcome(stateObj, { status: 'slot_active_toggled', slotKey, active: slot.active, itemName: slot.name });
     return doc;
   });
@@ -8335,7 +8392,9 @@
           if (el) el.style.opacity = '0';
         }, 2800);
       }
-    } catch (_) {}
+    } catch (err) {
+      if (typeof root.reportError === 'function') root.reportError('CharStore.toast', err);
+    }
   }
 
   function _srdTypeForKind(kind) {

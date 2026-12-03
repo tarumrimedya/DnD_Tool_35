@@ -365,10 +365,26 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Popover Engine (`#calm-prep-popover`)
+  // Popover Engine (`#calm-prep-popover` via shared UI.Calm.createPopover)
   // ---------------------------------------------------------------------------
+  const _prepPopover = (root.UI && root.UI.Calm && typeof root.UI.Calm.createPopover === 'function')
+    ? root.UI.Calm.createPopover({
+        id: 'calm-prep-popover',
+        ariaLabel: 'Prep details',
+        closeAction: 'prep:close-popover',
+        onClose: (pop) => {
+          _layoutPopoverAnchor = null;
+          pop.innerHTML = '';
+        }
+      })
+    : null;
+
   function _closePopover() {
     _layoutPopoverAnchor = null;
+    if (_prepPopover) {
+      _prepPopover.close();
+      return;
+    }
     if (typeof document === 'undefined') return;
     const pop = document.getElementById('calm-prep-popover');
     if (pop) {
@@ -377,11 +393,14 @@
     }
   }
 
-  function _showPopover(anchorEl, title, bodyHtml) {
+  function _showPopover(anchorEl, title, bodyHtml, widthPx = 360, kind = 'info') {
     if (typeof document === 'undefined' || !anchorEl) return;
+    if (_prepPopover) {
+      _prepPopover.show(anchorEl, title, bodyHtml, widthPx, kind);
+      return;
+    }
     const pop = document.getElementById('calm-prep-popover');
     if (!pop) return;
-
     pop.innerHTML = `
       <div class="calm-pop-head">
         <span class="calm-pop-title">${_escHtml(title)}</span>
@@ -390,19 +409,6 @@
       <div class="calm-pop-body">${bodyHtml}</div>
     `;
     pop.hidden = false;
-
-    const r = anchorEl.getBoundingClientRect();
-    const popW = Math.min(360, window.innerWidth - 28);
-    const popH = Math.min(460, pop.scrollHeight || 240);
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-    let left = r.left;
-    if (left + popW > vw - 14) left = vw - popW - 14;
-    if (left < 14) left = 14;
-    let top = r.bottom + 6;
-    if (top + popH > vh - 14) top = Math.max(58, r.top - popH - 6);
-    pop.style.left = `${Math.round(left)}px`;
-    pop.style.top = `${Math.round(top)}px`;
   }
 
   // ---------------------------------------------------------------------------
@@ -477,7 +483,7 @@
         </div>
         <div class="calm-prep-cmd-right">
           ${runBtnHtml}
-          <button type="button" class="calm-tool-btn" data-action="prep:layout-menu" title="Reorder cards, Full/Half width &amp; preview other disciplines">⚙️ Layout</button>
+          <button type="button" class="calm-tool-btn" data-action="prep:layout-menu" data-calm-pop-toggle="layout" title="Reorder cards, Full/Half width &amp; preview other disciplines">⚙️ Layout</button>
         </div>
       </div>
     `;
@@ -1405,8 +1411,7 @@
       '<div id="calm-prep-cards-grid" class="calm-prep-cards-grid">',
       ...DEFAULT_PREP_ORDER.map(id => `<div id="calm-prep-card-slot-${id}" class="calm-card-slot"></div>`),
       '<div id="calm-prep-empty-slot" class="calm-card-slot"></div>',
-      '</div>',
-      '<div id="calm-prep-popover" class="calm-popover" role="dialog" aria-label="Prep details" hidden></div>'
+      '</div>'
     ].join('');
 
     commandSlot = mount.querySelector('#calm-prep-command-slot');
@@ -1456,7 +1461,9 @@
       if (next) {
         next.focus();
         if (selStart !== null && selEnd !== null && typeof next.setSelectionRange === 'function') {
-          try { next.setSelectionRange(selStart, selEnd); } catch (_) {}
+          try { next.setSelectionRange(selStart, selEnd); } catch (err) {
+            if (typeof root.reportError === 'function') root.reportError('sheet_prep:selRange', err);
+          }
         }
       }
     }
@@ -2066,11 +2073,11 @@
             previewItems
           })
         : '';
-      _showPopover(anchor, '⚙️ Prep Layout', html);
+      _showPopover(anchor, '⚙️ Prep Layout', html, 360, 'layout');
     }
 
-    root.Actions.register('prep:layout-menu', (el, _data, ev) => {
-      if (ev) ev.stopPropagation();
+    root.Actions.register('prep:layout-menu', (el) => {
+      if (_prepPopover && _prepPopover.isOpenKind('layout')) { _closePopover(); return; }
       const doc = _getDoc();
       if (!doc) return;
       _refreshLayoutPopover(doc, el);
@@ -2171,19 +2178,6 @@
     }
 
     if (typeof document !== 'undefined') {
-      document.addEventListener('click', (ev) => {
-        const pop = document.getElementById('calm-prep-popover');
-        if (!pop || pop.hidden) return;
-        if (ev.target && ev.target.closest && ev.target.closest('#calm-prep-popover')) {
-          if (ev.target.closest('.calm-pop-menu-btn') && !ev.target.closest('[data-keep-open]')) setTimeout(_closePopover, 0);
-          return;
-        }
-        _closePopover();
-      });
-      document.addEventListener('keydown', (ev) => {
-        if (ev.key === 'Escape') _closePopover();
-      });
-
       // Drag-and-drop reorder inside `⚙️ Prep Layout`
       let _dragCardId = null;
       document.addEventListener('dragstart', (ev) => {
@@ -2193,7 +2187,9 @@
         row.classList.add('is-dragging');
         if (ev.dataTransfer) {
           ev.dataTransfer.effectAllowed = 'move';
-          try { ev.dataTransfer.setData('text/plain', _dragCardId || ''); } catch (_) {}
+          try { ev.dataTransfer.setData('text/plain', _dragCardId || ''); } catch (err) {
+            if (typeof root.reportError === 'function') root.reportError('sheet_prep:dragData', err);
+          }
         }
       });
       document.addEventListener('dragover', (ev) => {

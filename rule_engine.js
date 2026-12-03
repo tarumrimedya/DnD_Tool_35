@@ -7087,6 +7087,19 @@ const RuleEngine = {
     return shadowWeapons.some(sw => name.includes(sw));
   },
 
+  // True when an off-hand entry represents a Shield/Buckler (or None/empty) rather than a secondary weapon.
+  isPureShieldItem(item, nameStr = '') {
+    const offName = String(nameStr || (typeof item === 'string' ? item : item?.name) || '').trim();
+    if (!offName || offName === 'None' || offName === '-') return true;
+    if (/buckler/i.test(offName)) return true;
+    if (item && typeof item === 'object') {
+      const cat = String(item.category || '').toLowerCase().trim();
+      const dmgT = String(item.dmgType || item.weapon?.dmgType || '').toLowerCase().trim();
+      if (cat === 'shield' || dmgT === 'shield') return true;
+    }
+    return /\bshield\b/i.test(offName) && !/shield\s*bash/i.test(offName);
+  },
+
   // Check if weapon is Two-Handed according to D&D 3.5e RAW rules
   isTwoHandedWeapon(weapon) {
     if (!weapon) return false;
@@ -23147,11 +23160,14 @@ const RuleEngine = {
 
     const wSets = ch.tactical?.weaponSets || ch.weaponSets || {};
     const offHandItem = ch.bodySlots?.offHand || null;
-    const offHandName = offHandItem?.name || wSets?.set2?.mainWeapon || '';
+    const offHandName = (offHandItem && offHandItem.active === false)
+      ? ''
+      : (offHandItem?.name || wSets?.set2?.mainWeapon || '');
+    const offIsPureShield = this.isPureShieldItem(offHandItem, offHandName);
     const allowedGrips = isRanged ? ['Ranged'] : ['1-Hand', '2-Hand', 'TWF'];
     const defaultGrip = isRanged
       ? 'Ranged'
-      : ((wSets?.set1?.grip === '2-Hand' || activeWeapon.grip === '2-Hand') ? '2-Hand' : (wSets.activeSet === 'both' && offHandName ? 'TWF' : '1-Hand'));
+      : ((wSets?.set1?.grip === '2-Hand' || activeWeapon.grip === '2-Hand') ? '2-Hand' : (wSets.activeSet === 'both' && offHandName && !offIsPureShield ? 'TWF' : '1-Hand'));
     const activeGrip = (session.grip && allowedGrips.includes(session.grip)) ? session.grip : defaultGrip;
     const is2H = activeGrip === '2-Hand';
     const isTwf = activeGrip === 'TWF';

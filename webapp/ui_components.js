@@ -1326,19 +1326,33 @@
     if (!rawT) return 'Stat';
     const map = {
       'str': 'STR', 'dex': 'DEX', 'con': 'CON', 'int': 'INT', 'wis': 'WIS', 'cha': 'CHA',
+      'ability.str': 'STR', 'ability.dex': 'DEX', 'ability.con': 'CON',
+      'ability.int': 'INT', 'ability.wis': 'WIS', 'ability.cha': 'CHA',
       'atk.all': 'Attack', 'atk.melee': 'Melee Atk', 'atk.ranged': 'Ranged Atk', 'atk.touch': 'Touch Atk',
+      'attack.all': 'Attack', 'attack.weapon': 'Attack', 'attack.melee': 'Melee Atk', 'attack.ranged': 'Ranged Atk', 'attack.touch': 'Touch Atk',
       'dmg.all': 'Damage', 'dmg.melee': 'Melee Dmg', 'dmg.ranged': 'Ranged Dmg',
+      'damage.all': 'Damage', 'damage.weapon': 'Damage', 'damage.melee': 'Melee Dmg', 'damage.ranged': 'Ranged Dmg',
       'ac.all': 'AC', 'ac.total': 'AC', 'ac.natural': 'Nat AC', 'ac.deflection': 'Defl AC', 'ac.armor': 'Armor AC',
       'ac.shield': 'Shield AC', 'ac.dodge': 'Dodge AC', 'ac.insight': 'Insight AC', 'ac.sacred': 'Sacred AC',
       'save.all': 'Saves', 'save.fort': 'Fort', 'save.ref': 'Ref', 'save.will': 'Will',
-      'speed.land': 'Speed', 'speed.fly': 'Fly Speed', 'init': 'Init', 'grapple': 'Grapple',
-      'casterlevel': 'CL', 'skills.all': 'Skills'
+      'saves.all': 'Saves', 'saves.fort': 'Fort', 'saves.ref': 'Ref', 'saves.will': 'Will',
+      'speed.land': 'Speed', 'speed.fly': 'Fly Speed', 'init': 'Init', 'initiative': 'Init',
+      'grapple': 'Grapple', 'casterlevel': 'CL', 'skills.all': 'Skills',
+      'cmd.all': 'CMD', 'cmb.all': 'CMB',
+      'cmd.bullrushtripdisarmoverrun': 'CMD (Bull Rush/Trip/Disarm/Overrun)'
     };
     const low = rawT.toLowerCase();
     if (map[low]) return map[low];
-    if (low.startsWith('skill.')) return rawT.slice(6);
-    if (low.startsWith('resist.')) return `Resist ${rawT.slice(7)}`;
-    return rawT.replace(/\./g, ' ');
+    const _humanWords = (s) => String(s || '')
+      .replace(/([a-z])([A-Z])/g, '$1 $2')
+      .replace(/[._-]+/g, ' ')
+      .trim()
+      .replace(/\b\w/g, ch => ch.toUpperCase());
+    if (low.startsWith('skill.')) return _humanWords(rawT.slice(6));
+    if (low.startsWith('resist.')) return `Resist ${_humanWords(rawT.slice(7))}`;
+    if (low.startsWith('cmd.')) return `CMD (${_humanWords(rawT.slice(4))})`;
+    if (low.startsWith('cmb.')) return `CMB (${_humanWords(rawT.slice(4))})`;
+    return _humanWords(rawT);
   }
 
   function _calmShortBonusType(bt) {
@@ -2060,14 +2074,57 @@
 
   /**
    * Shared fixed-position Calm popover controller mounted directly on `document.body`
-   * (avoids `container-type: inline-size` containing-block clipping) with generic
-   * `[data-calm-pop-toggle]` awareness and Escape/outside-click dismissal.
+   * (avoids `container-type: inline-size` containing-block clipping) with capture-phase
+   * outside-click dismissal, topmost-first Escape stack, and viewport repositioning.
    */
+  const _calmPopoverInstances = new Map();
+  const _calmPopoverStack = [];
+  let _calmGlobalPopListenersBound = false;
+  let _calmPopRepoRaf = 0;
+
+  function _ensureCalmGlobalPopListeners() {
+    if (_calmGlobalPopListenersBound || typeof document === 'undefined') return;
+    _calmGlobalPopListenersBound = true;
+
+    document.addEventListener('keydown', (ev) => {
+      if (!ev || ev.key !== 'Escape') return;
+      for (let i = _calmPopoverStack.length - 1; i >= 0; i--) {
+        const inst = _calmPopoverStack[i];
+        if (inst && inst.isOpen()) {
+          inst.close();
+          ev.stopImmediatePropagation();
+          return;
+        }
+      }
+    });
+
+    const scheduleReposition = () => {
+      if (_calmPopRepoRaf || _calmPopoverStack.length === 0) return;
+      const raf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : (fn => setTimeout(fn, 0));
+      _calmPopRepoRaf = raf(() => {
+        _calmPopRepoRaf = 0;
+        _calmPopoverStack.forEach(inst => {
+          if (inst && inst.isOpen()) inst.reposition();
+        });
+      });
+    };
+    if (typeof window !== 'undefined') {
+      window.addEventListener('resize', scheduleReposition, { passive: true });
+      window.addEventListener('scroll', scheduleReposition, { passive: true, capture: true });
+    }
+  }
+
   function calmCreatePopover(config = {}) {
     const id = String(config.id || 'calm-popover');
+    if (_calmPopoverInstances.has(id)) return _calmPopoverInstances.get(id);
     const ariaLabel = String(config.ariaLabel || 'Details');
     const closeAction = String(config.closeAction || 'calm:close-popover');
+    const extraClass = String(config.className || '').trim();
+    const onClose = typeof config.onClose === 'function' ? config.onClose : null;
     let _kind = '';
+    let _anchorEl = null;
+    let _widthPx = 330;
+    let _showSeq = 0;
     let _listenersBound = false;
 
     function getEl() {
@@ -2076,7 +2133,7 @@
       if (!pop && document.body) {
         pop = document.createElement('div');
         pop.id = id;
-        pop.className = 'calm-popover';
+        pop.className = extraClass ? `calm-popover ${extraClass}` : 'calm-popover';
         pop.setAttribute('role', 'dialog');
         pop.setAttribute('aria-label', ariaLabel);
         pop.hidden = true;
@@ -2085,10 +2142,25 @@
       return pop;
     }
 
+    function _removeFromStack() {
+      const idx = _calmPopoverStack.indexOf(api);
+      if (idx >= 0) _calmPopoverStack.splice(idx, 1);
+    }
+
     function close() {
       _kind = '';
+      _anchorEl = null;
+      _removeFromStack();
       const pop = getEl();
-      if (pop) pop.hidden = true;
+      if (pop) {
+        pop.hidden = true;
+        if (extraClass) {
+          extraClass.split(/\s+/).filter(Boolean).forEach(cls => {
+            if (!pop.classList.contains(cls)) pop.classList.add(cls);
+          });
+        }
+        if (onClose) onClose(pop);
+      }
     }
 
     function isOpen() {
@@ -2100,53 +2172,15 @@
       return isOpen() && Boolean(_kind && _kind === String(kind || ''));
     }
 
-    function _ensureListeners() {
-      if (_listenersBound || typeof document === 'undefined') return;
-      _listenersBound = true;
-      document.addEventListener('click', (ev) => {
-        const pop = getEl();
-        if (!pop || pop.hidden) return;
-        const target = ev && ev.target && typeof ev.target.closest === 'function' ? ev.target : null;
-        if (target && (target.closest(`#${id}`) || (!target.isConnected && target.closest('.calm-pop-body, .calm-pop-head')))) {
-          if (target.closest('.calm-pop-menu-btn, .calm-pop-footer .calm-tool-btn') && !target.closest('[data-keep-open]')) {
-            setTimeout(close, 0);
-          }
-          return;
-        }
-        if (target && target.closest('[data-calm-pop-toggle]')) {
-          return;
-        }
-        if (target && !target.isConnected) {
-          return;
-        }
-        close();
-      });
-      document.addEventListener('keydown', (ev) => {
-        if (ev && ev.key === 'Escape' && isOpen()) close();
-      });
-    }
-
-    function show(anchorEl, title, bodyHtml, widthPx = 330, kind = 'info') {
-      _ensureListeners();
+    function reposition() {
       const pop = getEl();
-      if (!pop) return;
-      _kind = String(kind || 'info');
-      if (typeof document !== 'undefined' && document.body && pop.parentNode !== document.body) {
-        document.body.appendChild(pop);
-      }
-      pop.innerHTML = `
-        <div class="calm-pop-head">
-          <span class="calm-pop-title">${escapeHtml(title)}</span>
-          <button type="button" class="calm-pop-close" data-action="${escapeAttr(closeAction)}" aria-label="Close">✕</button>
-        </div>
-        <div class="calm-pop-body">${bodyHtml}</div>
-      `;
-      pop.style.width = `${widthPx}px`;
-      pop.hidden = false;
-      if (anchorEl && typeof anchorEl.getBoundingClientRect === 'function' && typeof window !== 'undefined') {
-        const rect = anchorEl.getBoundingClientRect();
+      if (!pop || pop.hidden || typeof window === 'undefined') return;
+      const effW = Math.min(_widthPx, Math.max(220, window.innerWidth - 24));
+      pop.style.width = `${effW}px`;
+      if (_anchorEl && _anchorEl.isConnected && typeof _anchorEl.getBoundingClientRect === 'function') {
+        const rect = _anchorEl.getBoundingClientRect();
         const popRect = pop.getBoundingClientRect();
-        const pw = popRect.width || widthPx;
+        const pw = popRect.width || effW;
         const ph = popRect.height || 260;
         const left = Math.min(window.innerWidth - pw - 12, Math.max(12, rect.left + rect.width / 2 - pw / 2));
         const top = rect.bottom + ph + 14 <= window.innerHeight
@@ -2157,7 +2191,65 @@
       }
     }
 
-    return { getEl, isOpen, isOpenKind, show, close };
+    function _ensureListeners() {
+      _ensureCalmGlobalPopListeners();
+      if (_listenersBound || typeof document === 'undefined') return;
+      _listenersBound = true;
+      // Capture phase runs BEFORE bubble-phase Actions routing, avoiding same-click self-closure races.
+      document.addEventListener('click', (ev) => {
+        const pop = getEl();
+        if (!pop || pop.hidden) return;
+        const target = ev && ev.target && typeof ev.target.closest === 'function' ? ev.target : null;
+        if (target && (target.closest(`#${id}`) || (!target.isConnected && target.closest('.calm-pop-body, .calm-pop-head')))) {
+          if (target.closest('.calm-pop-menu-btn, .calm-pop-footer .calm-tool-btn') && !target.closest('[data-keep-open]')) {
+            const seqBefore = _showSeq;
+            setTimeout(() => {
+              if (_showSeq === seqBefore) close();
+            }, 0);
+          }
+          return;
+        }
+        const toggleEl = target ? target.closest('[data-calm-pop-toggle]') : null;
+        if (toggleEl) {
+          const toggleKind = String(toggleEl.getAttribute('data-calm-pop-toggle') || '');
+          if (toggleKind && toggleKind === _kind) return;
+          close();
+          return;
+        }
+        if (target && !target.isConnected) {
+          return;
+        }
+        close();
+      }, true);
+    }
+
+    function show(anchorEl, title, bodyHtml, widthPx = 330, kind = 'info') {
+      _ensureListeners();
+      const pop = getEl();
+      if (!pop) return;
+      _showSeq++;
+      _kind = String(kind || 'info');
+      _anchorEl = anchorEl || null;
+      _widthPx = Number(widthPx) || 330;
+      if (typeof document !== 'undefined' && document.body && pop.parentNode !== document.body) {
+        document.body.appendChild(pop);
+      }
+      pop.innerHTML = `
+        <div class="calm-pop-head">
+          <span class="calm-pop-title">${escapeHtml(title)}</span>
+          <button type="button" class="calm-pop-close" data-action="${escapeAttr(closeAction)}" aria-label="Close">✕</button>
+        </div>
+        <div class="calm-pop-body">${bodyHtml}</div>
+      `;
+      pop.hidden = false;
+      _removeFromStack();
+      _calmPopoverStack.push(api);
+      reposition();
+    }
+
+    const api = { getEl, isOpen, isOpenKind, show, close, reposition };
+    _calmPopoverInstances.set(id, api);
+    return api;
   }
 
   const UI = {

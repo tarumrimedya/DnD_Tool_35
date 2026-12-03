@@ -50,21 +50,6 @@
   const SLOT_DEF_BY_KEY = {};
   HERO_SLOT_DEFS.forEach(d => { SLOT_DEF_BY_KEY[d.key] = d; });
 
-  const DEFAULT_SIL_NODES = {
-    head:      { cx: 224, cy: 48,  label: 'Head / Helm' },
-    eyes:      { cx: 226, cy: 82,  label: 'Eyes / Goggles' },
-    shoulders: { cx: 175, cy: 145, label: 'Shoulders / Cloak' },
-    torso:     { cx: 210, cy: 205, label: 'Torso / Vest' },
-    ring1:     { cx: 126, cy: 265, label: 'Left Ring' },
-    belt:      { cx: 180, cy: 285, label: 'Belt / Waist' },
-    neck:      { cx: 245, cy: 115, label: 'Neck / Amulet' },
-    armor:     { cx: 255, cy: 170, label: 'Body Armor' },
-    bracers:   { cx: 328, cy: 225, label: 'Arms / Bracers' },
-    gloves:    { cx: 338, cy: 270, label: 'Hands / Gloves' },
-    ring2:     { cx: 345, cy: 300, label: 'Right Ring' },
-    boots:     { cx: 285, cy: 475, label: 'Feet / Boots' }
-  };
-
   const COMPANION_SLOTS = [
     { key: 'armor',    name: 'Armor / Barding',    icon: '🛡️', hint: 'Light, Medium, or Heavy barding' },
     { key: 'neck',     name: 'Neck / Collar',      icon: '📿', hint: 'Amulet of Mighty Fists, Collar' },
@@ -89,7 +74,6 @@
   const _state = {
     charSig: '',
     search: '',
-    slotsView: 'silhouette', // 'silhouette' | 'list'
     entityView: 'hero',      // 'hero' | 'companion'
     poolCategory: 'all',     // 'all' | 'weapons' | 'armor' | 'wondrous' | 'misc'
     collapsed: {}
@@ -416,8 +400,14 @@
     const gp = Number(item.cost ?? item.priceGp) || 0;
     metaRows.push({ label: 'Weight / Cost', value: `${wt} lb · ${gp} GP` });
     const enh = Number(item.enhancementBonus ?? item.armor?.enhancementBonus ?? 0) || 0;
-    if (enh > 0 || item.material) {
-      metaRows.push({ label: 'Craft / Material', value: [enh > 0 ? `+${enh}` : '', item.material || ''].filter(Boolean).join(' · ') });
+    const rawMat = String(item.material || '').trim();
+    const matEntry = rawMat && root.SrdCompendium && typeof root.SrdCompendium.getById === 'function'
+      ? root.SrdCompendium.getById(rawMat)
+      : null;
+    const matLabel = matEntry?.name
+      || (rawMat ? rawMat.replace(/^mat[-_]/i, '').replace(/[-_]+/g, ' ').replace(/\b\w/g, c => c.toUpperCase()) : '');
+    if (enh > 0 || matLabel) {
+      metaRows.push({ label: 'Craft / Material', value: [enh > 0 ? `+${enh}` : '', matLabel].filter(Boolean).join(' · ') });
     }
     const acVal = item.acBonus ?? item.armor?.armorBonus;
     if (acVal !== undefined && acVal !== null && Number(acVal) !== 0) {
@@ -532,68 +522,20 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Card 1: Body Slots (Hero Silhouette | Hero List | Companion Gear)
+  // Card 1: Body Slots (Clean 2-Column 12-Slot Grid + Hands Dock | Companion Gear)
   // ---------------------------------------------------------------------------
-  function _getSilCoords(doc) {
-    let local = null;
-    try {
-      if (typeof localStorage !== 'undefined') {
-        const raw = localStorage.getItem('dnd35_silhouette_custom_coords');
-        if (raw) local = JSON.parse(raw);
-      }
-    } catch (err) {
-      if (typeof root.reportError === 'function') root.reportError('sheet_gear:loadSilCoords', err);
+  function _getActiveCompanionDoc(doc) {
+    if (!doc) return null;
+    if (root.CharStore && typeof root.CharStore.getActiveCompanion === 'function') {
+      return root.CharStore.getActiveCompanion(doc);
     }
-    const custom = doc?.customSilhouetteCoords || local || {};
-    const out = {};
-    Object.keys(DEFAULT_SIL_NODES).forEach(k => {
-      const def = DEFAULT_SIL_NODES[k];
-      out[k] = {
-        cx: custom[k]?.cx !== undefined && !isNaN(custom[k].cx) ? Number(custom[k].cx) : def.cx,
-        cy: custom[k]?.cy !== undefined && !isNaN(custom[k].cy) ? Number(custom[k].cy) : def.cy,
-        label: def.label
-      };
-    });
-    return out;
+    const list = Array.isArray(doc.companions) ? doc.companions : [];
+    return list.find(c => c && c.baseMonsterId && String(c.id) === String(doc.activeCompanionId))
+      || list.find(c => c && c.baseMonsterId)
+      || null;
   }
 
-  function _getSilTransform(doc) {
-    let local = null;
-    try {
-      if (typeof localStorage !== 'undefined') {
-        const raw = localStorage.getItem('dnd35_silhouette_transform');
-        if (raw) local = JSON.parse(raw);
-      }
-    } catch (err) {
-      if (typeof root.reportError === 'function') root.reportError('sheet_gear:loadSilTransform', err);
-    }
-    const t = doc?.silhouetteTransform || local || {};
-    return {
-      scale: Number(t.scale) > 0 ? Number(t.scale) : 1.0,
-      offsetX: Number(t.offsetX) || 0,
-      offsetY: Number(t.offsetY) || 0
-    };
-  }
-
-  function _getSilImageSrc(doc) {
-    if (doc && typeof doc.customSilhouetteImg === 'string' && doc.customSilhouetteImg.trim()) {
-      return doc.customSilhouetteImg.trim();
-    }
-    try {
-      if (typeof localStorage !== 'undefined') {
-        const saved = localStorage.getItem('dnd35_silhouette_custom_img');
-        if (saved && saved.trim()) return saved.trim();
-      }
-    } catch (err) {
-      if (typeof root.reportError === 'function') root.reportError('sheet_gear:loadSilImg', err);
-    }
-    if (!root.HERO_SILHOUETTE_DATA_URI && root.Sheet && typeof root.Sheet.ensureHeroSilhouetteLoaded === 'function') {
-      root.Sheet.ensureHeroSilhouetteLoaded();
-    }
-    return typeof root.HERO_SILHOUETTE_DATA_URI === 'string' ? root.HERO_SILHOUETTE_DATA_URI : '';
-  }
-
-  function _buildSilSlotCardHtml(def, slotEntry, doc, isTwoHandConflict) {
+  function _buildSlotCardHtml(def, slotEntry, doc, isTwoHandConflict) {
     const isOccupied = Boolean(slotEntry && slotEntry.isOccupied);
     if (!isOccupied) {
       return `
@@ -621,9 +563,10 @@
 
     const rightControls = `
       <div class="calm-slot-card-acts">
+        <button type="button" class="calm-slot-act-btn${isActive ? ' is-on' : ''}" data-action="inventory:toggle-slot-active" data-slot-key="${_escAttr(def.key)}" title="${isActive ? 'Active (click to deactivate)' : 'Inactive (click to activate)'}">${isActive ? 'On' : 'Off'}</button>
         ${dc && typeof dc.max === 'number'
-          ? `<button type="button" class="calm-slot-act-btn calm-num" data-action="inventory:spend-slot-charge" data-slot-key="${_escAttr(def.key)}" data-amount="1" title="Use 1 daily charge (${_escAttr(dc.current)}/${_escAttr(dc.max)})">⚡${_escHtml(dc.current)}/${_escHtml(dc.max)}</button>`
-          : `<button type="button" class="calm-slot-act-btn${isActive ? ' is-on' : ''}" data-action="inventory:toggle-slot-active" data-slot-key="${_escAttr(def.key)}" title="${isActive ? 'Active (click to deactivate)' : 'Inactive (click to activate)'}">${isActive ? 'On' : 'Off'}</button>`
+          ? `<button type="button" class="calm-slot-act-btn calm-num" data-action="inventory:spend-slot-charge" data-slot-key="${_escAttr(def.key)}" data-amount="1"${!isActive ? ' disabled title="Activate slot first"' : ` title="Use 1 daily charge (${_escAttr(dc.current)}/${_escAttr(dc.max)})"`}>⚡${_escHtml(dc.current)}/${_escHtml(dc.max)}</button>`
+          : ''
         }
         <button type="button" class="calm-row-more" data-action="gear:slot-more" data-slot-key="${_escAttr(def.key)}" title="Slot options" aria-label="Slot options">⋯</button>
       </div>
@@ -645,102 +588,8 @@
     `;
   }
 
-  function _renderSilhouetteFigureHtml(doc, slotsByKey) {
-    const coords = _getSilCoords(doc);
-    const tf = _getSilTransform(doc);
-    const imgSrc = _getSilImageSrc(doc);
-    const imgW = 460 * tf.scale;
-    const imgH = 520 * tf.scale;
-    const imgX = (460 - imgW) / 2 + tf.offsetX;
-    const imgY = (520 - imgH) / 2 + tf.offsetY;
-
-    const nodesSvg = Object.keys(coords).map(sk => {
-      const pt = coords[sk];
-      const s = slotsByKey[sk];
-      const occ = Boolean(s && s.isOccupied);
-      const act = Boolean(s && s.isActive);
-      const isFilteredOut = Boolean(_state.search.trim()) && (occ ? !_matchesSearch(s, pt.label) : !pt.label.toLowerCase().includes(_state.search.trim().toLowerCase()));
-      const fillCol = act ? 'var(--calm-cyan)' : (occ ? 'var(--calm-accent)' : 'var(--calm-text-muted)');
-      const opAttr = isFilteredOut ? ' opacity="0.28"' : '';
-      return `
-        <g class="calm-sil-node" data-action="gear:slot-pin-click" data-slot-key="${_escAttr(sk)}"${opAttr}>
-          <circle cx="${pt.cx}" cy="${pt.cy}" r="18" fill="transparent" />
-          <circle cx="${pt.cx}" cy="${pt.cy}" r="12" fill="${fillCol}" fill-opacity="0.20" stroke="${fillCol}" stroke-opacity="0.6" stroke-width="1.2" />
-          <circle cx="${pt.cx}" cy="${pt.cy}" r="6.5" fill="${fillCol}" stroke="var(--calm-inset)" stroke-width="2" />
-          <title>${_escAttr(pt.label)}: ${_escAttr(occ ? s.name : 'Empty (click to equip)')}</title>
-        </g>
-      `;
-    }).join('');
-
-    return `
-      <div class="calm-sil-stage">
-        <button type="button" class="calm-tool-btn calm-tool-btn-sm calm-sil-cfg-btn" data-action="gear:sil-menu" title="Silhouette image options">⚙️ Portrait</button>
-        <svg viewBox="0 0 460 520" preserveAspectRatio="xMidYMid meet" class="calm-sil-svg" aria-label="Paper-doll equipment silhouette">
-          ${imgSrc ? `<image href="${_escAttr(imgSrc)}" x="${imgX}" y="${imgY}" width="${imgW}" height="${imgH}" preserveAspectRatio="none" />` : ''}
-          <g>${nodesSvg}</g>
-        </svg>
-      </div>
-    `;
-  }
-
-  function _renderHeroListViewHtml(doc, slotsByKey, isTwoHandConflict) {
-    const rows = HERO_SLOT_DEFS.map(def => {
-      const s = slotsByKey[def.key] || { slotKey: def.key, name: '-', isOccupied: false, isActive: false, weight: 0, cost: 0 };
-      const occ = Boolean(s.isOccupied);
-      if (_state.search.trim() && occ && !_matchesSearch(s, def.fullLabel)) return '';
-      if (_state.search.trim() && !occ && !def.fullLabel.toLowerCase().includes(_state.search.trim().toLowerCase())) return '';
-
-      if (!occ) {
-        return `
-          <div class="calm-play-row calm-row-clean is-empty">
-            <div class="calm-play-row-main" role="button" tabindex="0" data-action="inventory:open-slot-equip" data-slot-key="${_escAttr(def.key)}">
-              <div class="calm-play-row-top">
-                <span class="calm-src-tag">${def.icon} ${_escHtml(def.label)}</span>
-                <span class="calm-row-name" style="opacity:0.6;">Empty Slot</span>
-              </div>
-              <div class="calm-row-sub">Click to equip an item in ${_escHtml(def.fullLabel)}.</div>
-            </div>
-            <span class="calm-row-tag">—</span>
-            <button type="button" class="calm-cast-btn calm-cast-support" data-action="inventory:open-slot-equip" data-slot-key="${_escAttr(def.key)}">+ Equip</button>
-            <span class="calm-row-more-spacer"></span>
-          </div>
-        `;
-      }
-
-      const isAct = Boolean(s.isActive) && !(def.key === 'offHand' && isTwoHandConflict);
-      const summary = _summarizeItem(s, doc) || String(s.desc || s.benefit || 'Equipped item.');
-      const dc = s.dailyCharges;
-      const tags = [{ label: `${def.icon} ${def.label}`, cls: 'calm-src-tag' }];
-      if (s.hasWildingClasp) tags.push({ label: '🔗 Clasp', cls: 'calm-meta-tag' });
-      if (s.meldState === 'melded') tags.push({ label: 'Melded', cls: 'calm-meta-tag' });
-
-      return root.UI.Calm.buildSpellRowHtml({
-        name: s.name,
-        summary,
-        metaTag: `${s.weight || 0} lb`,
-        spent: !isAct,
-        selected: isAct,
-        tags,
-        rowAction: 'gear:slot-info',
-        rowData: { slotKey: def.key },
-        castLabel: dc ? `⚡ ${dc.current}/${dc.max}` : (isAct ? 'Active' : 'Off'),
-        castClass: isAct ? 'calm-cast-control' : 'calm-cast-support',
-        castAction: dc ? 'inventory:spend-slot-charge' : 'inventory:toggle-slot-active',
-        castData: { slotKey: def.key, amount: dc ? '1' : '' },
-        moreAction: 'gear:slot-more',
-        moreTitle: 'Slot options',
-        moreData: { slotKey: def.key }
-      });
-    }).filter(Boolean).join('');
-
-    return `<div class="calm-spell-rows">${rows || '<div class="calm-empty-note">No slots match your search.</div>'}</div>`;
-  }
-
   function _renderCompanionGearHtml(doc, derived) {
-    const activeComp = (root.CharStore && typeof root.CharStore.getActiveCompanion === 'function')
-      ? root.CharStore.getActiveCompanion(doc)
-      : ((Array.isArray(doc?.companions) ? doc.companions : []).find(c => c && c.baseMonsterId && String(c.id) === String(doc.activeCompanionId))
-        || (Array.isArray(doc?.companions) ? doc.companions.find(c => c && c.baseMonsterId) : null));
+    const activeComp = _getActiveCompanionDoc(doc);
 
     if (!activeComp || !activeComp.baseMonsterId) {
       const eligible = _fn('isCharacterCompanionEligible') ? Boolean(root.isCharacterCompanionEligible(doc)) : false;
@@ -831,25 +680,27 @@
     const isCollapsed = Boolean(_state.collapsed.bodySlots);
     const colLbl = isFirst ? (isCollapsed ? 'Expand ▾' : 'Collapse ▴') : (isCollapsed ? '▾' : '▴');
     const isTwoHandConflict = Boolean(doc?.twoHandedConflict);
+    const activeComp = _getActiveCompanionDoc(doc);
+    const hasActiveCompanion = Boolean(activeComp && activeComp.baseMonsterId);
+    if (!hasActiveCompanion && _state.entityView === 'companion') {
+      _state.entityView = 'hero';
+    }
 
     let bodyHtml = '';
     if (!isCollapsed) {
       if (_state.entityView === 'companion') {
         bodyHtml = `<div class="calm-gear-card-body">${_renderCompanionGearHtml(doc, derived)}</div>`;
-      } else if (_state.slotsView === 'list') {
-        bodyHtml = `<div class="calm-gear-card-body">${_renderHeroListViewHtml(doc, slotsByKey, isTwoHandConflict)}</div>`;
       } else {
-        const leftHtml = HERO_SLOT_DEFS.filter(d => d.col === 'left').map(d => _buildSilSlotCardHtml(d, slotsByKey[d.key], doc, isTwoHandConflict)).join('');
-        const rightHtml = HERO_SLOT_DEFS.filter(d => d.col === 'right').map(d => _buildSilSlotCardHtml(d, slotsByKey[d.key], doc, isTwoHandConflict)).join('');
-        const handsHtml = HERO_SLOT_DEFS.filter(d => d.col === 'hands').map(d => _buildSilSlotCardHtml(d, slotsByKey[d.key], doc, isTwoHandConflict)).join('');
+        const leftHtml = HERO_SLOT_DEFS.filter(d => d.col === 'left').map(d => _buildSlotCardHtml(d, slotsByKey[d.key], doc, isTwoHandConflict)).join('');
+        const rightHtml = HERO_SLOT_DEFS.filter(d => d.col === 'right').map(d => _buildSlotCardHtml(d, slotsByKey[d.key], doc, isTwoHandConflict)).join('');
+        const handsHtml = HERO_SLOT_DEFS.filter(d => d.col === 'hands').map(d => _buildSlotCardHtml(d, slotsByKey[d.key], doc, isTwoHandConflict)).join('');
         bodyHtml = `
           <div class="calm-gear-card-body">
-            <div class="calm-sil-grid">
-              <div class="calm-sil-col">${leftHtml}</div>
-              <div class="calm-sil-center">${_renderSilhouetteFigureHtml(doc, slotsByKey)}</div>
-              <div class="calm-sil-col">${rightHtml}</div>
+            <div class="calm-slots-2col">
+              <div class="calm-slot-col">${leftHtml}</div>
+              <div class="calm-slot-col">${rightHtml}</div>
             </div>
-            <div class="calm-sil-hands-row">${handsHtml}</div>
+            <div class="calm-slot-hands-row">${handsHtml}</div>
           </div>
         `;
       }
@@ -863,15 +714,9 @@
             <span class="calm-prep-vital calm-num">${_escHtml(actCount)}/${_escHtml(occCount)} active</span>
           </div>
           <div class="calm-prep-head-right">
-            ${_state.entityView === 'hero' ? `
-              <div class="calm-seg-track" role="group" aria-label="Slots view">
-                <button type="button" class="calm-seg-btn${_state.slotsView === 'silhouette' ? ' active' : ''}" data-action="gear:slots-view" data-view="silhouette">Silhouette</button>
-                <button type="button" class="calm-seg-btn${_state.slotsView === 'list' ? ' active' : ''}" data-action="gear:slots-view" data-view="list">List</button>
-              </div>
-            ` : ''}
             <div class="calm-seg-track" role="group" aria-label="Entity gear">
               <button type="button" class="calm-seg-btn${_state.entityView === 'hero' ? ' active' : ''}" data-action="gear:entity-view" data-entity="hero">Hero</button>
-              <button type="button" class="calm-seg-btn${_state.entityView === 'companion' ? ' active' : ''}" data-action="gear:entity-view" data-entity="companion">Companion</button>
+              <button type="button" class="calm-seg-btn${_state.entityView === 'companion' ? ' active' : ''}${!hasActiveCompanion ? ' is-disabled' : ''}" data-action="gear:entity-view" data-entity="companion"${!hasActiveCompanion ? ' disabled title="No active companion"' : ''}>Companion</button>
             </div>
             <button type="button" class="calm-collapse-btn" data-action="gear:toggle-collapse" data-card="bodySlots" aria-expanded="${isCollapsed ? 'false' : 'true'}">${_escHtml(colLbl)}</button>
           </div>
@@ -963,7 +808,6 @@
             <span class="calm-prep-vital calm-num">${_escHtml(unequipped.length)} items · ${_escHtml(totalPoolWeight)} lb</span>
           </div>
           <div class="calm-prep-head-right">
-            <button type="button" class="calm-tool-btn calm-tool-btn-sm" data-action="inventory:open-compendium-drawer">+ Add Item</button>
             <button type="button" class="calm-collapse-btn" data-action="gear:toggle-collapse" data-card="pool" aria-expanded="${isCollapsed ? 'false' : 'true'}">${_escHtml(colLbl)}</button>
           </div>
         </div>
@@ -1023,7 +867,10 @@
             castClass: 'calm-cast-support',
             disabled: isExhausted,
             castAction: 'gear:use-consumable',
-            castData: { sourceType: item.sourceType || 'pool', id: targetId }
+            castData: { sourceType: item.sourceType || 'pool', id: targetId },
+            moreAction: 'gear:consumable-more',
+            moreTitle: 'Consumable options',
+            moreData: { sourceType: item.sourceType || 'pool', id: targetId }
           });
         }).join('');
 
@@ -1279,13 +1126,11 @@
       render(DEFAULT_GEAR_ORDER);
     });
 
-    root.Actions.register('gear:slots-view', (_el, data) => {
-      _state.slotsView = data && data.view === 'list' ? 'list' : 'silhouette';
-      render(['bodySlots']);
-    });
-
     root.Actions.register('gear:entity-view', (_el, data) => {
-      _state.entityView = data && data.entity === 'companion' ? 'companion' : 'hero';
+      const doc = _getDoc();
+      const activeComp = _getActiveCompanionDoc(doc);
+      const hasComp = Boolean(activeComp && activeComp.baseMonsterId);
+      _state.entityView = (data && data.entity === 'companion' && hasComp) ? 'companion' : 'hero';
       render(['bodySlots']);
     });
 
@@ -1302,14 +1147,27 @@
       render([card]);
     });
 
-    root.Actions.register('gear:encumbrance-info', (el, _data, ev) => {
-      if (ev) ev.stopPropagation();
+    function _buildPoolMenuItems(pid, rowObj, forceBeltToggle = false) {
+      const canBelt = forceBeltToggle || _isConsumablePoolRow(rowObj) || _isPackOnlyPoolRow(rowObj);
+      return [
+        `<button type="button" class="calm-pop-menu-btn" data-action="inventory:adjust-pool-qty" data-item-id="${_escAttr(pid)}" data-delta="1" data-keep-open="1"><span>➕ Qty +1</span></button>`,
+        `<button type="button" class="calm-pop-menu-btn" data-action="inventory:adjust-pool-qty" data-item-id="${_escAttr(pid)}" data-delta="-1" data-keep-open="1"><span>➖ Qty -1</span></button>`,
+        canBelt
+          ? `<button type="button" class="calm-pop-menu-btn" data-action="inventory:toggle-pool-belt" data-item-id="${_escAttr(pid)}"><span>${rowObj.isBelt ? '✖ Remove from Belt' : '⚡ Pin to Belt'}</span></button>`
+          : `<button type="button" class="calm-pop-menu-btn" data-action="inventory:equip-pool-item" data-item-id="${_escAttr(pid)}"><span>⚡ Equip to Slot</span></button>`,
+        _canForgeItem(rowObj)
+          ? `<button type="button" class="calm-pop-menu-btn" data-action="inventory:forge-pool-item" data-item-id="${_escAttr(pid)}"><span>🛠️ Open in Rule Crafter</span></button>`
+          : '',
+        `<button type="button" class="calm-pop-menu-btn" data-action="inventory:delete-pool-item" data-item-id="${_escAttr(pid)}"><span>🗑️ Delete Item</span></button>`
+      ].filter(Boolean);
+    }
+
+    root.Actions.register('gear:encumbrance-info', (el) => {
       if (_isPopoverOpenKind('encumbrance')) { _closePopover(); return; }
       _openEncumbrancePopover(el);
     });
 
-    root.Actions.register('gear:currency-popover', (el, _data, ev) => {
-      if (ev) ev.stopPropagation();
+    root.Actions.register('gear:currency-popover', (el) => {
       if (_isPopoverOpenKind('currency')) { _closePopover(); return; }
       _openCurrencyPopover(el);
     });
@@ -1330,21 +1188,7 @@
       _setCoinValue(field, Math.max(0, cur + delta), anchor, { preserveInputs: false });
     });
 
-    root.Actions.register('gear:slot-pin-click', (el, data, ev) => {
-      if (ev) ev.stopPropagation();
-      const sk = data && data.slotKey;
-      if (!sk) return;
-      const doc = _getDoc();
-      const s = _getInvView(doc, _getDerived(doc)).bodySlotsView?.slotsByKey?.[sk];
-      if (s && s.isOccupied) {
-        _openItemInfoPopover(el, s, { slotKey: sk, slotLabel: SLOT_DEF_BY_KEY[sk]?.fullLabel || sk, icon: SLOT_DEF_BY_KEY[sk]?.icon });
-      } else if (root.Actions.has('inventory:open-slot-equip')) {
-        root.Actions.invoke('inventory:open-slot-equip', { slotKey: sk }, ev);
-      }
-    });
-
     root.Actions.register('gear:slot-info', (el, data, ev) => {
-      if (ev) ev.stopPropagation();
       const sk = data && data.slotKey;
       if (!sk) return;
       const doc = _getDoc();
@@ -1358,8 +1202,7 @@
       _openItemInfoPopover(el, s, { slotKey: sk, slotLabel: SLOT_DEF_BY_KEY[sk]?.fullLabel || sk, icon: SLOT_DEF_BY_KEY[sk]?.icon });
     });
 
-    root.Actions.register('gear:slot-more', (el, data, ev) => {
-      if (ev) ev.stopPropagation();
+    root.Actions.register('gear:slot-more', (el, data) => {
       const sk = data && data.slotKey;
       if (!sk) return;
       const doc = _getDoc();
@@ -1368,7 +1211,6 @@
       const isWildCapable = Boolean(doc && _getDerived(doc)?.activeForm?.eligible);
       const items = [
         `<button type="button" class="calm-pop-menu-btn" data-action="inventory:open-slot-equip" data-slot-key="${_escAttr(sk)}"><span>⇄ Swap Item</span></button>`,
-        `<button type="button" class="calm-pop-menu-btn" data-action="inventory:toggle-slot-active" data-slot-key="${_escAttr(sk)}"><span>${s.isActive ? '⏸ Deactivate' : '▶ Activate'}</span></button>`,
         s.dailyCharges ? `<button type="button" class="calm-pop-menu-btn" data-action="inventory:restore-slot-charge" data-slot-key="${_escAttr(sk)}" data-amount="1"><span>↺ Restore +1 Charge</span></button>` : '',
         isWildCapable ? `<button type="button" class="calm-pop-menu-btn" data-action="inventory:toggle-wilding-clasp" data-slot-key="${_escAttr(sk)}"><span>🔗 ${s.hasWildingClasp ? 'Remove Wilding Clasp' : 'Attach Wilding Clasp'}</span></button>` : '',
         _canForgeItem(s) ? `<button type="button" class="calm-pop-menu-btn" data-action="inventory:forge-slot-item" data-slot-key="${_escAttr(sk)}"><span>🛠️ Open in Rule Crafter</span></button>` : '',
@@ -1379,35 +1221,22 @@
 
     root.Actions.register('gear:pool-info', (el, data, ev) => {
       if (ev && ev.target && ev.target.closest && ev.target.closest('select')) return;
-      if (ev) ev.stopPropagation();
       const pid = String((data && data.itemId) || '');
       const doc = _getDoc();
       const r = (_getInvView(doc, _getDerived(doc)).poolRows || []).find(x => String(x?.id ?? '') === pid);
       if (r) _openItemInfoPopover(el, r, { poolId: pid, isConsumable: _isConsumablePoolRow(r), icon: '🎒' });
     });
 
-    root.Actions.register('gear:pool-more', (el, data, ev) => {
-      if (ev) ev.stopPropagation();
+    root.Actions.register('gear:pool-more', (el, data) => {
       const pid = String((data && data.itemId) || '');
       const doc = _getDoc();
       const r = (_getInvView(doc, _getDerived(doc)).poolRows || []).find(x => String(x?.id ?? '') === pid);
       if (!r) return;
-      const items = [
-        `<button type="button" class="calm-pop-menu-btn" data-action="inventory:adjust-pool-qty" data-item-id="${_escAttr(pid)}" data-delta="1" data-keep-open="1"><span>➕ Qty +1</span></button>`,
-        `<button type="button" class="calm-pop-menu-btn" data-action="inventory:adjust-pool-qty" data-item-id="${_escAttr(pid)}" data-delta="-1" data-keep-open="1"><span>➖ Qty -1</span></button>`,
-        (_isConsumablePoolRow(r) || _isPackOnlyPoolRow(r))
-          ? `<button type="button" class="calm-pop-menu-btn" data-action="inventory:toggle-pool-belt" data-item-id="${_escAttr(pid)}"><span>${r.isBelt ? '✖ Remove from Belt' : '⚡ Pin to Belt'}</span></button>`
-          : `<button type="button" class="calm-pop-menu-btn" data-action="inventory:equip-pool-item" data-item-id="${_escAttr(pid)}"><span>⚡ Equip to Slot</span></button>`,
-        _canForgeItem(r)
-          ? `<button type="button" class="calm-pop-menu-btn" data-action="inventory:forge-pool-item" data-item-id="${_escAttr(pid)}"><span>🛠️ Open in Rule Crafter</span></button>`
-          : '',
-        `<button type="button" class="calm-pop-menu-btn" data-action="inventory:delete-pool-item" data-item-id="${_escAttr(pid)}"><span>🗑️ Delete Item</span></button>`
-      ].filter(Boolean).join('');
+      const items = _buildPoolMenuItems(pid, r, false).join('');
       _showPopover(el, r.name || 'Item Options', `<div class="calm-pop-menu-list">${items}</div>`, 235, 'menu');
     });
 
-    root.Actions.register('gear:use-pool-item', (el, data, ev) => {
-      if (ev) ev.stopPropagation();
+    root.Actions.register('gear:use-pool-item', (_el, data, ev) => {
       const pid = String((data && data.itemId) || '');
       if (root.Actions.has('consumable:use')) {
         root.Actions.invoke('consumable:use', { sourceType: 'pool', id: pid }, ev);
@@ -1415,8 +1244,7 @@
       scheduleRender();
     });
 
-    root.Actions.register('gear:consumable-info', (el, data, ev) => {
-      if (ev) ev.stopPropagation();
+    root.Actions.register('gear:consumable-info', (el, data) => {
       const srcType = String((data && data.sourceType) || 'pool');
       const idVal = String((data && data.id) || '');
       const doc = _getDoc();
@@ -1435,8 +1263,7 @@
       }
     });
 
-    root.Actions.register('gear:use-consumable', (el, data, ev) => {
-      if (ev) ev.stopPropagation();
+    root.Actions.register('gear:use-consumable', (_el, data, ev) => {
       const srcType = String((data && data.sourceType) || 'pool');
       const idVal = String((data && data.id) || '');
       if (root.Actions.has('consumable:use')) {
@@ -1445,18 +1272,36 @@
       scheduleRender();
     });
 
-    root.Actions.register('gear:sil-menu', (el, _data, ev) => {
-      if (ev) ev.stopPropagation();
-      const items = [
-        `<button type="button" class="calm-pop-menu-btn" data-action="inventory:silhouette-menu-command" data-command="upload"><span>📁 Upload Custom Portrait</span></button>`,
-        `<button type="button" class="calm-pop-menu-btn" data-action="inventory:silhouette-menu-command" data-command="url"><span>🔗 Load Image URL</span></button>`,
-        `<button type="button" class="calm-pop-menu-btn" data-action="inventory:silhouette-menu-command" data-command="reset"><span>↺ Reset Default Warrior</span></button>`
-      ].join('');
-      _showPopover(el, '🖼️ Silhouette Portrait', `<div class="calm-pop-menu-list">${items}</div>`, 240, 'menu');
+    root.Actions.register('gear:consumable-more', (el, data) => {
+      const srcType = String((data && data.sourceType) || 'pool');
+      const idVal = String((data && data.id) || '');
+      const doc = _getDoc();
+      const all = _getInvView(doc, _getDerived(doc)).consumablesGrouped?.allItems || [];
+      const found = all.find(x => {
+        const xId = x.sourceType === 'pool' ? String(x.poolId ?? '') : (x.sourceType === 'slot' ? String(x.slotKey ?? '') : String(x.idx ?? ''));
+        return x.sourceType === srcType && xId === idVal;
+      });
+      if (!found) return;
+      const raw = found.raw || found;
+      let items = [];
+      if (srcType === 'pool') {
+        items = _buildPoolMenuItems(idVal, Object.assign({}, raw, { isBelt: found.isBelt }), true);
+      } else if (srcType === 'slot') {
+        items = [
+          `<button type="button" class="calm-pop-menu-btn" data-action="inventory:restore-slot-charge" data-slot-key="${_escAttr(idVal)}" data-amount="1"><span>↺ Restore +1 Charge</span></button>`,
+          `<button type="button" class="calm-pop-menu-btn" data-action="inventory:open-slot-equip" data-slot-key="${_escAttr(idVal)}"><span>⇄ Swap Item</span></button>`,
+          _canForgeItem(raw) ? `<button type="button" class="calm-pop-menu-btn" data-action="inventory:forge-slot-item" data-slot-key="${_escAttr(idVal)}"><span>🛠️ Open in Rule Crafter</span></button>` : '',
+          `<button type="button" class="calm-pop-menu-btn" data-action="inventory:unequip-slot" data-slot-key="${_escAttr(idVal)}"><span>✕ Unequip</span></button>`
+        ].filter(Boolean);
+      } else {
+        items = [
+          `<button type="button" class="calm-pop-menu-btn" data-action="gear:consumable-info" data-source-type="${_escAttr(srcType)}" data-id="${_escAttr(idVal)}"><span>ⓘ Inspect Details</span></button>`
+        ];
+      }
+      _showPopover(el, found.name || 'Consumable Options', `<div class="calm-pop-menu-list">${items.join('')}</div>`, 235, 'menu');
     });
 
-    root.Actions.register('gear:layout-menu', (el, _data, ev) => {
-      if (ev) ev.stopPropagation();
+    root.Actions.register('gear:layout-menu', (el) => {
       if (_isPopoverOpenKind('layout')) { _closePopover(); return; }
       const doc = _getDoc();
       if (doc) _refreshLayoutPopover(doc, el);

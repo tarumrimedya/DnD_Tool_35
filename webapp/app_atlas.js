@@ -547,7 +547,7 @@
       ],
       keywords: ['inventory', 'gear', 'equipment', 'body slots', 'silhouette', 'armor', 'ring', 'amulet', 'belt', 'cloak', 'companion gear', 'wilding clasp'],
       aliases: ['equip armor', 'equip magic item', 'where is inventory'],
-      selectors: ['#tab-btn-inventory', '#btn-body-view-silhouette', '#btn-body-view-list', '#btn-body-view-companion', '[data-action="gear:slots-view"]', '[data-action="gear:entity-view"]', '[data-action="gear:currency-popover"]']
+      selectors: ['#tab-btn-inventory', '#btn-body-view-silhouette', '#btn-body-view-list', '#btn-body-view-companion', '[data-action="gear:entity-view"]', '[data-action="gear:currency-popover"]']
     },
     {
       key: 'inventory.add_item',

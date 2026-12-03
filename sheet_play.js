@@ -148,16 +148,6 @@
   function _saveCardLayout(doc, cfg) {
     if (root.UI && root.UI.Calm && root.UI.Calm.Layout) {
       root.UI.Calm.Layout.save(STORAGE_CARD_LAYOUT_KEY, doc, cfg, DEFAULT_CARD_ORDER);
-      return;
-    }
-    try {
-      const raw = localStorage.getItem(STORAGE_CARD_LAYOUT_KEY);
-      const map = (raw ? JSON.parse(raw) : null) || {};
-      const nextMap = (map && typeof map === 'object') ? map : {};
-      nextMap[_getCharLayoutKey(doc)] = _normalizeCardLayout(cfg);
-      localStorage.setItem(STORAGE_CARD_LAYOUT_KEY, JSON.stringify(nextMap));
-    } catch (err) {
-      if (typeof root.reportError === 'function') root.reportError('sheet_play:saveCardLayout', err);
     }
   }
 
@@ -353,23 +343,29 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Popover Helper (Dedicated #calm-play-popover to stay isolated from spine)
+  // Popover Helper (Shared UI.Calm.createPopover -> #calm-play-popover)
   // ---------------------------------------------------------------------------
-  function _ensurePopover() {
-    if (typeof document === 'undefined') return null;
-    let pop = document.getElementById('calm-play-popover');
-    if (!pop) {
-      pop = document.createElement('div');
-      pop.id = 'calm-play-popover';
-      pop.className = 'calm-popover calm-play-popover';
-      pop.hidden = true;
-      document.body.appendChild(pop);
-    }
-    return pop;
-  }
+  const _playPopover = (root.UI && root.UI.Calm && typeof root.UI.Calm.createPopover === 'function')
+    ? root.UI.Calm.createPopover({
+        id: 'calm-play-popover',
+        ariaLabel: 'Play details',
+        className: 'calm-play-popover',
+        closeAction: 'play:pop-close',
+        onClose: (pop) => {
+          _layoutPopoverAnchor = null;
+          pop.classList.remove('calm-pop-spark');
+        }
+      })
+    : null;
 
-  function _showPopover(anchorEl, title, bodyHtml, variant = '') {
-    const pop = _ensurePopover();
+  function _showPopover(anchorEl, title, bodyHtml, variant = '', widthPx = 340, kind = '') {
+    if (_playPopover) {
+      _playPopover.show(anchorEl, title, bodyHtml, widthPx, kind || (variant === 'spark' ? 'spark' : 'info'));
+      const pop = _playPopover.getEl();
+      if (pop) pop.classList.toggle('calm-pop-spark', variant === 'spark');
+      return;
+    }
+    const pop = document.getElementById('calm-play-popover');
     if (!pop) return;
     pop.classList.toggle('calm-pop-spark', variant === 'spark');
     pop.innerHTML = `
@@ -380,20 +376,14 @@
       <div class="calm-pop-body">${bodyHtml}</div>
     `;
     pop.hidden = false;
-    if (anchorEl && typeof anchorEl.getBoundingClientRect === 'function') {
-      const rect = anchorEl.getBoundingClientRect();
-      const popW = Math.min(340, window.innerWidth - 24);
-      const estH = Math.min(340, pop.scrollHeight || 220);
-      const below = window.innerHeight - rect.bottom - 10;
-      const top = below >= 160 ? Math.min(window.innerHeight - estH - 12, rect.bottom + 6) : Math.max(58, rect.top - estH - 6);
-      const left = Math.min(window.innerWidth - popW - 12, Math.max(12, rect.left));
-      pop.style.top = `${Math.max(58, top)}px`;
-      pop.style.left = `${left}px`;
-    }
   }
 
   function _closePopover() {
     _layoutPopoverAnchor = null;
+    if (_playPopover) {
+      _playPopover.close();
+      return;
+    }
     if (typeof document === 'undefined') return;
     const pop = document.getElementById('calm-play-popover');
     if (pop) {
@@ -476,7 +466,7 @@
           <button type="button" class="calm-next-round-btn" data-action="play:next-round" title="Advance to Next Round (resets actions &amp; 1-round modifiers)">
             <span>Next Round →</span>
           </button>
-          <button type="button" class="calm-utility-btn calm-layout-trigger" data-action="play:layout-menu" title="Customize Play card order &amp; widths">⚙️ Layout</button>
+          <button type="button" class="calm-utility-btn calm-layout-trigger" data-action="play:layout-menu" data-calm-pop-toggle="layout" title="Customize Play card order &amp; widths">⚙️ Layout</button>
         </div>
         ${badges.length > 0 ? `
           <div class="calm-passive-pills">
@@ -605,7 +595,9 @@
         </div>
       `;
 
-      const hand1Status = is1 ? 'Active' : 'Equip';
+      const mhSlot = doc?.bodySlots?.mainHand;
+      const mhSlotted = Boolean(mhSlot && mhSlot.name && mhSlot.name !== '-');
+      const hand1Status = is1 ? 'Active' : (mhSlotted ? 'Off' : 'Equip');
       const hand2Status = isTwoHandLocked ? '2H Locked' : (is2 ? (isCard2Shield ? 'Equipped' : (isTwfActive ? 'TWF Active' : 'Active')) : 'Equip');
       const hand1Sub = s1Stats?.isShield
         ? (s1Stats.shieldAcText || '+1 Shield AC')
@@ -1676,7 +1668,7 @@
     const dailyItems = [];
     if (doc?.bodySlots) {
       Object.entries(doc.bodySlots).forEach(([slotKey, item]) => {
-        if (!item || !getChargesFn) return;
+        if (!item || item.active === false || !getChargesFn) return;
         const dc = getChargesFn(item);
         if (dc) dailyItems.push({ item, slotKey, dc });
       });
@@ -2764,11 +2756,11 @@
       const anchor = anchorEl || _layoutPopoverAnchor || document.querySelector('[data-action="play:layout-menu"]');
       if (!anchor) return;
       _layoutPopoverAnchor = anchor;
-      _showPopover(anchor, '⚙️ Play Layout', _renderLayoutPopoverHtml(doc));
+      _showPopover(anchor, '⚙️ Play Layout', _renderLayoutPopoverHtml(doc), '', 340, 'layout');
     }
 
-    root.Actions.register('play:layout-menu', (el, _data, ev) => {
-      if (ev) ev.stopPropagation();
+    root.Actions.register('play:layout-menu', (el) => {
+      if (_playPopover && _playPopover.isOpenKind('layout')) { _closePopover(); return; }
       const doc = _getDoc();
       if (!doc) return;
       _refreshOpenLayoutPopover(doc, el);
@@ -2878,70 +2870,58 @@
     }
 
     if (typeof document !== 'undefined') {
-      document.addEventListener('click', (ev) => {
-        const pop = document.getElementById('calm-play-popover');
-        if (!pop || pop.hidden) return;
-        if (ev.target.closest('#calm-play-popover')) return;
-        if (ev.target.closest('.calm-round-btn') || ev.target.closest('[data-action="play:mod-info"]') || ev.target.closest('[data-action="play:spell-info"]') || ev.target.closest('[data-action="play:maneuver-info"]') || ev.target.closest('[data-action="play:row-more"]') || ev.target.closest('[data-action="play:check-spark"]') || ev.target.closest('[data-action="play:cast-spell"]') || ev.target.closest('[data-action="play:layout-menu"]')) return;
-        _closePopover();
+      // Delegate layout drag-and-drop on document so lazily created body-portal popover works reliably (M5).
+      document.addEventListener('dragstart', (ev) => {
+        const row = ev.target && ev.target.closest ? ev.target.closest('#calm-play-popover .calm-layout-row[data-layout-card-id]') : null;
+        if (!row) return;
+        _dragLayoutCardId = row.getAttribute('data-layout-card-id');
+        row.classList.add('dragging');
+        if (ev.dataTransfer) {
+          ev.dataTransfer.effectAllowed = 'move';
+          ev.dataTransfer.setData('text/plain', _dragLayoutCardId || '');
+        }
+      });
+      document.addEventListener('dragend', () => {
+        if (!_dragLayoutCardId) return;
+        _dragLayoutCardId = null;
+        document.querySelectorAll('#calm-play-popover .calm-layout-row').forEach(r => r.classList.remove('dragging', 'drag-over'));
+      });
+      document.addEventListener('dragover', (ev) => {
+        if (!_dragLayoutCardId) return;
+        const row = ev.target && ev.target.closest ? ev.target.closest('#calm-play-popover .calm-layout-row[data-layout-card-id]') : null;
+        if (!row) return;
+        ev.preventDefault();
+        if (ev.dataTransfer) ev.dataTransfer.dropEffect = 'move';
+        document.querySelectorAll('#calm-play-popover .calm-layout-row.drag-over').forEach(r => { if (r !== row) r.classList.remove('drag-over'); });
+        row.classList.add('drag-over');
+      });
+      document.addEventListener('dragleave', (ev) => {
+        const row = ev.target && ev.target.closest ? ev.target.closest('#calm-play-popover .calm-layout-row[data-layout-card-id]') : null;
+        if (row) row.classList.remove('drag-over');
+      });
+      document.addEventListener('drop', (ev) => {
+        const row = ev.target && ev.target.closest ? ev.target.closest('#calm-play-popover .calm-layout-row[data-layout-card-id]') : null;
+        const targetId = row ? row.getAttribute('data-layout-card-id') : null;
+        if (!row || !targetId || !_dragLayoutCardId || targetId === _dragLayoutCardId) return;
+        ev.preventDefault();
+        const doc = _getDoc();
+        if (!doc) return;
+        const cfg = _getCardLayout(doc);
+        const fromIdx = cfg.order.indexOf(_dragLayoutCardId);
+        const toIdx = cfg.order.indexOf(targetId);
+        if (fromIdx >= 0 && toIdx >= 0) {
+          const [moved] = cfg.order.splice(fromIdx, 1);
+          cfg.order.splice(toIdx, 0, moved);
+          _saveCardLayout(doc, cfg);
+          const mount = document.getElementById('calm-play-root');
+          if (mount) _applyCardLayout(doc, _ensurePlayShell(mount));
+          _dragLayoutCardId = null;
+          const anchor = _layoutPopoverAnchor || document.querySelector('[data-action="play:layout-menu"]');
+          if (anchor) _showPopover(anchor, '⚙️ Play Layout', _renderLayoutPopoverHtml(doc), '', 340, 'layout');
+        }
       });
 
-      const popEl = document.getElementById('calm-play-popover');
-      if (popEl) {
-        popEl.addEventListener('dragstart', (ev) => {
-          const row = ev.target && ev.target.closest ? ev.target.closest('[data-layout-card-id]') : null;
-          if (!row) return;
-          _dragLayoutCardId = row.getAttribute('data-layout-card-id');
-          row.classList.add('dragging');
-          if (ev.dataTransfer) {
-            ev.dataTransfer.effectAllowed = 'move';
-            ev.dataTransfer.setData('text/plain', _dragLayoutCardId || '');
-          }
-        });
-        popEl.addEventListener('dragend', () => {
-          _dragLayoutCardId = null;
-          popEl.querySelectorAll('.calm-layout-row').forEach(r => r.classList.remove('dragging', 'drag-over'));
-        });
-        popEl.addEventListener('dragover', (ev) => {
-          const row = ev.target && ev.target.closest ? ev.target.closest('[data-layout-card-id]') : null;
-          if (!row || !_dragLayoutCardId) return;
-          ev.preventDefault();
-          if (ev.dataTransfer) ev.dataTransfer.dropEffect = 'move';
-          popEl.querySelectorAll('.calm-layout-row.drag-over').forEach(r => { if (r !== row) r.classList.remove('drag-over'); });
-          row.classList.add('drag-over');
-        });
-        popEl.addEventListener('dragleave', (ev) => {
-          const row = ev.target && ev.target.closest ? ev.target.closest('[data-layout-card-id]') : null;
-          if (row) row.classList.remove('drag-over');
-        });
-        popEl.addEventListener('drop', (ev) => {
-          const row = ev.target && ev.target.closest ? ev.target.closest('[data-layout-card-id]') : null;
-          const targetId = row ? row.getAttribute('data-layout-card-id') : null;
-          if (!row || !targetId || !_dragLayoutCardId || targetId === _dragLayoutCardId) return;
-          ev.preventDefault();
-          const doc = _getDoc();
-          if (!doc) return;
-          const cfg = _getCardLayout(doc);
-          const fromIdx = cfg.order.indexOf(_dragLayoutCardId);
-          const toIdx = cfg.order.indexOf(targetId);
-          if (fromIdx >= 0 && toIdx >= 0) {
-            const [moved] = cfg.order.splice(fromIdx, 1);
-            cfg.order.splice(toIdx, 0, moved);
-            _saveCardLayout(doc, cfg);
-            const mount = document.getElementById('calm-play-root');
-            if (mount) _applyCardLayout(doc, _ensurePlayShell(mount));
-            _dragLayoutCardId = null;
-            const anchor = _layoutPopoverAnchor || document.querySelector('[data-action="play:layout-menu"]');
-            if (anchor) _showPopover(anchor, '⚙️ Play Layout', _renderLayoutPopoverHtml(doc));
-          }
-        });
-      }
-
       document.addEventListener('keydown', (ev) => {
-        if (ev.key === 'Escape') {
-          _closePopover();
-          return;
-        }
         if ((ev.key === 'Enter' || ev.key === ' ') && ev.target && ev.target.matches('[role="button"].calm-check-chip, [role="button"].calm-sec-atk-btn')) {
           ev.preventDefault();
           ev.target.click();

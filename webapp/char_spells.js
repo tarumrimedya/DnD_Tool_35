@@ -4207,18 +4207,26 @@
       let adeptClass = null;
 
       const MANEUVER_ADEPT_CLASSES = ['warblade', 'swordsage', 'crusader', 'bloodclaw master', 'deepstone sentinel', 'eternal blade', 'jade phoenix mage', 'master of nine', 'ruby knight vindicator', 'shadow sun ninja'];
-      activeRows.forEach(p => {
-        const c = (p.className || p.class || '').toLowerCase();
-        if (MANEUVER_ADEPT_CLASSES.some(k => c.includes(k))) {
-          martialLvls++;
-          if (c.includes('swordsage')) adeptClass = 'Swordsage';
-          else if (c.includes('crusader') || c.includes('ruby knight')) adeptClass = 'Crusader';
-          else if (c.includes('warblade')) adeptClass = 'Warblade';
-          else if (!adeptClass) adeptClass = p.className || 'Martial Adept';
-        } else {
-          otherLvls++;
-        }
-      });
+      const _assignAdeptClass = (rawCls, lvlCount = 1) => {
+        const c = String(rawCls || '').toLowerCase();
+        if (!c || !MANEUVER_ADEPT_CLASSES.some(k => c.includes(k))) return false;
+        martialLvls += lvlCount;
+        if (c.includes('swordsage')) adeptClass = 'Swordsage';
+        else if (c.includes('crusader') || c.includes('ruby knight')) adeptClass = 'Crusader';
+        else if (c.includes('warblade')) adeptClass = 'Warblade';
+        else if (!adeptClass) adeptClass = String(rawCls) || 'Martial Adept';
+        return true;
+      };
+      if (activeRows.length > 0) {
+        activeRows.forEach(p => {
+          if (!_assignAdeptClass(p.className || p.class || '', 1)) otherLvls++;
+        });
+      } else if (character?.classLevels && typeof character.classLevels === 'object') {
+        Object.entries(character.classLevels).forEach(([clsName, rawLvl]) => {
+          const n = Math.max(0, Number(rawLvl) || 0);
+          if (n > 0 && !_assignAdeptClass(clsName, n)) otherLvls += n;
+        });
+      }
 
       if (!adeptClass && typeof character?.classes === 'string') {
         const cStr = character.classes.toLowerCase();

@@ -22,8 +22,8 @@
   
   <!-- Static Compiled Tailwind CSS (Zero Runtime JIT Overhead) -->
   <link rel="stylesheet" href="tailwind_compiled.css?v=101216d709">
-  <link rel="stylesheet" href="design_tokens.css?v=73f9b34190">
-  <link rel="stylesheet" href="styles/sheet_shell.css?v=0415c3f444">
+  <link rel="stylesheet" href="design_tokens.css?v=a70aa65816">
+  <link rel="stylesheet" href="styles/sheet_shell.css?v=28ff4876b8">
 
   <!-- Google Fonts: Cinzel for RPG Dice -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -292,7 +292,7 @@
               <div id="user-profile-slot" class="w-full"></div>
               <!-- 1. Sıra: Hub & Ayarlar Butonları -->
               <div class="grid grid-cols-2 gap-1.5 w-full">
-                <a href="/hub" class="h-8 px-2.5 sm:px-3 rounded-lg bg-indigo-950/90 hover:bg-indigo-900 text-indigo-300 hover:text-white border border-indigo-700/80 text-xs font-bold shadow flex items-center justify-center gap-1.5 transition text-center" title="Return to Campaign & Character Hub">
+                <a href="hub.html" class="h-8 px-2.5 sm:px-3 rounded-lg bg-indigo-950/90 hover:bg-indigo-900 text-indigo-300 hover:text-white border border-indigo-700/80 text-xs font-bold shadow flex items-center justify-center gap-1.5 transition text-center" title="Return to Campaign & Character Hub">
                   <span>🏰</span>
                   <span class="inline">Hub</span>
                 </a>
@@ -3518,31 +3518,31 @@
   <!-- data-srd-autoinit: srd_compendium.js starts SrdCompendium.init() as soon as it runs. -->
   <script defer src="srd_compendium.js?v=91ec7423fd" data-srd-autoinit></script>
   <script defer src="rulesets/dnd35.js?v=5c2f4c2006"></script>
-  <script defer src="rule_engine.js?v=032985b74b"></script>
-  <script defer src="char_store.js?v=cddcaecc4c"></script>
+  <script defer src="rule_engine.js?v=616aeac2d8"></script>
+  <script defer src="char_store.js?v=042591ebd0"></script>
   <script defer src="sheet_shell.js?v=be2dd6315a"></script>
-  <script defer src="sheet_spine.js?v=369a32c271"></script>
-  <script defer src="sheet_play.js?v=fc730389ef"></script>
-  <script defer src="sheet_prep.js?v=76abcc546c"></script>
-  <script defer src="sheet_gear.js?v=9e5366b121"></script>
-  <script defer src="dev_review_notes.js?v=12d3c0e877"></script>
+  <script defer src="sheet_spine.js?v=922e8065e9"></script>
+  <script defer src="sheet_play.js?v=8c420c242b"></script>
+  <script defer src="sheet_prep.js?v=278823c74b"></script>
+  <script defer src="sheet_gear.js?v=6097d2d04b"></script>
+  <script defer src="dev_review_notes.js?v=642612f40e"></script>
   <!-- ui_components.js stays blocking on purpose: it has no dependencies, and while the document is
        still loading it binds the data-action router on DOMContentLoaded, after the outside-click
        listeners the deferred scripts register. Deferring it would bind the router first. -->
-  <script src="ui_components.js?v=7dbba7aae8"></script>
+  <script src="ui_components.js?v=55ffea3ddc"></script>
   <script defer src="rule_master.js?v=d8c613a0b2"></script>
   <script defer src="ui_shared.js?v=6ad00de08f"></script>
   <script defer src="campaign_db.js?v=d1839f3165"></script>
   <script defer src="hub_notes.js?v=af31043a6b"></script>
-  <script defer src="app_atlas.js?v=20c10ca865"></script>
+  <script defer src="app_atlas.js?v=0436b4106f"></script>
   <script defer src="ai_assistant.js?v=329ca349aa"></script>
   <script defer src="dice3d.js?v=ca70e5ef28"></script>
 
   <script defer src="char_hud.js?v=549fc699c1"></script>
-  <script defer src="char_combat.js?v=063b2111e5"></script>
-  <script defer src="char_spells.js?v=8d61bc1407"></script>
+  <script defer src="char_combat.js?v=9e31b6e228"></script>
+  <script defer src="char_spells.js?v=b451ab1408"></script>
   <script defer src="char_progression.js?v=bd37059fcf"></script>
-  <script defer src="char_inventory.js?v=b40615f7b9"></script>
+  <script defer src="char_inventory.js?v=ac73042c2e"></script>
   <!-- Floating Tooltip for Combat Spells Hover (Tap or click to dismiss) -->
   <div id="combat-spell-hover-tooltip" data-action="combat:hide-spell-tooltip" class="hidden fixed z-[200] pointer-events-auto bg-slate-950/95 border border-purple-500/80 rounded-xl p-3 shadow-2xl w-[340px] max-w-[92vw] text-xs space-y-2 backdrop-blur-md transition-opacity duration-150 text-slate-200 cursor-pointer select-none">
     

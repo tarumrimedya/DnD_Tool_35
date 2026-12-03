@@ -5168,8 +5168,8 @@
                 breakdown: `Main-hand "${mh.name}" is a two-handed weapon. Off-hand cannot be activated.`,
                 icon: '⚠️'
               });
-            } else {
-              alert(`⚠️ Your main-hand weapon "${mh.name}" is Two-Handed!\n\nYou cannot activate an off-hand weapon or shield simultaneously without 'Monkey Grip'.`);
+            } else if (typeof showToast === 'function') {
+              showToast(`Main-hand "${mh.name}" is Two-Handed! Off-hand cannot be activated without Monkey Grip.`, 'warning', { wrap: true });
             }
             return;
           }
@@ -5180,6 +5180,8 @@
           payload: { slotKey },
           meta: { label: `Toggle Body Slot (${slotKey})` }
         });
+        try { renderWeaponSetsUI(); } catch (e) { reportError('char_inventory:toggleSlotActive:sets', e); }
+        try { recalculateOffense(); } catch (e) { reportError('char_inventory:toggleSlotActive:offense', e); }
         renderAll({ skipRecompute: true });
       }
     }
@@ -5847,8 +5849,8 @@
             breakdown: `"${item.name}" does not occupy a body slot (used from backpack/belt).`,
             icon: '🎒'
           });
-        } else {
-          alert(`⚠️ "${item.name}" (Consumable / Scroll / Slotless Item) does not occupy a wearable body slot!\n\nIt is carried in your backpack or belt and can be used or consumed directly.`);
+        } else if (typeof showToast === 'function') {
+          showToast(`"${item.name}" is consumable/slotless and carried in backpack or belt.`, 'warning', { wrap: true });
         }
         return;
       }
@@ -5953,8 +5955,8 @@
             breakdown: `Could not determine a valid body slot for "${item.name}".`,
             icon: '⚠️'
           });
-        } else {
-          alert(`⚠️ Could not determine a valid D&D 3.5e body slot for "${item.name}".\n\nPlease check the item's "Slot" field (Head, Torso, Boots, etc.).`);
+        } else if (typeof showToast === 'function') {
+          showToast(`Could not determine a valid D&D 3.5e body slot for "${item.name}".`, 'warning', { wrap: true });
         }
         return;
       }
@@ -5973,8 +5975,8 @@
               breakdown: `"${item.name}" cannot be equipped in ${def?.trName || targetSlotKeyOverride}.`,
               icon: '⚠️'
             });
-          } else {
-            alert(`⚠️ "${item.name}" cannot be equipped in ${def?.trName || targetSlotKeyOverride}!\n\nD&D 3.5e RAW Rule: Valid slot for this item is '${validSlot || 'None'}'.`);
+          } else if (typeof showToast === 'function') {
+            showToast(`"${item.name}" cannot be equipped in ${def?.trName || targetSlotKeyOverride}. Valid slot: ${validSlot || 'None'}.`, 'warning', { wrap: true });
           }
           return;
         }
@@ -7136,8 +7138,16 @@
       }
 
       saveStateToStorage(true);
+      syncInventoryStore();
+      if (window.CharStore && typeof window.CharStore.recompute === 'function') window.CharStore.recompute();
       renderInventory();
       renderConsumables();
+      if (window.Sheet && window.Sheet.bus && typeof window.Sheet.bus.emit === 'function') {
+        window.Sheet.bus.emit(['inventory', 'combat', 'effects'], { source: 'inventory:addPool' });
+      }
+      if (window.Sheet && window.Sheet.gear && typeof window.Sheet.gear.scheduleRender === 'function') {
+        window.Sheet.gear.scheduleRender();
+      }
 
       if (btnEl) {
         btnEl.innerHTML = attachedChildCount > 0 ? `<span>✅</span> <span>Added (+${attachedChildCount} Powers)</span>` : '<span>✅</span> <span>Added</span>';
@@ -7308,8 +7318,16 @@
       }
 
       saveStateToStorage(true);
+      syncInventoryStore();
+      if (window.CharStore && typeof window.CharStore.recompute === 'function') window.CharStore.recompute();
       renderInventory();
       renderConsumables();
+      if (window.Sheet && window.Sheet.bus && typeof window.Sheet.bus.emit === 'function') {
+        window.Sheet.bus.emit(['inventory', 'combat', 'effects'], { source: 'inventory:addPool' });
+      }
+      if (window.Sheet && window.Sheet.gear && typeof window.Sheet.gear.scheduleRender === 'function') {
+        window.Sheet.gear.scheduleRender();
+      }
 
       if (btnEl) {
         btnEl.innerHTML = attachedChildCount > 0 ? `<span>✅</span> <span>Added (+${attachedChildCount} Powers)</span>` : '<span>✅</span> <span>Added</span>';
@@ -8879,7 +8897,9 @@
             RuleMaster.renderTable();
           }
           renderAll();
-          alert(`✅ Custom DB Import / Merge Complete!\n• Added: ${added} new entries\n• Updated: ${updated} existing entries\n• Total Character Custom DB: ${masterDb.length} entries`);
+          if (typeof showToast === 'function') {
+            showToast(`Custom DB Import Complete: +${added} new, ${updated} updated (${masterDb.length} total).`, 'success', { wrap: true });
+          }
         } catch (err) {
           showToast('Failed to parse Custom DB JSON file: ' + err.message, 'error', { wrap: true });
         } finally {
@@ -9005,7 +9025,9 @@
         console.warn('LocalStorage clear error:', e);
       }
 
-      alert("✅ All local data reset to factory defaults! Reloading page...");
+      if (typeof showToast === 'function') {
+        showToast('All local data reset to factory defaults. Reloading...', 'success');
+      }
       window.location.reload();
     }
 

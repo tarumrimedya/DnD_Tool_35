@@ -159,7 +159,9 @@
       try {
         const dc = typeof localStorage !== 'undefined' ? (localStorage.getItem('dnd_dice_color') || '#851316') : '#851316';
         document.documentElement.style.setProperty('--calm-dice-color', dc);
-      } catch (e) {}
+      } catch (e) {
+        if (typeof root.reportError === 'function') root.reportError('sheet_spine:diceColor', e);
+      }
     }
     const diceFab = document.getElementById('calm-dice-fab');
     if (diceFab) diceFab.setAttribute('aria-expanded', _diceOpen ? 'true' : 'false');
@@ -203,7 +205,7 @@
 
       const topbarHtml = `
       <div class="calm-tb-left">
-        <a href="/hub" class="calm-tb-btn" title="Return to Campaign Hub">≡ Hub</a>
+        <a href="hub.html" class="calm-tb-btn" title="Return to Campaign Hub">≡ Hub</a>
       </div>
       <nav class="calm-lens-nav" role="tablist" aria-label="Sheet lenses">
         ${lenses.map(l => `
@@ -670,7 +672,15 @@
   // ---------------------------------------------------------------------------
   // 4. Anchored Popover (ⓘ Breakdown, ✦ Situational, Effects Flyout, Themes)
   // ---------------------------------------------------------------------------
-  function _showPopover(anchorEl, title, bodyHtml) {
+  const _spinePopover = (root.UI && root.UI.Calm && typeof root.UI.Calm.createPopover === 'function')
+    ? root.UI.Calm.createPopover({ id: 'calm-popover', ariaLabel: 'Sheet details', closeAction: 'calm:pop-close' })
+    : null;
+
+  function _showPopover(anchorEl, title, bodyHtml, widthPx = 336, kind = 'info') {
+    if (_spinePopover) {
+      _spinePopover.show(anchorEl, title, bodyHtml, widthPx, kind);
+      return;
+    }
     const pop = document.getElementById('calm-popover');
     if (!pop) return;
     pop.innerHTML = `
@@ -681,16 +691,13 @@
       <div class="calm-pop-body">${bodyHtml}</div>
     `;
     pop.hidden = false;
-    if (anchorEl && typeof anchorEl.getBoundingClientRect === 'function') {
-      const rect = anchorEl.getBoundingClientRect();
-      const top = Math.min(window.innerHeight - 240, Math.max(58, rect.bottom + 6));
-      const left = Math.min(window.innerWidth - 336, Math.max(12, rect.left));
-      pop.style.top = `${top}px`;
-      pop.style.left = `${left}px`;
-    }
   }
 
   function _closePopover() {
+    if (_spinePopover) {
+      _spinePopover.close();
+      return;
+    }
     const pop = document.getElementById('calm-popover');
     if (pop) pop.hidden = true;
   }
@@ -699,14 +706,42 @@
     const doc = _getDoc();
     const derived = _getDerived();
     if (kind === 'ability') {
-      const dAb = derived && derived.abilities && derived.abilities[key];
-      const val = (dAb && dAb.total) ?? (doc && doc.abilities && doc.abilities[key]) ?? 10;
-      const base = (dAb && dAb.base) ?? (doc && doc.baseAbilities && doc.baseAbilities[key]) ?? val;
-      const mods = (dAb && Array.isArray(dAb.sources) ? dAb.sources : [])
-        .map(s => `${_escHtml(s.source || s.label || 'Bonus')}: ${_fmtSigned(s.val ?? s.value ?? 0)}`);
-      const body = `Base: <strong>${_escHtml(base)}</strong> · Effective: <strong>${_escHtml(val)}</strong>` +
+      const dAb = derived && derived.abilities ? derived.abilities : null;
+      const isNonability = Boolean(dAb && Object.prototype.hasOwnProperty.call(dAb, key) && dAb[key] === null);
+      if (isNonability) {
+        const body = `Effective: <strong>—</strong> (Nonability — no modifier)`;
+        _showPopover(anchorEl, `ⓘ ${key.toUpperCase()} Breakdown`, body, 320, 'ability');
+        return;
+      }
+      const val = Number((dAb && typeof dAb[key] === 'number' ? dAb[key] : null) ?? (doc && doc.abilities && doc.abilities[key]) ?? 10);
+      const base = Number((doc && doc.baseAbilities && doc.baseAbilities[key]) ?? val);
+      const rawSources = (dAb && dAb.sources && Array.isArray(dAb.sources[key]) ? dAb.sources[key] : null)
+        || (doc && doc.abilitySources && Array.isArray(doc.abilitySources[key]) ? doc.abilitySources[key] : []);
+      const taggedSources = (root.RuleEngine && typeof root.RuleEngine.tagAppliedBonuses === 'function')
+        ? root.RuleEngine.tagAppliedBonuses(rawSources.map(s => Object.assign({}, s, { val: Number(s?.val ?? s?.value ?? 0) })), doc)
+        : rawSources.map(s => Object.assign({}, s, { applied: true }));
+      const mods = taggedSources.map(s => {
+        const mVal = Number(s?.val ?? s?.value ?? 0);
+        const typeStr = s?.type && String(s.type).toLowerCase() !== 'untyped' ? ` (${s.type})` : '';
+        const stackTag = s.applied === false ? ' <em>(not stacking)</em>' : '';
+        return `${_escHtml(s?.source || s?.label || 'Modifier')}${_escHtml(typeStr)}: <strong>${_escHtml(_fmtSigned(mVal))}</strong>${stackTag}`;
+      });
+      const diff = val - base;
+      const netStacked = (root.RuleEngine && typeof root.RuleEngine.resolveBonusStacking === 'function')
+        ? root.RuleEngine.resolveBonusStacking(rawSources, doc)
+        : null;
+      if (netStacked !== null && diff !== netStacked) {
+        const isPhys = key === 'str' || key === 'dex' || key === 'con';
+        const af = derived && derived.activeForm;
+        const formLabel = (af && af.active && isPhys)
+          ? `Wild Shape base (${af.name || 'Form'})`
+          : 'Form / Template / Adjustment';
+        mods.unshift(`${_escHtml(formLabel)}: <strong>${_escHtml(_fmtSigned(diff - netStacked))}</strong>`);
+      }
+      const modStr = _fmtSigned(Math.floor((val - 10) / 2));
+      const body = `Base: <strong>${_escHtml(base)}</strong> · Effective: <strong>${_escHtml(val)}</strong> (${_escHtml(modStr)})` +
         (mods.length ? `<br/>${mods.join('<br/>')}` : '');
-      _showPopover(anchorEl, `ⓘ ${key.toUpperCase()} Breakdown`, body);
+      _showPopover(anchorEl, `ⓘ ${key.toUpperCase()} Breakdown`, body, 336, 'ability');
       return;
     }
 
@@ -1171,7 +1206,9 @@
       _activeLens = mapped;
       _syncDatasetFlags();
       renderTopbar();
-      if (mapped === 'prep' && root.Sheet && root.Sheet.prep && typeof root.Sheet.prep.scheduleRender === 'function') {
+      if (mapped === 'play' && root.Sheet && root.Sheet.play && typeof root.Sheet.play.scheduleRender === 'function') {
+        root.Sheet.play.scheduleRender();
+      } else if (mapped === 'prep' && root.Sheet && root.Sheet.prep && typeof root.Sheet.prep.scheduleRender === 'function') {
         root.Sheet.prep.scheduleRender();
       } else if (mapped === 'gear' && root.Sheet && root.Sheet.gear && typeof root.Sheet.gear.scheduleRender === 'function') {
         root.Sheet.gear.scheduleRender();
@@ -1225,13 +1262,6 @@
       target.value = String(next);
     }, { passive: false });
 
-    document.addEventListener('click', (ev) => {
-      const pop = document.getElementById('calm-popover');
-      if (pop && !pop.hidden && !ev.target.closest('#calm-popover') && !ev.target.closest('#calm-effects-btn') && !ev.target.closest('.calm-tb-btn') && !ev.target.closest('.calm-info-btn') && !ev.target.closest('.calm-spark')) {
-        _closePopover();
-      }
-    });
-
     document.addEventListener('keydown', (ev) => {
       if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === 'k') {
         if (_isCalmDesktop()) {
@@ -1250,8 +1280,10 @@
 
       if (ev.key === 'Escape') {
         if (_hpPopoverOpen) { _hpPopoverOpen = false; renderSpine(); return; }
-        const pop = document.getElementById('calm-popover');
-        if (pop && !pop.hidden) { _closePopover(); return; }
+        if (!_spinePopover) {
+          const pop = document.getElementById('calm-popover');
+          if (pop && !pop.hidden) { _closePopover(); return; }
+        }
         if (_diceOpen) { _diceOpen = false; _syncDatasetFlags(); renderTopbar(); return; }
         return;
       }
