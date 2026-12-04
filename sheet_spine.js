@@ -606,12 +606,25 @@
     renderRightRail();
   }
 
+  let _expandedResultId = '';
+  const _expandedResultStrikes = new Set();
+
+  function _formatBreakdownPartVal(part) {
+    if (part && Array.isArray(part.rolls) && part.rolls.length > 0) {
+      return `${part.label} [${part.rolls.join('+')}] = ${part.value}${part.dmgType ? ' ' + part.dmgType : ''}`;
+    }
+    const v = Number(part && part.value) || 0;
+    return `${part.label} ${v >= 0 ? '+' : ''}${v}`;
+  }
+
   function _renderResultCardHtml() {
     const resApi = root.Sheet && root.Sheet.results ? root.Sheet.results : null;
     const last = resApi && typeof resApi.getLast === 'function' ? resApi.getLast() : null;
     const hist = resApi && typeof resApi.getHistory === 'function' ? resApi.getHistory().slice(1, 4) : [];
     const kindIcons = { attack: '⚔️', aoo: '⚡', spell: '🔮', special: '🔥', sr: '✨', skill: '🎯', heal: '💚', buff: '✨', item: '🧪' };
     if (!last) {
+      _expandedResultId = '';
+      _expandedResultStrikes.clear();
       return `
         <div class="calm-right-card calm-result-card">
           <div class="calm-right-head">
@@ -621,17 +634,37 @@
         </div>
       `;
     }
+    if (last.id && last.id !== _expandedResultId) {
+      _expandedResultId = last.id;
+      _expandedResultStrikes.clear();
+    }
     const icon = kindIcons[last.kind] || '⚔️';
     const strikesHtml = Array.isArray(last.strikes) && last.strikes.length > 0
-      ? `<div class="calm-result-strikes">${last.strikes.map(s => `
-          <div class="calm-result-strike-row${s.isCrit ? ' crit' : ''}">
-            <div class="calm-result-strike-top">
-              <span class="calm-result-strike-lbl">${_escHtml(s.label)}</span>
-              <span class="calm-num calm-result-strike-nums">Atk ${_escHtml(_fmtSigned(s.totalAtk))} <span class="calm-sec-label">(d20:${_escHtml(s.d20)})</span> · <strong>${_escHtml(s.damage)}</strong></span>
+      ? `<div class="calm-result-strikes">${last.strikes.map((s, sIdx) => {
+          const dmgList = s.dmgBreakdownParts;
+          const hasDetail = (Array.isArray(s.attackParts) && s.attackParts.length > 0) || (Array.isArray(dmgList) && dmgList.length > 0);
+          const isExp = hasDetail && _expandedResultStrikes.has(sIdx);
+          const detailHtml = isExp
+            ? `<div class="calm-result-detail-box">
+                 ${Array.isArray(s.attackParts) && s.attackParts.length > 0
+                   ? `<div class="calm-result-detail-line"><span class="calm-result-detail-k">Atk:</span> <span class="calm-result-detail-v calm-num">${_escHtml(s.attackParts.map(_formatBreakdownPartVal).join(' · '))} = ${_escHtml(_fmtSigned(s.totalAtk))}</span></div>`
+                   : ''}
+                 ${Array.isArray(dmgList) && dmgList.length > 0
+                   ? `<div class="calm-result-detail-line"><span class="calm-result-detail-k">Dmg:</span> <span class="calm-result-detail-v calm-num">${_escHtml(dmgList.map(_formatBreakdownPartVal).join(' · '))} = ${_escHtml(s.damage)}</span></div>`
+                   : ''}
+               </div>`
+            : '';
+          return `
+            <div class="calm-result-strike-row${s.isCrit ? ' crit' : ''}${isExp ? ' is-expanded' : ''}"${hasDetail ? ` role="button" tabindex="0" data-action="calm:toggle-result-strike" data-strike-idx="${sIdx}" aria-expanded="${isExp ? 'true' : 'false'}" title="Click to toggle attack &amp; damage math breakdown"` : ''}>
+              <div class="calm-result-strike-top">
+                <span class="calm-result-strike-lbl">${hasDetail ? `<span class="calm-result-chevron">${isExp ? '▾' : '▸'}</span> ` : ''}${_escHtml(s.label)}</span>
+                <span class="calm-num calm-result-strike-nums">Atk ${_escHtml(_fmtSigned(s.totalAtk))} <span class="calm-sec-label">(d20:${_escHtml(s.d20)})</span> · <strong>${_escHtml(s.damage)}</strong></span>
+              </div>
+              ${!isExp && Array.isArray(s.extraDetails) && s.extraDetails.length > 0 ? `<div class="calm-result-strike-extra">${_escHtml(s.extraDetails.join(', '))}</div>` : ''}
+              ${detailHtml}
             </div>
-            ${Array.isArray(s.extraDetails) && s.extraDetails.length > 0 ? `<div class="calm-result-strike-extra">${_escHtml(s.extraDetails.join(', '))}</div>` : ''}
-          </div>
-        `).join('')}</div>`
+          `;
+        }).join('')}</div>`
       : '';
     const metaRowsHtml = Array.isArray(last.metaRows) && last.metaRows.length > 0
       ? `<div class="calm-result-meta-grid">${last.metaRows.map(r => `
@@ -1208,9 +1241,18 @@
     });
 
     root.Actions.register('calm:clear-result', () => {
+      _expandedResultStrikes.clear();
       if (root.Sheet && root.Sheet.results && typeof root.Sheet.results.clear === 'function') {
         root.Sheet.results.clear();
       }
+    });
+
+    root.Actions.register('calm:toggle-result-strike', (_el, data) => {
+      const idx = Number(data && data.strikeIdx);
+      if (!Number.isInteger(idx)) return;
+      if (_expandedResultStrikes.has(idx)) _expandedResultStrikes.delete(idx);
+      else _expandedResultStrikes.add(idx);
+      renderRightRail();
     });
 
     function _syncDiceDrawerUI() {

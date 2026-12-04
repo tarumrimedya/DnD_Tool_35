@@ -4764,14 +4764,18 @@
             });
 
             const activeDiceMods = activeRangedMods.filter(m => m.dice);
+            const activeModKeys = new Set(activeDiceMods.map(m => String(m?.name || '').toLowerCase().trim()).filter(Boolean));
             let extraDiceStr = '';
             if (activeDiceMods.length > 0) {
-              extraDiceStr = ' + ' + activeDiceMods.map(m => m.dice).join(' + ');
+              extraDiceStr = ' + ' + activeDiceMods.map(m => `${m.dice} (${m.name || 'Rider'})`).join(' + ');
             }
             const rolledExtra = [
               ...(Array.isArray(evalRes.extraDamageParts) ? evalRes.extraDamageParts : []),
               ...(Array.isArray(evalRes.activeSituationalDamageParts) ? evalRes.activeSituationalDamageParts : [])
-            ];
+            ].filter(ep => {
+              const srcLow = String(ep?.source || '').toLowerCase().trim();
+              return !(srcLow && activeModKeys.has(srcLow));
+            });
             if (rolledExtra.length > 0) {
               extraDiceStr += ' + ' + rolledExtra.map(ep => `${ep.dice} (${ep.source || ep.type || 'Extra'})`).join(' + ');
             }
@@ -4830,15 +4834,25 @@
           });
 
           const activeDiceMods = activeMods.map(m => ({ m, roll: getRiderRollBlock(m) })).filter(x => x.roll && x.roll.dice);
+          const activeModKeys = new Set(activeDiceMods.map(x => String(x.m?.name || '').toLowerCase().trim()).filter(Boolean));
+          const hasSneakMod = activeDiceMods.some(x => {
+            const n = String(x.m?.name || '').toLowerCase();
+            return n.includes('sneak') || n.includes('skirmish');
+          });
           let extraDiceStr = '';
           if (activeDiceMods.length > 0) {
-            extraDiceStr = ' + ' + activeDiceMods.map(x => x.roll.dice).join(' + ');
+            extraDiceStr = ' + ' + activeDiceMods.map(x => `${x.roll.dice}${x.m?.name ? ` (${x.m.name})` : ''}`).join(' + ');
           }
-          // Single-source engine pipeline: always-on extraDamageParts + toggled activeSituationalDamageParts
+          // Single-source engine pipeline: always-on extraDamageParts + toggled activeSituationalDamageParts (deduped against activeMods)
           const rolledExtra = [
             ...(Array.isArray(evalRes.extraDamageParts) ? evalRes.extraDamageParts : []),
             ...(Array.isArray(evalRes.activeSituationalDamageParts) ? evalRes.activeSituationalDamageParts : [])
-          ];
+          ].filter(ep => {
+            const srcLow = String(ep?.source || '').toLowerCase().trim();
+            if (srcLow && activeModKeys.has(srcLow)) return false;
+            if (hasSneakMod && ep?.entryId === 'cab-sneak-attack') return false;
+            return true;
+          });
           if (rolledExtra.length > 0) {
             extraDiceStr += ' + ' + rolledExtra.map(ep => `${ep.dice} (${ep.source || ep.type || 'Extra'})`).join(' + ');
           }
@@ -7447,8 +7461,9 @@
 
     function consumeEquippedAmmunition(count = 1) {
       if (window._combatOffenseMode !== 'ranged') return true;
+      const calmSel = document.getElementById('calm-ranged-ammo-select');
       const arrowSel = document.getElementById('combat-ranged-arrow-select');
-      const chosenName = arrowSel?.value || character.tactical?.selectedArrow || 'Standard Arrow';
+      const chosenName = (calmSel && calmSel.value) || (arrowSel && arrowSel.value) || character.tactical?.selectedArrow || 'Standard Arrow';
       const item = getAmmunitionItemByName(chosenName);
 
       if (!item) {
@@ -7470,11 +7485,22 @@
       const remaining = currentQty - toConsume;
       item.qty = remaining;
       item.count = remaining;
+      const storeDoc = (typeof CharStore !== 'undefined' && typeof CharStore.getDoc === 'function') ? CharStore.getDoc() : null;
+      if (storeDoc && storeDoc !== character) {
+        const poolMatch = [...(storeDoc.gearPool || []), ...(storeDoc.inventory || [])].find(g => g && ((item.id !== undefined && g.id === item.id) || (g.name && item.name && g.name.toLowerCase() === item.name.toLowerCase())));
+        if (poolMatch) {
+          poolMatch.qty = remaining;
+          poolMatch.count = remaining;
+        }
+      }
 
       saveStateToStorage(false);
       populateRangedWeaponAndAmmoUI();
       updateRangedArrowDescription();
       if (typeof renderGearPoolTable === 'function') renderGearPoolTable();
+      if (window.Sheet && window.Sheet.bus && typeof window.Sheet.bus.emit === 'function') {
+        window.Sheet.bus.emit(['combat', 'inventory'], { source: 'combat:ammo-consume' });
+      }
 
       if (remaining === 0) {
         if (typeof showToast === 'function') {
@@ -8537,7 +8563,9 @@
           extraDamageParts: Array.isArray(engineRangedEval?.extraDamageParts) ? engineRangedEval.extraDamageParts : [],
           activeSituationalDamageParts: Array.isArray(engineRangedEval?.activeSituationalDamageParts) ? engineRangedEval.activeSituationalDamageParts : [],
           situationalDamageParts: Array.isArray(engineRangedEval?.situationalDamageParts) ? engineRangedEval.situationalDamageParts : [],
-          critOnlyDamageParts: Array.isArray(engineRangedEval?.critOnlyDamageParts) ? engineRangedEval.critOnlyDamageParts : []
+          critOnlyDamageParts: Array.isArray(engineRangedEval?.critOnlyDamageParts) ? engineRangedEval.critOnlyDamageParts : [],
+          attackBonusItems: Array.isArray(engineRangedEval?.attackBonusItems) ? engineRangedEval.attackBonusItems : [],
+          damageBonusItems: Array.isArray(engineRangedEval?.damageBonusItems) ? engineRangedEval.damageBonusItems : []
         };
 
         const effRangedBab = Number(character.effectiveBab ?? character.bab) || 0;
@@ -9201,6 +9229,101 @@
     }
 
     // Single Iterative Attack Roll (Handles Main Hand, Off-Hand, and Flurry individually)
+    /**
+     * Pre-rolls all extra dice (tactical riders + engine extra/situational/crit-only parts)
+     * once per strike so 3D dice tray animation and damage breakdown match 1:1.
+     */
+    function preRollAttackExtras(atkEval, activeMods, planIdx, isCrit, mult, maneuverCrit, precisionRule) {
+      const activeList = Array.isArray(activeMods) ? activeMods : [];
+      const activeModKeys = new Set(activeList.map(m => String(m?.name || '').toLowerCase().trim()).filter(Boolean));
+      const hasSneakRider = activeList.some(m => {
+        const n = String(m?.name || '').toLowerCase();
+        return n.includes('sneak') || n.includes('skirmish');
+      });
+
+      let extraDiceSum = 0;
+      const extraDetails = [];
+      const extraDice3D = [];
+      const extraBreakdownItems = [];
+
+      activeList.forEach(mod => {
+        const rollBlk = getRiderRollBlock(mod);
+        if (!rollBlk || !rollBlk.dice) return;
+        const isPrecision = (mod.name || '').toLowerCase().includes('sneak')
+          || (mod.name || '').toLowerCase().includes('skirmish')
+          || (rollBlk.dmgType || '').toLowerCase().includes('precision')
+          || (mod.tags && mod.tags.includes('precision'));
+        if (isPrecision && precisionRule === 'once_per_turn' && planIdx > 0) return;
+
+        const mMatch = String(rollBlk.dice).match(/(\d+)d(\d+)/i);
+        if (!mMatch) return;
+        let mCount = parseInt(mMatch[1], 10) || 1;
+        const mSides = parseInt(mMatch[2], 10) || 6;
+        if (mod.source === 'Maneuver' && maneuverCrit && isCrit) mCount *= Math.max(1, Number(mult) || 1);
+
+        const rolls = [];
+        let mSum = 0;
+        for (let c = 0; c < mCount; c++) {
+          const r = Math.floor(Math.random() * mSides) + 1;
+          rolls.push(r);
+          mSum += r;
+          extraDice3D.push({ type: 'd' + mSides, value: r });
+        }
+        extraDiceSum += mSum;
+        const lbl = `${mod.name}${isPrecision && precisionRule === 'once_per_turn' ? ' (First Hit)' : ''}`;
+        extraDetails.push(`${mod.name}: +${mSum} ${rollBlk.dmgType || ''}${isPrecision && precisionRule === 'once_per_turn' ? ' (First Hit)' : ''}`.trim());
+        extraBreakdownItems.push({
+          label: lbl,
+          formula: `${mCount}d${mSides}`,
+          rolls,
+          total: mSum,
+          dmgType: rollBlk.dmgType || ''
+        });
+      });
+
+      const engineExtraParts = [
+        ...(Array.isArray(atkEval?.extraDamageParts) ? atkEval.extraDamageParts : []),
+        ...(Array.isArray(atkEval?.activeSituationalDamageParts) ? atkEval.activeSituationalDamageParts : []),
+        ...(isCrit && Array.isArray(atkEval?.critOnlyDamageParts) ? atkEval.critOnlyDamageParts : [])
+      ];
+      engineExtraParts.forEach(ep => {
+        if (!ep || !ep.dice) return;
+        const srcLow = String(ep.source || '').toLowerCase().trim();
+        const epIsPrecision = Boolean(ep.isPrecision || ep.entryId === 'cab-sneak-attack' || /precision|sneak|skirmish|sudden/i.test(`${ep.source || ''} ${ep.type || ''} ${ep.condition || ''}`));
+        if ((srcLow && activeModKeys.has(srcLow)) || (ep.entryId === 'cab-sneak-attack' && hasSneakRider)) return;
+        if (epIsPrecision && precisionRule === 'once_per_turn' && planIdx > 0) return;
+
+        const eMatch = String(ep.dice).match(/(\d+)d(\d+)/i);
+        if (!eMatch) return;
+        const multFactor = (isCrit && ep.multiplyOnCrit && !ep.onCritOnly) ? Math.max(1, Number(mult) || 1) : 1;
+        const count = (parseInt(eMatch[1], 10) || 1) * multFactor;
+        const sides = parseInt(eMatch[2], 10) || 6;
+        const flatPart = (Number(ep.bonus) || 0) * multFactor;
+        const rolls = [];
+        let eSum = flatPart;
+        for (let k = 0; k < count; k++) {
+          const r = Math.floor(Math.random() * sides) + 1;
+          rolls.push(r);
+          eSum += r;
+          extraDice3D.push({ type: 'd' + sides, value: r });
+        }
+        extraDiceSum += eSum;
+        const critTag = ep.onCritOnly ? ' [Crit]' : '';
+        const lbl = ep.condition ? `${ep.source || 'Rider'} (${ep.condition})${critTag}` : `${ep.source || 'Element'}${critTag}`;
+        extraDetails.push(`${lbl}: +${eSum} ${ep.type || ''}`.trim());
+        extraBreakdownItems.push({
+          label: lbl,
+          formula: `${count}d${sides}${flatPart > 0 ? `+${flatPart}` : (flatPart < 0 ? `${flatPart}` : '')}`,
+          rolls,
+          flatBonus: flatPart,
+          total: eSum,
+          dmgType: ep.type || ''
+        });
+      });
+
+      return { extraDiceSum, extraDetails, extraDice3D, extraBreakdownItems };
+    }
+
     function rollAttackChainItemByIndex(targetIdx) {
       if (character.tactical?.totalDefense) {
         showDiceTopToast({
@@ -9256,6 +9379,11 @@
         diceToRoll3D.push({ type: 'd' + diceSides, value: r });
       }
 
+      const activeMods = (character.tacticalRiders || []).filter(m => m.active);
+      const precisionRule = character.houseRules?.precisionDamageRule || 'once_per_turn';
+      const preRolledExtras = preRollAttackExtras(evalResult, activeMods, 0, isCrit, mult, maneuverCrit, precisionRule);
+      preRolledExtras.extraDice3D.forEach(d => diceToRoll3D.push(d));
+
       const attackPlans = [{
         idx: targetIdx + 1,
         label: `${item.label} (${item.handLabel})`,
@@ -9268,13 +9396,14 @@
         isCrit,
         mult,
         chargeMult,
+        baseDiceFormula: `${diceCount * totalDiceMult}d${diceSides}`,
+        weaponRolls,
         weaponRollSum,
         flatDmg: (evalResult.chargeFlatDamage || evalResult.netFlatDamage) * mult,
         evalResult,
+        preRolledExtras,
         breakdown: []
       }];
-
-      const activeMods = (character.tacticalRiders || []).filter(m => m.active);
 
       const strikeManeuversUsed = [];
       let bladeOfBloodUsed = false;
@@ -9289,7 +9418,7 @@
 
       if (window.Dice3D && typeof Dice3D.roll === 'function') {
         try {
-          Dice3D.roll(diceToRoll3D.slice(0, 6), onRollComplete);
+          Dice3D.roll(diceToRoll3D.slice(0, 12), onRollComplete);
         } catch (err) {
           onRollComplete();
         }
@@ -9337,6 +9466,7 @@
 
       const { noCritConfirm, maneuverCrit } = getCombatHouseRules(character);
       const activeMods = (character.tacticalRiders || []).filter(m => m.active);
+      const precisionRule = character.houseRules?.precisionDamageRule || 'once_per_turn';
 
       const diceToRoll3D = [];
       const attackPlans = [];
@@ -9369,6 +9499,9 @@
           diceToRoll3D.push({ type: 'd' + diceSides, value: r });
         }
 
+        const preRolledExtras = preRollAttackExtras(evalResult, activeMods, idx, isCrit, mult, maneuverCrit, precisionRule);
+        preRolledExtras.extraDice3D.forEach(d => diceToRoll3D.push(d));
+
         attackPlans.push({
           idx: idx + 1,
           label: `${item.label} (${item.handLabel})`,
@@ -9381,9 +9514,12 @@
           isCrit,
           mult,
           chargeMult,
+          baseDiceFormula: `${diceCount * totalDiceMult}d${diceSides}`,
+          weaponRolls,
           weaponRollSum,
           flatDmg: (evalResult.chargeFlatDamage || evalResult.netFlatDamage) * mult,
           evalResult,
+          preRolledExtras,
           breakdown: []
         });
       });
@@ -9394,7 +9530,7 @@
 
       if (window.Dice3D && typeof Dice3D.roll === 'function') {
         try {
-          Dice3D.roll(diceToRoll3D.slice(0, 10), onRollComplete);
+          Dice3D.roll(diceToRoll3D.slice(0, 14), onRollComplete);
         } catch (err) {
           onRollComplete();
         }
@@ -9431,68 +9567,66 @@
       const strikeSummaries = [];
 
       attackPlans.forEach((atk, planIdx) => {
-        let extraDiceSum = 0;
-        const extraDetails = [];
         const atkEval = atk.evalResult || evalResult || null;
-
-        activeList.forEach(mod => {
-          const rollBlk = getRiderRollBlock(mod);
-          if (rollBlk.dice) {
-            const isPrecision = (mod.name || '').toLowerCase().includes('sneak') || (mod.name || '').toLowerCase().includes('skirmish') || (rollBlk.dmgType || '').toLowerCase().includes('precision') || (mod.tags && mod.tags.includes('precision'));
-            if (isPrecision && precisionRule === 'once_per_turn' && planIdx > 0) {
-              return;
-            }
-
-            const mMatch = rollBlk.dice.match(/(\d+)d(\d+)/i);
-            if (mMatch) {
-              let mCount = parseInt(mMatch[1]) || 1;
-              const mSides = parseInt(mMatch[2]) || 6;
-              if (mod.source === 'Maneuver' && maneuverCrit && atk.isCrit) mCount *= atk.mult;
-
-              let mSum = 0;
-              for (let c = 0; c < mCount; c++) {
-                mSum += Math.floor(Math.random() * mSides) + 1;
-              }
-              extraDiceSum += mSum;
-              extraDetails.push(`${mod.name}: +${mSum} ${rollBlk.dmgType}${isPrecision && precisionRule === 'once_per_turn' ? ' (First Hit)' : ''}`);
-            }
-          }
-        });
-
-        // Engine-derived Weapon Extra, Toggled Situational Riders & Critical-Only Riders (e.g. Flaming Burst, conditional onCritOnly)
-        const engineExtraParts = [
-          ...(Array.isArray(atkEval?.extraDamageParts) ? atkEval.extraDamageParts : []),
-          ...(Array.isArray(atkEval?.activeSituationalDamageParts) ? atkEval.activeSituationalDamageParts : []),
-          ...(atk.isCrit && Array.isArray(atkEval?.critOnlyDamageParts) ? atkEval.critOnlyDamageParts : [])
-        ];
-        engineExtraParts.forEach(ep => {
-          if (!ep || !ep.dice) return;
-          const srcLow = String(ep.source || '').toLowerCase().trim();
-          const epIsPrecision = Boolean(ep.isPrecision || ep.entryId === 'cab-sneak-attack' || /precision|sneak|skirmish|sudden/i.test(`${ep.source || ''} ${ep.type || ''} ${ep.condition || ''}`));
-          if ((srcLow && activeModKeys.has(srcLow)) || (ep.entryId === 'cab-sneak-attack' && hasSneakRider)) {
-            return;
-          }
-          if (epIsPrecision && precisionRule === 'once_per_turn' && planIdx > 0) {
-            return;
-          }
-          const eMatch = String(ep.dice).match(/(\d+)d(\d+)/i);
-          if (eMatch) {
-            const multFactor = (atk.isCrit && ep.multiplyOnCrit && !ep.onCritOnly) ? Math.max(1, Number(atk.mult) || 1) : 1;
-            const count = (parseInt(eMatch[1], 10) || 1) * multFactor;
-            const sides = parseInt(eMatch[2], 10) || 6;
-            let eSum = (Number(ep.bonus) || 0) * multFactor;
-            for (let k = 0; k < count; k++) {
-              eSum += Math.floor(Math.random() * sides) + 1;
-            }
-            extraDiceSum += eSum;
-            const critTag = ep.onCritOnly ? ' [Crit]' : '';
-            const lbl = ep.condition ? `${ep.source || 'Rider'} (${ep.condition})${critTag}` : `${ep.source || 'Element'}${critTag}`;
-            extraDetails.push(`${lbl}: +${eSum} ${ep.type || ''}`.trim());
-          }
-        });
+        const pre = atk.preRolledExtras || preRollAttackExtras(atkEval, activeList, planIdx, Boolean(atk.isCrit), Number(atk.mult) || 1, maneuverCrit, precisionRule);
+        const extraDiceSum = pre.extraDiceSum;
+        const extraDetails = pre.extraDetails;
+        const extraBreakdownItems = pre.extraBreakdownItems || [];
 
         const totalAttackDmg = atk.weaponRollSum + atk.flatDmg + extraDiceSum;
         grandTotalDmg += totalAttackDmg;
+
+        // Build structured itemized attack & damage breakdown for collapsible Latest Resolution rows
+        const atkParts = [{ label: 'd20', value: atk.d20 }];
+        const appliedAtk = Array.isArray(atkEval?.attackBonusItems)
+          ? atkEval.attackBonusItems.filter(it => it && it.applied !== false && Number(it.val))
+          : [];
+        if (appliedAtk.length > 0) {
+          let sumApplied = 0;
+          appliedAtk.forEach(it => {
+            const v = Number(it.val) || 0;
+            sumApplied += v;
+            atkParts.push({ label: it.source || it.type || 'Bonus', value: v });
+          });
+          const iterDelta = (Number(atk.bonus) || 0) - sumApplied;
+          if (iterDelta !== 0) {
+            atkParts.push({ label: 'Iterative / Mode', value: iterDelta });
+          }
+        } else if (Number(atk.bonus)) {
+          atkParts.push({ label: 'Attack Bonus', value: Number(atk.bonus) || 0 });
+        }
+
+        const dmgMult = Math.max(1, Number(atk.mult) || 1);
+        const dmgParts = [{
+          label: `Base ${atk.baseDiceFormula || atkEval?.baseDice || 'Dice'}`,
+          rolls: Array.isArray(atk.weaponRolls) ? atk.weaponRolls : [],
+          value: atk.weaponRollSum,
+          dmgType: atkEval?.damageType || ''
+        }];
+        const appliedDmg = Array.isArray(atkEval?.damageBonusItems)
+          ? atkEval.damageBonusItems.filter(it => it && it.applied !== false && Number(it.val))
+          : [];
+        if (appliedDmg.length > 0) {
+          let sumFlat = 0;
+          appliedDmg.forEach(it => {
+            const v = (Number(it.val) || 0) * dmgMult;
+            sumFlat += v;
+            dmgParts.push({ label: (it.source || it.type || 'Bonus') + (dmgMult > 1 ? ` ×${dmgMult}` : ''), value: v });
+          });
+          const flatDiff = (Number(atk.flatDmg) || 0) - sumFlat;
+          if (flatDiff !== 0) dmgParts.push({ label: 'Tactical / Other', value: flatDiff });
+        } else if (Number(atk.flatDmg)) {
+          dmgParts.push({ label: 'Flat Modifiers', value: Number(atk.flatDmg) || 0 });
+        }
+        extraBreakdownItems.forEach(eb => {
+          dmgParts.push({
+            label: `${eb.label} ${eb.formula}`,
+            rolls: eb.rolls || [],
+            value: eb.total,
+            dmgType: eb.dmgType || ''
+          });
+        });
+
         strikeSummaries.push({
           idx: atk.idx,
           label: atk.label || `Strike ${atk.idx}`,
@@ -9502,7 +9636,9 @@
           isThreat: Boolean(atk.isThreat),
           damage: totalAttackDmg,
           weaponDmg: atk.weaponRollSum + atk.flatDmg,
-          extraDetails: extraDetails.slice()
+          extraDetails: extraDetails.slice(),
+          attackParts: atkParts,
+          dmgBreakdownParts: dmgParts
         });
 
         if (summaryGrid) {
@@ -11057,14 +11193,33 @@
     }
 
     // --- TACTICAL DEFENSE CONTROLS ---
+    function syncCalmStepperInputs(kind, val) {
+      if (typeof document === 'undefined') return;
+      const numVal = Number(val) || 0;
+      document.querySelectorAll('#calm-play-root .calm-pa-stepper').forEach(wrap => {
+        const inp = wrap.querySelector(`.calm-step-input[data-step-kind="${kind}"]`);
+        if (!inp) return;
+        inp.value = String(numVal);
+        wrap.classList.toggle('active', numVal > 0);
+        const minusBtn = wrap.querySelector('[data-delta="-1"]');
+        if (minusBtn) minusBtn.disabled = numVal <= 0;
+        const plusBtn = wrap.querySelector('[data-delta="1"]');
+        const maxV = inp.max !== '' ? Number(inp.max) : NaN;
+        if (plusBtn && Number.isFinite(maxV)) plusBtn.disabled = numVal >= maxV;
+      });
+    }
+
     function adjustCombatExpertise(delta) {
       CharStore.dispatch({
         type: 'combat/adjustCombatExpertise',
         payload: { delta },
         label: 'Adjust Combat Expertise',
-        meta: { label: 'Adjust Combat Expertise', cloudSync: false }
+        meta: { label: 'Adjust Combat Expertise', cloudSync: false, debouncePersist: true }
       });
-      patchCockpitDOM();
+      syncCalmStepperInputs('combatExpertise', character.tactical?.combatExpertise);
+      if (!window.Sheet?.regions?.owns?.('combat')) {
+        patchCockpitDOM();
+      }
     }
 
     function onToggleFightingDefensively() {
@@ -11093,13 +11248,15 @@
         type: 'combat/adjustPowerAttack',
         payload: { delta },
         label: 'Adjust Power Attack',
-        meta: { label: 'Adjust Power Attack', cloudSync: false }
+        meta: { label: 'Adjust Power Attack', cloudSync: false, debouncePersist: true }
       });
+      const paVal = Number(character.tactical?.powerAttack) || 0;
       const input = document.getElementById('power-attack-val');
-      if (input) input.value = Number(character.tactical?.powerAttack) || 0;
+      if (input) input.value = paVal;
+      syncCalmStepperInputs('powerAttack', paVal);
       if (wasTotalDefense && !character.tactical?.totalDefense) {
         patchCockpitDOM();
-      } else {
+      } else if (!window.Sheet?.regions?.owns?.('combat')) {
         patchCockpitDOM({ defense: false });
       }
     }
@@ -11142,6 +11299,26 @@
     }
 
     function rollAttackOfOpportunity() {
+      const ruleFlags = (typeof RuleEngine !== 'undefined' && typeof RuleEngine.evaluateRuleFlags === 'function')
+        ? (RuleEngine.evaluateRuleFlags(character) || {})
+        : {};
+      const dexMod = (typeof RuleEngine !== 'undefined' && typeof RuleEngine.getAbilityMod === 'function')
+        ? RuleEngine.getAbilityMod(character.abilities?.dex ?? 10)
+        : 0;
+      const maxAoO = ruleFlags.allowFlatFootedAoO ? Math.max(1, 1 + Math.max(0, dexMod)) : 1;
+      const usedAoO = Number(character.tactical?.aooUsed) || 0;
+      if (usedAoO >= maxAoO) {
+        if (typeof showDiceTopToast === 'function') {
+          showDiceTopToast({
+            icon: '⚠️',
+            title: 'AoO Limit Reached',
+            breakdown: `0/${maxAoO} Attacks of Opportunity remaining this round. Advance round to refresh.`,
+            total: `0/${maxAoO}`
+          });
+        }
+        return;
+      }
+
       const mainWepId = character.tactical?.weaponSets?.set1?.mainWeaponId || character.activeWeaponId || '';
       const wepName = character.activeWeapon === 'None'
         ? 'Unarmed Strike'
@@ -11153,6 +11330,14 @@
         { name: 'Unarmed Strike', dice: '1d3', critMin: 20, critMult: 2, dmgType: 'Bludgeoning', isLight: true, category: 'Unarmed' };
       if (!wep) return;
       if (wep.isShieldBash) markShieldBashed();
+
+      if (typeof CharStore !== 'undefined' && typeof CharStore.dispatch === 'function') {
+        CharStore.dispatch({
+          type: 'combat/spendAoO',
+          payload: {},
+          meta: { label: 'Attack of Opportunity', cloudSync: false }
+        });
+      }
 
       const tacticalOpts = (typeof RuleEngine !== 'undefined' && typeof RuleEngine.tacticalOptionsFromDoc === 'function')
         ? RuleEngine.tacticalOptionsFromDoc(character)
@@ -11172,6 +11357,7 @@
         ? getCombatHouseRules(character)
         : { noCritConfirm: false, maneuverCrit: false };
       const activeMods = (character.tacticalRiders || []).filter(m => m && m.active);
+      const precisionRule = character.houseRules?.precisionDamageRule || 'once_per_turn';
       const firstAtk = evalResult.iteratives?.[0] || 0;
       const d20 = Math.floor(Math.random() * 20) + 1;
       const isThreat = d20 >= (Number(evalResult.critMin) || 20);
@@ -11194,6 +11380,7 @@
         dmgRollSum += r;
       }
       const flatDmg = (Number(evalResult.netFlatDamage) || 0) * mult;
+      const preRolledExtras = preRollAttackExtras(evalResult, activeMods, 0, isCrit, mult, maneuverCrit, precisionRule);
       const attackPlans = [{
         idx: 1,
         label: `AoO: ${wep.name}`,
@@ -11206,14 +11393,18 @@
         isCrit,
         mult,
         chargeMult: 1,
+        baseDiceFormula: `${diceCount * mult}d${diceSides}`,
+        weaponRolls: rolls,
         weaponRollSum: dmgRollSum,
         flatDmg,
         evalResult,
+        preRolledExtras,
         breakdown: []
       }];
 
       const diceList = [{ type: 'd20', value: d20 }];
       rolls.forEach(r => diceList.push({ type: 'd' + diceSides, value: r }));
+      preRolledExtras.extraDice3D.forEach(d => diceList.push(d));
 
       const finalizeAoO = () => {
         renderAttackResults(attackPlans, evalResult, activeMods, maneuverCrit, {
@@ -11226,7 +11417,7 @@
 
       if (window.Dice3D && typeof Dice3D.roll === 'function') {
         try {
-          Dice3D.roll(diceList.slice(0, 6), finalizeAoO);
+          Dice3D.roll(diceList.slice(0, 12), finalizeAoO);
         } catch (e) { finalizeAoO(); }
       } else {
         finalizeAoO();

@@ -1072,9 +1072,41 @@ html[data-sheet-shell="calm"] #settings-modal[data-calm-modal="1"] .calm-setting
     background: var(--calm-inset);
     border: 1px solid var(--calm-border);
   }
+  .calm-result-strike-row[data-action] {
+    cursor: pointer;
+    transition: border-color 120ms ease;
+  }
+  .calm-result-strike-row[data-action]:hover,
+  .calm-result-strike-row.is-expanded {
+    border-color: var(--calm-border-strong);
+  }
   .calm-result-strike-row.crit {
     border-color: color-mix(in srgb, var(--calm-crimson) 60%, transparent);
     background: var(--calm-crimson-soft);
+  }
+  .calm-result-chevron {
+    color: var(--calm-text-muted);
+    font-size: 10px;
+  }
+  .calm-result-detail-box {
+    margin-top: 5px;
+    padding-top: 5px;
+    border-top: 1px dashed var(--calm-border);
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .calm-result-detail-line {
+    font-size: 10px;
+    line-height: 1.4;
+    color: var(--calm-text-secondary);
+  }
+  .calm-result-detail-k {
+    font-weight: 700;
+    color: var(--calm-text);
+  }
+  .calm-result-detail-v {
+    color: var(--calm-text-secondary);
   }
   .calm-result-strike-top {
     display: flex;
@@ -1747,6 +1779,11 @@ html[data-sheet-shell="calm"] #settings-modal[data-calm-modal="1"] .calm-setting
   .calm-turn-init:hover {
     border-color: var(--calm-accent);
   }
+  .calm-init-dice-ico {
+    width: 14px;
+    height: 14px;
+    flex-shrink: 0;
+  }
   .calm-next-round-btn {
     height: 40px;
     min-width: 128px;
@@ -1948,6 +1985,10 @@ html[data-sheet-shell="calm"] #settings-modal[data-calm-modal="1"] .calm-setting
     background: var(--calm-inset);
     border: 1px solid var(--calm-border);
     line-height: 1.4;
+  }
+  .calm-aoo-count.is-empty {
+    color: var(--calm-crimson);
+    border-color: color-mix(in srgb, var(--calm-crimson) 45%, var(--calm-border));
   }
   .calm-collapsed-cta {
     height: 24px;
@@ -2193,16 +2234,29 @@ html[data-sheet-shell="calm"] #settings-modal[data-calm-modal="1"] .calm-setting
     height: 32px;
     border-radius: 7px;
     background: var(--calm-surface);
-    border: 1px solid var(--calm-border);
+    border: 1px solid var(--calm-border-strong);
     color: var(--calm-text);
     font-size: 12px;
+    font-weight: 600;
     padding: 0 10px;
+    cursor: pointer;
+    outline: none;
+  }
+  .calm-ammo-select:focus {
+    border-color: var(--calm-accent);
+  }
+  .calm-ammo-select option {
+    background: var(--calm-surface);
+    color: var(--calm-text);
   }
   .calm-ammo-qty {
     font-size: 11px;
     font-weight: 700;
     color: var(--calm-text-secondary);
     white-space: nowrap;
+  }
+  .calm-ammo-qty.is-empty {
+    color: var(--calm-crimson);
   }
 
   /* Modifiers Directly Below Weapons */

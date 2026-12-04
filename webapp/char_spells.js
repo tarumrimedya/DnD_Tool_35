@@ -6329,7 +6329,12 @@
       const isCalmSpellsOwned = _isCalmSpellsOwned();
 
       // Strike maneuvers execute through the active weapon attack chain (rolling weapon attack + weapon damage + strike bonus & expending atomically).
-      const isStrike = !wasExpended && /strike/i.test(String(m.type || ''));
+      const hydratedManeuver = (typeof window !== 'undefined' && window.SrdCompendium && !m.subType)
+        ? ((m.id && window.SrdCompendium.getById && window.SrdCompendium.getById(m.id))
+          || (m.name && window.SrdCompendium.getByName && window.SrdCompendium.getByName(m.name)))
+        : null;
+      const typeBlob = `${m.subType || ''} ${m.type || ''} ${m.category || ''} ${hydratedManeuver?.subType || ''} ${hydratedManeuver?.spell?.subType || ''}`;
+      const isStrike = !wasExpended && /strike/i.test(typeBlob);
       if (isStrike && typeof rollAttackChainItemByIndex === 'function' && typeof computeCombatAttackChain === 'function') {
         if (character.tactical?.totalDefense) {
           rollAttackChainItemByIndex(0);

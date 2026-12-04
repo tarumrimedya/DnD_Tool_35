@@ -1038,7 +1038,7 @@
       if (docChanged || sessionChanged) {
         _docVersion++;
         const engine = resolveRuleEngine();
-        const isActionOnly = (type === 'combat/toggleAction' || type === 'combat/consumeAction' || type === 'combat/resetActions');
+        const isActionOnly = (type === 'combat/toggleAction' || type === 'combat/consumeAction' || type === 'combat/resetActions' || type === 'combat/spendAoO' || type === 'combat/resetAoO');
         const ATTACK_ONLY_MODS = new Set(['flanking', 'higherGround', 'pointBlankShot', 'rapidShot', 'manyshot', 'targetInMelee', 'coverPenalty']);
         const isAttackOnlyTactical = (
           (type === 'combat/toggleTacticalMod' && action && action.payload && (
@@ -1055,6 +1055,7 @@
             }
             if (_state.sheet.tactical && _state.doc.tactical) {
               _state.sheet.tactical.spentActions = Object.assign({}, _state.doc.tactical.spentActions || {});
+              _state.sheet.tactical.aooUsed = Number(_state.doc.tactical.aooUsed) || 0;
             }
           }
           if (isAttackOnlyTactical) {
@@ -1096,7 +1097,19 @@
           if (_txDepth > 0 && _tx) {
             _tx.persistDeferred = true;
             if (meta.cloudSync !== false) _tx.cloudSync = true;
+          } else if (meta.debouncePersist) {
+            if (typeof CharStore._debouncedPersistTimer === 'number') {
+              clearTimeout(CharStore._debouncedPersistTimer);
+            }
+            CharStore._debouncedPersistTimer = setTimeout(() => {
+              CharStore._debouncedPersistTimer = null;
+              if (typeof root.saveStateToStorage === 'function') root.saveStateToStorage(false);
+            }, 250);
           } else {
+            if (typeof CharStore._debouncedPersistTimer === 'number') {
+              clearTimeout(CharStore._debouncedPersistTimer);
+              CharStore._debouncedPersistTimer = null;
+            }
             root.saveStateToStorage(meta.cloudSync !== false);
           }
         }
@@ -2292,6 +2305,7 @@
       immediate: false,
       swiftLockedNextTurn: false
     };
+    doc.tactical.aooUsed = 0;
     syncActionEconomyFromSpent(doc);
 
     const notes = [];
@@ -2405,6 +2419,7 @@
       immediate: false,
       swiftLockedNextTurn: false
     };
+    doc.tactical.aooUsed = 0;
     syncActionEconomyFromSpent(doc);
     setStoreOutcome(stateObj, { status: 'actions_reset', actionEconomy: Object.assign({}, doc.actionEconomy) });
     return doc;
@@ -2949,6 +2964,20 @@
       max: maxCap,
       featRequired: (!limits.hasCombatExpertise && requested > 0) ? 'Combat Expertise' : ''
     });
+    return doc;
+  });
+
+  CharStore.registerReducer('combat/spendAoO', (doc, action, stateObj) => {
+    ensureCombatActionStructures(doc);
+    doc.tactical.aooUsed = (Number(doc.tactical.aooUsed) || 0) + 1;
+    setStoreOutcome(stateObj, { status: 'aoo_spent', aooUsed: doc.tactical.aooUsed });
+    return doc;
+  });
+
+  CharStore.registerReducer('combat/resetAoO', (doc, action, stateObj) => {
+    ensureCombatActionStructures(doc);
+    doc.tactical.aooUsed = 0;
+    setStoreOutcome(stateObj, { status: 'aoo_reset', aooUsed: 0 });
     return doc;
   });
 

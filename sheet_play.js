@@ -427,11 +427,14 @@
         (typeof root.CharStore.getHistoryCounts === 'function' && root.CharStore.getHistoryCounts().undo === _undoBanner.expectedUndoCount))
     );
 
+    const initDiceSvg = '<svg class="calm-init-dice-ico" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><polygon points="50,4 90,27 90,73 50,96 10,73 10,27" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="6" stroke-linejoin="round"/><text x="50" y="58" text-anchor="middle" fill="currentColor" font-size="24" font-weight="900" font-family="system-ui, sans-serif">20</text></svg>';
+
     return `
       <div class="calm-turn-bar">
         <div class="calm-turn-left">
           <button type="button" class="calm-turn-init calm-rollable" data-action="hud:roll-initiative" title="Roll Initiative (1d20${_escAttr(_fmtSigned(initTotal))})">
-            <span>⚡ Init</span>
+            ${initDiceSvg}
+            <span>Init</span>
             <span class="calm-num">${_escHtml(_fmtSigned(initTotal))}</span>
           </button>
           <button type="button" class="calm-round-btn" data-action="play:round-menu" title="Encounter, Rest &amp; Round Options">
@@ -640,20 +643,61 @@
       `;
     }
 
-    // Ammunition strip in Ranged mode (synced from #combat-ranged-arrow-select or character.tactical)
+    // Ammunition strip in Ranged mode (live inventory-backed options matching active ranged weapon type)
     let ammoStripHtml = '';
     if (isRanged) {
-      const legacyAmmoSel = typeof document !== 'undefined' ? document.getElementById('combat-ranged-arrow-select') : null;
-      const legacyQty = typeof document !== 'undefined' ? document.getElementById('combat-ammo-qty-badge') : null;
-      const optsHtml = legacyAmmoSel && legacyAmmoSel.options && legacyAmmoSel.options.length > 0
-        ? Array.from(legacyAmmoSel.options).map(opt => `<option value="${_escAttr(opt.value)}"${opt.selected ? ' selected' : ''}>${_escHtml(opt.textContent)}</option>`).join('')
-        : `<option value="">Standard Ammunition</option>`;
-      const qtyText = legacyQty ? legacyQty.textContent.trim() : '—';
+      const ensureAmmoFn = _fn('ensureAmmunitionInventory');
+      if (ensureAmmoFn) ensureAmmoFn();
+      const getRangedWepFn = _fn('getActiveCombatRangedWeapon');
+      const activeRangedWep = getRangedWepFn ? getRangedWepFn(doc) : null;
+      const ammoType = activeRangedWep?.ammoType || 'arrow';
+      const isThrownFn = _fn('isThrownWeapon');
+      const allGear = [...(doc?.gearPool || []), ...(doc?.inventory || [])];
+      const seenNames = new Set();
+      const matchingAmmo = [];
+      allGear.forEach(item => {
+        if (!item || !item.name) return;
+        const low = String(item.name).toLowerCase().trim();
+        if (seenNames.has(low)) return;
+        let matches = false;
+        if (ammoType === 'thrown') {
+          matches = Boolean((isThrownFn && isThrownFn(item)) || low.includes('thrown') || (Array.isArray(item.tags) && item.tags.includes('thrown')));
+        } else if (ammoType === 'arrow') {
+          matches = !low.includes('bolt') && item.weaponType !== 'Crossbow' && !low.includes('bullet') && item.weaponType !== 'Sling' && (low.includes('arrow') || item.weaponType === 'Bow');
+        } else if (ammoType === 'bolt') {
+          matches = !low.includes('arrow') && item.weaponType !== 'Bow' && !low.includes('bullet') && item.weaponType !== 'Sling' && (low.includes('bolt') || item.weaponType === 'Crossbow');
+        } else if (ammoType === 'bullet') {
+          matches = !low.includes('arrow') && item.weaponType !== 'Bow' && !low.includes('bolt') && item.weaponType !== 'Crossbow' && (low.includes('bullet') || low.includes('sling') || low.includes('stone') || item.weaponType === 'Sling');
+        }
+        if (item.category === 'Weapon' && ammoType !== 'thrown') matches = false;
+        if (matches) {
+          seenNames.add(low);
+          matchingAmmo.push(item);
+        }
+      });
+
+      const curSel = String(doc?.tactical?.selectedArrow || '');
+      const selectedItem = matchingAmmo.find(it => it.name === curSel || it.ammoVal === curSel) || matchingAmmo[0] || null;
+      const selectedQty = selectedItem
+        ? Number(selectedItem.qty !== undefined ? selectedItem.qty : (selectedItem.count !== undefined ? selectedItem.count : 0))
+        : 0;
+      const ammoTypeLbl = ammoType === 'bolt' ? 'Bolts' : (ammoType === 'bullet' ? 'Bullets' : (ammoType === 'thrown' ? 'Thrown' : 'Arrows'));
+      const optsHtml = matchingAmmo.length > 0
+        ? matchingAmmo.map(it => {
+            const q = Number(it.qty !== undefined ? it.qty : (it.count !== undefined ? it.count : 0));
+            const isSel = selectedItem && it.name === selectedItem.name;
+            return `<option value="${_escAttr(it.name)}"${isSel ? ' selected' : ''}>${_escHtml(it.name)} (${_escHtml(q)})</option>`;
+          }).join('')
+        : `<option value="">No ${_escHtml(ammoTypeLbl)} in Gear Pool (0)</option>`;
+      const qtyText = matchingAmmo.length > 0 ? `${selectedQty} Left` : '0 Left';
+      const isDepleted = matchingAmmo.length === 0 || selectedQty <= 0;
+      const ammoIco = ammoType === 'bullet' ? '🪨' : (ammoType === 'thrown' ? '🗡️' : '🏹');
+
       ammoStripHtml = `
         <div class="calm-ammo-row">
-          <span class="calm-sec-label">🏹 Ammo</span>
-          <select id="calm-ranged-ammo-select" class="calm-ammo-select" data-change-action="play:ranged-ammo-change">${optsHtml}</select>
-          <span class="calm-ammo-qty calm-num">${_escHtml(qtyText)}</span>
+          <span class="calm-sec-label">${ammoIco} ${_escHtml(ammoTypeLbl)}</span>
+          <select id="calm-ranged-ammo-select" class="calm-ammo-select" data-change-action="play:ranged-ammo-change" aria-label="Select Ranged Ammunition">${optsHtml}</select>
+          <span class="calm-ammo-qty calm-num${isDepleted ? ' is-empty' : ''}" title="Live inventory quantity">${_escHtml(qtyText)}</span>
         </div>
       `;
     }
@@ -995,11 +1039,13 @@
             </button>
             <div role="button" tabindex="${isLocked ? '-1' : '0'}"
               class="calm-sec-atk-btn calm-rollable${isLocked ? ' locked' : ''}"
-              ${isLocked ? 'aria-disabled="true" title="Blocked by Total Defense"' : 'data-action="combat:roll-aoo" title="Roll Attack of Opportunity"'}>
+              ${isLocked
+                ? 'aria-disabled="true" title="Blocked by Total Defense"'
+                : `data-action="combat:roll-aoo" title="Attack of Opportunity (free reaction — does not spend turn actions) · ${aooInfo.remainingAoO}/${aooInfo.maxAoO} remaining this round"`}>
               <span>AoO</span>
               <span class="calm-num">${_escHtml(_fmtSigned(aooInfo.bonus))}</span>
               ${aooSparkHtml}
-              <span class="calm-aoo-count calm-num" title="Attacks of Opportunity per round">×${_escHtml(aooInfo.maxAoO)}</span>
+              <span class="calm-aoo-count calm-num${aooInfo.remainingAoO <= 0 ? ' is-empty' : ''}">${_escHtml(aooInfo.remainingAoO)}/${_escHtml(aooInfo.maxAoO)}</span>
             </div>
           </div>
         </div>
@@ -1175,10 +1221,12 @@
       ? root.RuleEngine.getAbilityMod(derived?.abilities?.dex?.total ?? doc?.abilities?.dex ?? 10)
       : 0;
     const maxAoO = ruleFlags.allowFlatFootedAoO ? Math.max(1, 1 + Math.max(0, dexMod)) : 1;
+    const usedAoO = Number(doc?.tactical?.aooUsed) || 0;
+    const remainingAoO = Math.max(0, maxAoO - usedAoO);
     const sparkText = ruleFlags.allowFlatFootedAoO
       ? `Combat Reflexes: Can make Attacks of Opportunity while flat-footed (${maxAoO} AoO/round).`
       : '';
-    return { bonus, sparkText, maxAoO };
+    return { bonus, sparkText, maxAoO, usedAoO, remainingAoO };
   }
 
   function _renderDrawersHtml(doc, derived) {
@@ -2191,12 +2239,89 @@
     });
   }
 
+  function _syncSteppersAndChipsInPlace(curMods, nextMods) {
+    const curSteppers = curMods.querySelectorAll('.calm-pa-stepper');
+    const nextSteppers = nextMods.querySelectorAll('.calm-pa-stepper');
+    if (curSteppers.length !== nextSteppers.length) return false;
+    for (let i = 0; i < curSteppers.length; i++) {
+      const cs = curSteppers[i];
+      const ns = nextSteppers[i];
+      const ci = cs.querySelector('.calm-step-input');
+      const ni = ns.querySelector('.calm-step-input');
+      if (!ci || !ni || ci.getAttribute('data-step-kind') !== ni.getAttribute('data-step-kind')) return false;
+      if (cs.className !== ns.className) cs.className = ns.className;
+      if (cs.title !== ns.title) cs.title = ns.title;
+      if (ci.min !== ni.min) ci.min = ni.min;
+      if (ci.max !== ni.max) ci.max = ni.max;
+      if (document.activeElement !== ci && ci.value !== ni.value) ci.value = ni.value;
+      const cm = cs.querySelector('[data-delta="-1"]');
+      const nm = ns.querySelector('[data-delta="-1"]');
+      if (cm && nm && cm.disabled !== nm.disabled) cm.disabled = nm.disabled;
+      const cp = cs.querySelector('[data-delta="1"]');
+      const np = ns.querySelector('[data-delta="1"]');
+      if (cp && np && cp.disabled !== np.disabled) cp.disabled = np.disabled;
+    }
+
+    const curChips = curMods.querySelectorAll('.calm-mod-chip');
+    const nextChips = nextMods.querySelectorAll('.calm-mod-chip');
+    if (curChips.length !== nextChips.length) return false;
+    for (let i = 0; i < curChips.length; i++) {
+      const cc = curChips[i];
+      const nc = nextChips[i];
+      if ((cc.getAttribute('data-mod-key') || '') !== (nc.getAttribute('data-mod-key') || '')) return false;
+      if ((cc.getAttribute('data-mod-id') || '') !== (nc.getAttribute('data-mod-id') || '')) return false;
+      if ((cc.getAttribute('data-idx') || '') !== (nc.getAttribute('data-idx') || '')) return false;
+      if (cc.className !== nc.className) cc.className = nc.className;
+      const cMeta = cc.querySelector('.calm-mod-meta');
+      const nMeta = nc.querySelector('.calm-mod-meta');
+      if (cMeta && nMeta && cMeta.textContent !== nMeta.textContent) cMeta.textContent = nMeta.textContent;
+      const cName = cc.querySelector('.calm-mod-name');
+      const nName = nc.querySelector('.calm-mod-name');
+      if (cName && nName && cName.textContent !== nName.textContent) cName.textContent = nName.textContent;
+    }
+    return true;
+  }
+
+  function _patchOffenseSlotInPlace(el, str) {
+    const curCard = el.querySelector('.calm-section-offense');
+    if (!curCard) return false;
+    const tpl = document.createElement('template');
+    tpl.innerHTML = str;
+    const nextCard = tpl.content.querySelector('.calm-section-offense');
+    if (!nextCard) return false;
+    if (curCard.children.length !== nextCard.children.length) return false;
+    for (let i = 0; i < curCard.children.length; i++) {
+      const cCls = String(curCard.children[i].className || '').trim().split(/\s+/)[0];
+      const nCls = String(nextCard.children[i].className || '').trim().split(/\s+/)[0];
+      if (cCls !== nCls) return false;
+      if (cCls === 'calm-mods-section') {
+        if (!_syncSteppersAndChipsInPlace(curCard.children[i], nextCard.children[i])) return false;
+      }
+    }
+    if (curCard.className !== nextCard.className) curCard.className = nextCard.className;
+    for (let i = 0; i < curCard.children.length; i++) {
+      const curChild = curCard.children[i];
+      const nextChild = nextCard.children[i];
+      if (curChild.classList.contains('calm-mods-section')) continue;
+      if (curChild.classList.contains('calm-ammo-row')) {
+        const curSel = curChild.querySelector('select');
+        if (curSel && document.activeElement === curSel) continue;
+      }
+      if (curChild.className !== nextChild.className) curChild.className = nextChild.className;
+      if (curChild.innerHTML !== nextChild.innerHTML) curChild.innerHTML = nextChild.innerHTML;
+    }
+    return true;
+  }
+
   function _patchPlaySlot(el, slotKey, html) {
     if (!el) return false;
     const str = String(html || '');
     if (_slotHtmlCache[slotKey] === str) return false;
     _slotHtmlCache[slotKey] = str;
     _slotHasContent[slotKey] = str.trim().length > 0;
+    if (slotKey === 'offense' && _patchOffenseSlotInPlace(el, str)) {
+      return true;
+    }
     el.innerHTML = str;
     return true;
   }
@@ -2400,11 +2525,21 @@
     });
 
     root.Actions.register('play:ranged-ammo-change', (el) => {
+      const val = el ? String(el.value || '') : '';
       const legacySel = typeof document !== 'undefined' ? document.getElementById('combat-ranged-arrow-select') : null;
-      if (legacySel && el) {
-        legacySel.value = el.value;
+      if (legacySel && val) {
+        legacySel.value = val;
       }
-      if (typeof root.onRangedArrowChange === 'function') root.onRangedArrowChange();
+      if (root.CharStore && typeof root.CharStore.dispatch === 'function') {
+        root.CharStore.dispatch({
+          type: 'combat/setAmmoSelection',
+          payload: { selectedArrow: val },
+          label: 'Select Ammunition',
+          meta: { label: 'Select Ammunition', cloudSync: false }
+        });
+      } else if (typeof root.onRangedArrowChange === 'function') {
+        root.onRangedArrowChange();
+      }
       scheduleRender({ dirty: ['offense'] });
     });
 
@@ -2994,7 +3129,7 @@
         root.CharStore.dispatch({
           type,
           payload: { value: val },
-          meta: { label: `Set ${kind} (${val})`, cloudSync: false }
+          meta: { label: `Set ${kind} (${val})`, cloudSync: false, debouncePersist: true }
         });
         scheduleRender({ dirty: ['offense'] });
       };
