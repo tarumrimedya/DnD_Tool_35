@@ -2292,6 +2292,24 @@
 
   // 1. 'combat/advanceRound'
   CharStore.registerReducer('combat/advanceRound', (doc, action, stateObj) => {
+    const engine = resolveRuleEngine();
+    const payload = (action && action.payload) || {};
+    if (engine && engine.combatRound && typeof engine.combatRound.advanceOnDoc === 'function') {
+      const outcome = (payload.targetRound !== undefined)
+        ? engine.combatRound.advanceToRoundOnDoc(doc, payload.targetRound, {
+            mode: payload.mode || 'tick',
+            epoch: payload.epoch,
+            tickRolls: payload.tickRolls || null,
+            rollFn: typeof payload.rollFn === 'function' ? payload.rollFn : null
+          })
+        : engine.combatRound.advanceOnDoc(doc, {
+            tickRolls: payload.tickRolls || null,
+            epoch: payload.epoch
+          });
+      setStoreOutcome(stateObj, outcome);
+      return doc;
+    }
+
     ensureCombatActionStructures(doc);
     ensureSpellE6Structures(doc);
     doc.tactical.round = (Number(doc.tactical.round || doc.encounterRound) || 1) + 1;
@@ -2330,7 +2348,6 @@
       notes.push('Total Defense reset');
     }
 
-    const engine = resolveRuleEngine();
     if (engine && typeof engine.tickRoundResources === 'function') {
       const tickRes = engine.tickRoundResources(doc);
       if (tickRes && Array.isArray(tickRes.notes)) {
@@ -2380,6 +2397,7 @@
     });
     if (timeRes.notes.length > 0) notes.push(...timeRes.notes);
 
+    doc.lastModified = new Date().toISOString();
     setStoreOutcome(stateObj, {
       status: 'round_advanced',
       round: doc.tactical.round,
@@ -2426,8 +2444,17 @@
   });
 
   // 3b. 'combat/endEncounter' — Reset round, actions, 1-round tactical flags, encounter cooldowns, and ToB readied maneuvers
-  CharStore.registerReducer('combat/endEncounter', (doc, _action, stateObj) => {
+  CharStore.registerReducer('combat/endEncounter', (doc, action, stateObj) => {
+    const engine = resolveRuleEngine();
+    if (engine && engine.combatRound && typeof engine.combatRound.endEncounterOnDoc === 'function') {
+      const outcome = engine.combatRound.endEncounterOnDoc(doc, (action && action.payload) || {});
+      setStoreOutcome(stateObj, outcome);
+      return doc;
+    }
+
     ensureCombatActionStructures(doc);
+    // Capture prevRound BEFORE resetting round=1 so active combatTimers rebase accurately.
+    const prevRound = Math.max(1, Number(doc.tactical?.round || doc.encounterRound) || 1);
     doc.tactical.round = 1;
     doc.encounterRound = 1;
     doc.tactical.spentActions = {
@@ -2437,6 +2464,7 @@
       immediate: false,
       swiftLockedNextTurn: false
     };
+    doc.tactical.aooUsed = 0;
     syncActionEconomyFromSpent(doc);
 
     doc.tactical.charge = false;
@@ -2459,7 +2487,6 @@
     }
 
     // Rebase active combat timers to Round 1 so periodic effects do not stall across reset rounds
-    const prevRound = Math.max(1, Number(doc.tactical?.round || doc.encounterRound) || 1);
     if (Array.isArray(doc.combatTimers) && doc.combatTimers.length > 0) {
       doc.combatTimers = doc.combatTimers.filter(t => {
         if (!t) return false;

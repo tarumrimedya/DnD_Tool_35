@@ -26,6 +26,7 @@
   const PORTRAIT_ID = 'calm-modal-portrait';
   const TABLE_RULES_ID = 'calm-modal-table-rules';
   const SETTINGS_ID = 'calm-modal-settings';
+  const SLOTS_ID = 'calm-modal-spell-slots';
 
   const CORE_PHB_CLASSES = new Set([
     'Barbarian', 'Bard', 'Cleric', 'Druid', 'Fighter',
@@ -141,6 +142,10 @@
       tab: 'appearance',
       apiInput: '',
       sourcesQuery: ''
+    },
+    slots: {
+      sourceKey: 'spontaneous',
+      focusLvl: undefined
     }
   };
 
@@ -221,6 +226,9 @@
   }
 
   function isCalmActive() {
+    if (root.Sheet && root.Sheet.shell && typeof root.Sheet.shell.isCalmLayout === 'function') {
+      return Boolean(root.Sheet.shell.isCalmLayout() && root.UI && root.UI.Calm && root.UI.Calm.Modal);
+    }
     return Boolean(
       typeof document !== 'undefined'
       && document.documentElement
@@ -3100,8 +3108,8 @@
 
       const errs = ss.errorLog || [];
       const errHtml = errs.length > 0
-        ? `<div class="calm-set-error-list">${errs.map(e => `<div class="calm-set-error-item"><strong>${_escHtml(e.context || e.source || 'Error')}</strong><span>${_escHtml(e.message || String(e))}</span></div>`).join('')}</div>`
-        : `<div class="calm-muted" style="font-size:11.5px;">No recorded runtime or AI errors in this session.</div>`;
+        ? `<div class="calm-set-error-list" data-error-log-list="1">${errs.map(e => `<div class="calm-set-error-item"><strong>${_escHtml(e.context || e.source || 'Error')}</strong><span>${_escHtml(e.message || String(e))}</span></div>`).join('')}</div>`
+        : `<div class="calm-muted" data-error-log-list="1" style="font-size:11.5px;">No errors recorded.</div>`;
 
       bodyInner = `
         <div class="calm-set-stack">
@@ -3120,10 +3128,10 @@
             <div id="calm-set-books-grid" class="calm-set-sources-grid">${booksData.html}</div>
           </section>
 
-          <section class="calm-set-card">
+          <section id="calm-error-log-section" class="calm-set-card">
             <div class="calm-set-card-head">
               <div><strong>🩺 Session Error Log (${errs.length})</strong></div>
-              ${errs.length > 0 ? `<button type="button" class="calm-m-btn" data-action="calm-set:clear-errors">Clear Log</button>` : ''}
+              ${errs.length > 0 ? `<button type="button" class="calm-m-btn" data-action="calm-set:clear-errors" data-error-log-clear="1">Clear Log</button>` : ''}
             </div>
             ${errHtml}
           </section>
@@ -3166,6 +3174,164 @@
       footerRightHtml: `<button type="button" class="calm-m-btn calm-m-btn-primary" data-action="calm-modal:close" data-modal-id="${SETTINGS_ID}">Done</button>`
     });
     _renderSettingsBodyAndFooter();
+    return true;
+  }
+
+  // ===========================================================================
+  // 14. SPELL SLOTS & DM BONUS MANAGER (`md` 560px)
+  // ===========================================================================
+  function _renderSpellSlotsModalBody() {
+    const doc = _getDoc();
+    const cb = _bridges.combat || null;
+    if (!doc || !cb || typeof cb.getAvailableSpellSlotSources !== 'function') return;
+
+    const sources = cb.getAvailableSpellSlotSources() || [];
+    if (!sources.length) return;
+    let activeKey = _state.slots.sourceKey || cb.getCurrentModalSlotSource?.() || 'spontaneous';
+    let activeSrc = sources.find(s => s && s.key === activeKey) || sources[0];
+    _state.slots.sourceKey = activeSrc.key;
+
+    const toolbarHtml = sources.length > 1
+      ? `<div class="calm-m-toolbar-filters">${_renderSegTrack('calm-slots:source', sources.map(s => ({ val: s.key, label: `${s.icon || '✨'} ${s.shortLabel || s.label}` })), activeSrc.key, 'source')}</div>`
+      : '';
+
+    let bodyInner = '';
+    if (activeSrc.key === 'martial') {
+      const initInfo = typeof cb.getInitiatorInfo === 'function' ? cb.getInitiatorInfo() : { adeptClass: 'Martial Adept', il: 0, maxReadied: 3, maxKnownManeuvers: 3, maxKnownStances: 1 };
+      const tob = doc.tomeOfBattle || {};
+      const readied = Array.isArray(tob.readiedManeuvers) ? tob.readiedManeuvers : [];
+      const maneuvers = Array.isArray(tob.maneuversKnown) ? tob.maneuversKnown : [];
+      const stances = Array.isArray(tob.stancesKnown) ? tob.stancesKnown : [];
+      const maxReadied = initInfo.maxReadied || 3;
+      bodyInner = `
+        <div class="calm-slots-stack">
+          <div class="calm-slot-mgr-row">
+            <div class="calm-slot-mgr-info">
+              <strong>Readied Maneuver Capacity</strong>
+              <span class="calm-muted calm-num">${_escHtml(initInfo.adeptClass || 'Martial Adept')} · IL ${_escHtml(initInfo.il || 0)}${initInfo.dmReadiedBonus ? ` · +${_escHtml(initInfo.dmReadiedBonus)} DM` : ''}</span>
+            </div>
+            <div class="calm-slot-mgr-grp calm-num">
+              <button type="button" class="calm-m-btn" data-action="combat:modify-martial-readied-quota" data-delta="-1">−1</button>
+              <span class="calm-slot-mgr-val">${_escHtml(readied.length)} / ${_escHtml(maxReadied)}</span>
+              <button type="button" class="calm-m-btn" data-action="combat:modify-martial-readied-quota" data-delta="1">+1 DM</button>
+            </div>
+          </div>
+          <div class="calm-slot-mgr-row">
+            <div class="calm-slot-mgr-info">
+              <strong>Maneuvers Known Quota</strong>
+              <span class="calm-muted calm-num">${initInfo.dmKnownBonus ? `+${_escHtml(initInfo.dmKnownBonus)} DM` : 'Standard'}</span>
+            </div>
+            <div class="calm-slot-mgr-grp calm-num">
+              <button type="button" class="calm-m-btn" data-action="combat:modify-martial-known-quota" data-type="maneuver" data-delta="-1">−1</button>
+              <span class="calm-slot-mgr-val">${_escHtml(maneuvers.length)} / ${_escHtml(initInfo.maxKnownManeuvers || 0)}</span>
+              <button type="button" class="calm-m-btn" data-action="combat:modify-martial-known-quota" data-type="maneuver" data-delta="1">+1 DM</button>
+            </div>
+          </div>
+          <div class="calm-slot-mgr-row">
+            <div class="calm-slot-mgr-info">
+              <strong>Stances Known Quota</strong>
+              <span class="calm-muted calm-num">${initInfo.dmStanceBonus ? `+${_escHtml(initInfo.dmStanceBonus)} DM` : 'Standard'}</span>
+            </div>
+            <div class="calm-slot-mgr-grp calm-num">
+              <button type="button" class="calm-m-btn" data-action="combat:modify-martial-known-quota" data-type="stance" data-delta="-1">−1</button>
+              <span class="calm-slot-mgr-val">${_escHtml(stances.length)} / ${_escHtml(initInfo.maxKnownStances || 0)}</span>
+              <button type="button" class="calm-m-btn" data-action="combat:modify-martial-known-quota" data-type="stance" data-delta="1">+1 DM</button>
+            </div>
+          </div>
+          <div style="display:flex;justify-content:flex-end;padding-top:4px;">
+            <button type="button" class="calm-m-btn" data-action="combat:recover-all-maneuvers-modal">🔄 Recover All Maneuvers</button>
+          </div>
+        </div>
+      `;
+    } else {
+      const slots = Array.isArray(activeSrc.slots) ? activeSrc.slots : [];
+      const rows = [];
+      for (let lvl = 0; lvl <= 11; lvl++) {
+        const s = slots.find(item => item && Number(item.level) === lvl);
+        const daily = s ? (Number(s.daily) || 0) : 0;
+        const used = s ? (Number(s.used) || 0) : 0;
+        const rem = Math.max(0, daily - used);
+        const dmBonus = s ? (Number(s.dmBonus) || 0) : 0;
+        const lvlName = lvl === 0 ? 'Level 0 (Cantrips / Orisons)' : (lvl >= 10 ? `Level ${lvl} (Epic)` : `Level ${lvl}`);
+
+        if (daily > 0) {
+          let quotaHtml = '';
+          if (activeSrc.key === 'spontaneous' && typeof cb.getSpellsKnownQuota === 'function') {
+            const curKnown = (doc.spellcasting?.knownSpells || []).filter(sp => Number(sp?.level) === lvl).length;
+            const quota = s.known !== undefined ? s.known : cb.getSpellsKnownQuota(lvl);
+            quotaHtml = `
+              <div class="calm-slot-mgr-grp calm-num">
+                <span class="calm-slot-mgr-lbl">Known</span>
+                <button type="button" class="calm-m-btn" data-action="combat:modify-spells-known-quota" data-level="${lvl}" data-delta="-1">−1</button>
+                <span class="calm-slot-mgr-val">${_escHtml(curKnown)} / ${_escHtml(quota)}</span>
+                <button type="button" class="calm-m-btn" data-action="combat:modify-spells-known-quota" data-level="${lvl}" data-delta="1">+1</button>
+              </div>
+            `;
+          }
+          rows.push(`
+            <div class="calm-slot-mgr-row">
+              <div class="calm-slot-mgr-info">
+                <strong>${_escHtml(lvlName)}</strong>
+                <span class="calm-muted calm-num">${_escHtml(activeSrc.shortLabel || activeSrc.label)}${dmBonus > 0 ? ` · +${_escHtml(dmBonus)} DM Bonus` : ''}</span>
+              </div>
+              <div class="calm-slot-mgr-controls">
+                <div class="calm-slot-mgr-grp calm-num">
+                  <span class="calm-slot-mgr-lbl">Slots</span>
+                  <button type="button" class="calm-m-btn" data-action="combat:modify-spell-slot-used" data-level="${lvl}" data-delta="1" data-source-key="${_escAttr(activeSrc.key)}" title="Spend 1 Slot">−1</button>
+                  <span class="calm-slot-mgr-val">${_escHtml(rem)} / ${_escHtml(daily)}</span>
+                  <button type="button" class="calm-m-btn" data-action="combat:modify-spell-slot-used" data-level="${lvl}" data-delta="-1" data-source-key="${_escAttr(activeSrc.key)}" title="Restore 1 Slot (+1 DM Slot if full)">+1</button>
+                  <button type="button" class="calm-m-btn" data-action="combat:modify-spell-slot-daily" data-level="${lvl}" data-delta="1" data-source-key="${_escAttr(activeSrc.key)}" title="Grant +1 DM Bonus Slot">+1 DM</button>
+                  ${dmBonus > 0 ? `<button type="button" class="calm-m-btn" data-action="combat:revoke-spell-slot-level" data-level="${lvl}" data-source-key="${_escAttr(activeSrc.key)}" title="Remove DM Bonus Slots">🗑️</button>` : ''}
+                </div>
+                ${quotaHtml}
+              </div>
+            </div>
+          `);
+        } else {
+          rows.push(`
+            <div class="calm-slot-mgr-row is-locked">
+              <div class="calm-slot-mgr-info">
+                <strong>${_escHtml(lvlName)}</strong>
+                <span class="calm-muted calm-num">0 / 0 (Locked)</span>
+              </div>
+              <div class="calm-slot-mgr-controls">
+                <button type="button" class="calm-m-btn" data-action="combat:modify-spell-slot-daily" data-level="${lvl}" data-delta="1" data-source-key="${_escAttr(activeSrc.key)}">+ Unlock DM Slot</button>
+              </div>
+            </div>
+          `);
+        }
+      }
+      bodyInner = `<div class="calm-slots-stack">${rows.join('')}</div>`;
+    }
+
+    root.UI.Calm.Modal.update(SLOTS_ID, {
+      toolbarHtml,
+      bodyHtml: `<div class="calm-modal-scroll">${bodyInner}</div>`
+    });
+  }
+
+  function refreshSpellSlotsModal() {
+    if (isOpen(SLOTS_ID)) _renderSpellSlotsModalBody();
+  }
+
+  function openSpellSlotsModal(focusLvl, sourceKey) {
+    if (!isCalmActive()) return false;
+    _state.slots = {
+      sourceKey: sourceKey || _state.slots.sourceKey || 'spontaneous',
+      focusLvl
+    };
+    root.UI.Calm.Modal.open({
+      id: SLOTS_ID,
+      size: 'md',
+      icon: '✨',
+      title: 'Spell Slots & DM Bonuses',
+      badge: 'Calm Prep',
+      toolbarHtml: '',
+      bodyHtml: '<div class="calm-modal-scroll">Loading…</div>',
+      footerLeftHtml: '',
+      footerRightHtml: `<button type="button" class="calm-m-btn calm-m-btn-primary" data-action="calm-modal:close" data-modal-id="${SLOTS_ID}">Done</button>`
+    });
+    _renderSpellSlotsModalBody();
     return true;
   }
 
@@ -4027,12 +4193,23 @@
         _renderSettingsBodyAndFooter();
       }
     });
-    root.Actions.register('calm-set:clear-errors', () => {
+    root.Actions.register('calm-set:clear-errors', async () => {
+      const ok = (root.DnDUI && typeof root.DnDUI.confirm === 'function')
+        ? await root.DnDUI.confirm('Clear all recorded session errors?', { tone: 'danger' })
+        : true;
+      if (!ok) return;
+      try { localStorage.removeItem('dnd_error_log'); } catch (err) { if (typeof root.reportError === 'function') root.reportError('calm-set:clearErrors', err); }
+      if (typeof root.reportError === 'function') root.reportError._log = [];
       const hb = _bridges.hud || null;
-      if (hb && typeof hb.clearErrorLog === 'function') {
-        hb.clearErrorLog();
-        refreshSettingsModal();
-      }
+      if (hb && typeof hb.clearErrorLog === 'function') hb.clearErrorLog();
+      refreshSettingsModal();
+    });
+    root.Actions.register('calm-slots:source', (el, data) => {
+      if (!data?.source) return;
+      _state.slots.sourceKey = String(data.source);
+      const cb = _bridges.combat || null;
+      if (cb && typeof cb.switchModalSlotSource === 'function') cb.switchModalSlotSource(_state.slots.sourceKey);
+      else _renderSpellSlotsModalBody();
     });
     root.Actions.register('calm-set:legacy', () => {
       const hb = _bridges.hud || null;
@@ -4069,7 +4246,8 @@
       ABILITY_SCORES: ABILITY_SCORES_ID,
       PORTRAIT: PORTRAIT_ID,
       TABLE_RULES: TABLE_RULES_ID,
-      SETTINGS: SETTINGS_ID
+      SETTINGS: SETTINGS_ID,
+      SLOTS: SLOTS_ID
     },
     registerBridge,
     getBridge: (name) => _bridges[String(name)] || null,
@@ -4095,6 +4273,8 @@
     openPortraitModal,
     openTableRulesModal,
     openSettingsModal,
-    refreshSettingsModal
+    refreshSettingsModal,
+    openSpellSlotsModal,
+    refreshSpellSlotsModal
   };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -300,13 +300,6 @@ body[data-sheet-mode="build"] [data-mode-only="play"] {
   --calm-shadow-sm: none;
 }
 
-/* Keep mobile/tablet (<1024px) safely on classic responsive shell until Phase 4 */
-@media (max-width: 1023px) {
-  [data-sheet-shell="calm"] .calm-only-desktop {
-    display: none !important;
-  }
-}
-
 .rm-wiz-ico {
   width: 15px;
   height: 15px;

@@ -523,6 +523,14 @@
     // Modal: Spell Slots Manager
     function openSpellSlotsModal(focusLvl, sourceKey) {
       if (sourceKey) window.currentSpellSlotsModalSource = sourceKey;
+      const isCalmShell = Boolean(
+        window.Sheet?.shell &&
+        (typeof window.Sheet.shell.isCalmLayout === 'function' ? window.Sheet.shell.isCalmLayout() : window.Sheet.shell.isCalm?.())
+      );
+      if (isCalmShell && window.CalmModals && typeof window.CalmModals.openSpellSlotsModal === 'function') {
+        window.CalmModals.openSpellSlotsModal(focusLvl, window.currentSpellSlotsModalSource);
+        return;
+      }
       renderSpellSlotsModalRows();
       const modal = document.getElementById('modal-spell-slots-manager');
       if (modal) {
@@ -551,6 +559,9 @@
     }
 
     function renderSpellSlotsModalRows() {
+      if (window.CalmModals && typeof window.CalmModals.refreshSpellSlotsModal === 'function') {
+        window.CalmModals.refreshSpellSlotsModal();
+      }
       const container = document.getElementById('modal-spell-slots-rows');
       if (!container) return;
 
@@ -13600,7 +13611,7 @@
           type: 'combat/advanceRound',
           payload: { tickRolls },
           label: 'Next Round',
-          meta: { label: 'Next Round', cloudSync: false }
+          meta: { label: 'Next Round', cloudSync: true }
         });
         const outcome = CharStore.getLastOutcome ? CharStore.getLastOutcome() : null;
         if (outcome && Array.isArray(outcome.notes)) {
@@ -13610,6 +13621,9 @@
         if (typeof updateActionEconomyUI === 'function') updateActionEconomyUI();
         if (typeof updateRoundDisplays === 'function') updateRoundDisplays();
         renderAll({ skipRecompute: true });
+        if (typeof window !== 'undefined' && window.DnDUI && typeof window.DnDUI.notifySheetRoundChange === 'function') {
+          window.DnDUI.notifySheetRoundChange('player_advance');
+        }
       } else {
         if (!character.tactical) character.tactical = {};
         character.tactical.round = (character.tactical.round || 1) + 1;
@@ -18613,7 +18627,12 @@
     if (window.CalmModals && typeof window.CalmModals.registerBridge === 'function') {
       window.CalmModals.registerBridge('combat', {
         getActiveFormView: () => getCombatActiveFormView(),
-        assumeWildShape: (monsterId, monsterName) => assumeWildShapeForm(monsterId, monsterName)
+        assumeWildShape: (monsterId, monsterName) => assumeWildShapeForm(monsterId, monsterName),
+        getAvailableSpellSlotSources: (onlyActive) => getAvailableSpellSlotSources(onlyActive),
+        getSpellsKnownQuota: (lvl) => getSpellsKnownQuota(lvl),
+        getInitiatorInfo: () => getInitiatorInfo(),
+        getCurrentModalSlotSource: () => window.currentSpellSlotsModalSource || 'spontaneous',
+        switchModalSlotSource: (k) => switchModalSlotSource(k)
       });
     }
 

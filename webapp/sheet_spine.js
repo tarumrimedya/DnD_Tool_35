@@ -30,6 +30,7 @@
   let _rightTab = 'live';
   let _openedViaDice = false;
   let _diceOpen = false;
+  let _spineDrawerOpen = false;
   let _activeLens = 'play';
   let _booted = false;
   let _rmObserver = null;
@@ -123,13 +124,14 @@
     return Boolean(
       root.Sheet &&
       root.Sheet.shell &&
-      root.Sheet.shell.isCalm() &&
-      typeof window !== 'undefined' &&
-      window.innerWidth >= 1024
+      (typeof root.Sheet.shell.isCalmLayout === 'function'
+        ? root.Sheet.shell.isCalmLayout()
+        : root.Sheet.shell.isCalm())
     );
   }
 
   function _readPinPref() {
+    if (typeof window !== 'undefined' && window.innerWidth < 1024) return false;
     try {
       const saved = localStorage.getItem(STORAGE_RIGHT_PIN_KEY);
       if (saved === '1') return true;
@@ -155,6 +157,7 @@
     document.documentElement.dataset.calmRightPinned = _rightPinned ? '1' : '0';
     document.documentElement.dataset.calmRightTab = _rightTab;
     document.documentElement.dataset.calmDiceOpen = _diceOpen ? '1' : '0';
+    document.documentElement.dataset.calmSpineOpen = _spineDrawerOpen ? '1' : '0';
     if (!document.documentElement.style.getPropertyValue('--calm-dice-color')) {
       try {
         const dc = typeof localStorage !== 'undefined' ? (localStorage.getItem('dnd_dice_color') || '#851316') : '#851316';
@@ -169,8 +172,25 @@
     if (liveFab) liveFab.setAttribute('aria-expanded', (_rightPinned && _rightTab === 'live') ? 'true' : 'false');
   }
 
+  function _syncAuthNodes() {
+    if (typeof document === 'undefined') return;
+    const slot = document.getElementById('user-profile-slot');
+    const pill = document.getElementById('sync-status-pill');
+    const topbarAuth = document.getElementById('calm-topbar-auth');
+    const heroCtrls = document.getElementById('hero-right-controls');
+    if (_isCalmDesktop() && topbarAuth) {
+      if (pill && pill.parentElement !== topbarAuth) topbarAuth.appendChild(pill);
+      if (slot && slot.parentElement !== topbarAuth) topbarAuth.appendChild(slot);
+    } else if (heroCtrls) {
+      if (slot && slot.parentElement !== heroCtrls) heroCtrls.prepend(slot);
+      const toggleRow = heroCtrls.querySelector('[data-action="calm:toggle-shell"]')?.parentElement;
+      if (pill && toggleRow && pill.parentElement !== toggleRow) toggleRow.prepend(pill);
+    }
+  }
+
   function _syncOwnership() {
     if (!root.Sheet || !root.Sheet.regions) return;
+    _syncAuthNodes();
     if (_isCalmDesktop()) {
       root.Sheet.regions.claim('hud', 'sheet_spine');
       root.Sheet.regions.claim('abilities', 'sheet_spine');
@@ -183,8 +203,37 @@
   }
 
   // ---------------------------------------------------------------------------
-  // 1. Topbar (Hub, 4 Equal Lenses, Notes / Theme / Settings)
+  // 1. Topbar (Hub, 4 Equal Lenses, Auth/Sync, Notes / Theme / Settings)
   // ---------------------------------------------------------------------------
+  function renderMobileNav() {
+    const mob = typeof document !== 'undefined' ? document.getElementById('calm-mobile-nav') : null;
+    if (!mob) return;
+    const lenses = [
+      { id: 'play', icon: '⚔️', label: 'Play' },
+      { id: 'prep', icon: '☀️', label: 'Prep' },
+      { id: 'gear', icon: '🎒', label: 'Gear' },
+      { id: 'build', icon: '🛠️', label: 'Build' }
+    ];
+    const html = `
+      ${lenses.map(l => `
+        <button type="button" role="tab" aria-selected="${_activeLens === l.id && !_spineDrawerOpen ? 'true' : 'false'}"
+          class="calm-mob-tab${_activeLens === l.id && !_spineDrawerOpen ? ' active' : ''}"
+          data-action="calm:lens" data-lens="${_escAttr(l.id)}">
+          <span class="calm-mob-ico" aria-hidden="true">${l.icon}</span>
+          <span class="calm-mob-lbl">${_escHtml(l.label)}</span>
+        </button>
+      `).join('')}
+      <button type="button"
+        class="calm-mob-tab${_spineDrawerOpen ? ' active' : ''}"
+        data-action="calm:spine-toggle"
+        aria-expanded="${_spineDrawerOpen ? 'true' : 'false'}">
+        <span class="calm-mob-ico" aria-hidden="true">👤</span>
+        <span class="calm-mob-lbl">Vitals</span>
+      </button>
+    `;
+    _patchCachedEl(mob, 'mobile-nav', html);
+  }
+
   function renderTopbar() {
     const bar = typeof document !== 'undefined' ? document.getElementById('calm-topbar') : null;
     if (!bar) return;
@@ -199,33 +248,51 @@
       { id: 'build', icon: '🛠️', label: 'Build' }
     ];
 
-      const hasLiveResult = Boolean(root.Sheet && root.Sheet.results && typeof root.Sheet.results.getLast === 'function' && root.Sheet.results.getLast());
-      const isDockOpen = Boolean(_rightPinned || _diceOpen);
-      const d20BtnSvg = '<svg class="calm-tb-dice-ico" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><polygon points="50,4 90,27 90,73 50,96 10,73 10,27" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="6" stroke-linejoin="round"/><polygon points="28,33 72,33 50,73" fill="currentColor" fill-opacity="0.32" stroke="currentColor" stroke-width="5" stroke-linejoin="round"/><line x1="28" y1="33" x2="50" y2="4" stroke="currentColor" stroke-width="4.5"/><line x1="72" y1="33" x2="50" y2="4" stroke="currentColor" stroke-width="4.5"/><text x="50" y="58" text-anchor="middle" fill="currentColor" font-size="22" font-weight="900" font-family="system-ui, sans-serif">20</text></svg>';
+    const hasLiveResult = Boolean(root.Sheet && root.Sheet.results && typeof root.Sheet.results.getLast === 'function' && root.Sheet.results.getLast());
+    const isDockOpen = Boolean(_rightPinned || _diceOpen);
+    const d20BtnSvg = '<svg class="calm-tb-dice-ico" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><polygon points="50,4 90,27 90,73 50,96 10,73 10,27" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="6" stroke-linejoin="round"/><polygon points="28,33 72,33 50,73" fill="currentColor" fill-opacity="0.32" stroke="currentColor" stroke-width="5" stroke-linejoin="round"/><line x1="28" y1="33" x2="50" y2="4" stroke="currentColor" stroke-width="4.5"/><line x1="72" y1="33" x2="50" y2="4" stroke="currentColor" stroke-width="4.5"/><text x="50" y="58" text-anchor="middle" fill="currentColor" font-size="22" font-weight="900" font-family="system-ui, sans-serif">20</text></svg>';
 
-      const topbarHtml = `
-      <div class="calm-tb-left">
-        <a href="hub.html" class="calm-tb-btn" title="Return to Campaign Hub">≡ Hub</a>
-      </div>
-      <nav class="calm-lens-nav" role="tablist" aria-label="Sheet lenses">
-        ${lenses.map(l => `
-          <button type="button" role="tab" aria-selected="${_activeLens === l.id ? 'true' : 'false'}"
-            class="calm-lens-tab ${_activeLens === l.id ? 'active' : ''}"
-            data-action="calm:lens" data-lens="${_escAttr(l.id)}">
-            <span aria-hidden="true">${l.icon}</span>
-            <span>${_escHtml(l.label)}</span>
-          </button>
-        `).join('')}
-      </nav>
-      <div class="calm-tb-right">
-        <button type="button" id="calm-dice-fab" class="calm-tb-btn calm-tb-dice${isDockOpen ? ' active' : ''}" data-action="calm:dice-toggle" aria-expanded="${isDockOpen ? 'true' : 'false'}" title="Open Live Roll Log &amp; 3D Dice Tray">
-          ${d20BtnSvg}<span>Dice &amp; Logs</span>${hasLiveResult && !isDockOpen ? '<span class="calm-live-dot" aria-hidden="true"></span>' : ''}
-        </button>
-        <button type="button" class="calm-tb-btn" data-action="hud:open-quest-notebook" title="Open Quest Logs &amp; Mindmap">📝 Notes</button>
-        <button type="button" class="calm-tb-btn" data-action="hud:open-settings-modal" title="Settings, Theme (${_escAttr(themeLabel)}) &amp; Dice Speed">⚙️</button>
-      </div>
+    const leftEl = document.getElementById('calm-topbar-left');
+    const navEl = document.getElementById('calm-topbar-nav');
+    const actionsEl = document.getElementById('calm-topbar-actions');
+
+    const leftHtml = `
+      <a href="hub.html" class="calm-tb-btn" title="Return to Campaign Hub">≡ <span class="calm-tb-lbl">Hub</span></a>
+      <button type="button" class="calm-tb-btn calm-mobile-only${_spineDrawerOpen ? ' active' : ''}" data-action="calm:spine-toggle" aria-expanded="${_spineDrawerOpen ? 'true' : 'false'}" title="Character Vitals &amp; Stats">👤 <span class="calm-tb-lbl">Stats</span></button>
     `;
-    _patchCachedEl(bar, 'topbar', topbarHtml);
+    const navHtml = lenses.map(l => `
+      <button type="button" role="tab" aria-selected="${_activeLens === l.id ? 'true' : 'false'}"
+        class="calm-lens-tab ${_activeLens === l.id ? 'active' : ''}"
+        data-action="calm:lens" data-lens="${_escAttr(l.id)}">
+        <span aria-hidden="true">${l.icon}</span>
+        <span>${_escHtml(l.label)}</span>
+      </button>
+    `).join('');
+    const actionsHtml = `
+      <button type="button" id="calm-dice-fab" class="calm-tb-btn calm-tb-dice${isDockOpen ? ' active' : ''}" data-action="calm:dice-toggle" aria-expanded="${isDockOpen ? 'true' : 'false'}" title="Open Live Roll Log &amp; 3D Dice Tray">
+        ${d20BtnSvg}<span class="calm-tb-lbl">Dice &amp; Logs</span>${hasLiveResult && !isDockOpen ? '<span class="calm-live-dot" aria-hidden="true"></span>' : ''}
+      </button>
+      <button type="button" class="calm-tb-btn" data-action="hud:open-quest-notebook" title="Open Quest Logs &amp; Mindmap">📝 <span class="calm-tb-lbl">Notes</span></button>
+      <button type="button" class="calm-tb-btn" data-action="hud:open-settings-modal" title="Settings, Theme (${_escAttr(themeLabel)}) &amp; Dice Speed">⚙️</button>
+    `;
+
+    if (leftEl && navEl && actionsEl) {
+      _patchCachedEl(leftEl, 'topbar-left', leftHtml);
+      _patchCachedEl(navEl, 'topbar-nav', navHtml);
+      _patchCachedEl(actionsEl, 'topbar-actions', actionsHtml);
+    } else {
+      const topbarHtml = `
+        <div id="calm-topbar-left" class="calm-tb-left">${leftHtml}</div>
+        <nav id="calm-topbar-nav" class="calm-lens-nav" role="tablist" aria-label="Sheet lenses">${navHtml}</nav>
+        <div id="calm-topbar-right" class="calm-tb-right">
+          <div id="calm-topbar-auth" class="calm-tb-auth"></div>
+          <div id="calm-topbar-actions" class="calm-tb-actions">${actionsHtml}</div>
+        </div>
+      `;
+      _patchCachedEl(bar, 'topbar', topbarHtml);
+    }
+    _syncAuthNodes();
+    renderMobileNav();
   }
 
   // ---------------------------------------------------------------------------
@@ -610,7 +677,53 @@
     _patchCachedEl(document.getElementById('calm-spine-defense-slot'), 'defense', defenseSlotHtml);
     _patchCachedEl(document.getElementById('calm-spine-effects-slot'), 'effects', effectsSlotHtml);
 
+    renderMobileVitals(view, doc, derived, pName, pBadge, pAvatar, acTotal, hpState);
     renderRightRail();
+  }
+
+  function renderMobileVitals(viewArg, docArg, derivedArg, nameArg, badgeArg, avatarArg, acArg, hpStateArg) {
+    const strip = typeof document !== 'undefined' ? document.getElementById('calm-mobile-vitals') : null;
+    if (!strip) return;
+    const view = viewArg || _getEntityView();
+    const doc = docArg || _getDoc();
+    const derived = derivedArg || _getDerived();
+    const hp = (view && view.hp) || { current: 10, max: 10, temp: 0 };
+    const hpState = hpStateArg || _resolveHpState(hp);
+    const pName = nameArg || (view && view.name) || (doc && doc.name) || 'Hero';
+    const levelNum = (derived && derived.meta && derived.meta.level) || (doc && doc.level) || 1;
+    const pBadge = badgeArg || (view && view.isCompanion ? 'Comp.' : `Lv ${levelNum}`);
+    const pAvatar = avatarArg !== undefined ? avatarArg : ((doc && (doc.portrait || doc.avatarUrl || doc.portraitUrl)) ? String(doc.portrait || doc.avatarUrl || doc.portraitUrl) : '');
+    const acTotal = acArg !== undefined ? acArg : (Number(view?.ac?.total) || 10);
+    const initTotal = (typeof derived?.combat?.initiative === 'number' && Number.isFinite(derived.combat.initiative))
+      ? derived.combat.initiative
+      : (Number(derived?.initiative?.total ?? derived?.initiative ?? doc?.initiative ?? 0) || 0);
+    const saves = view?.saves || { fort: 0, ref: 0, will: 0 };
+
+    const avatarThumb = pAvatar
+      ? `<img class="calm-mv-avatar" src="${_escAttr(pAvatar)}" alt="${_escAttr(pName)}" />`
+      : `<span class="calm-mv-avatar is-empty">${_escHtml(String(pName).charAt(0).toUpperCase() || 'H')}</span>`;
+
+    const html = `
+      <div class="calm-mv-left">
+        <button type="button" class="calm-mv-ident" data-action="calm:spine-toggle" title="Open Character Vitals &amp; Ability Scores">
+          ${avatarThumb}
+          <span class="calm-mv-name">${_escHtml(pName)}</span>
+          <span class="calm-spine-lvl-pill calm-num">${_escHtml(pBadge)}</span>
+          <span class="calm-mv-chev" aria-hidden="true">▾</span>
+        </button>
+      </div>
+      <div class="calm-mv-chips calm-num">
+        <button type="button" class="calm-mv-chip is-hp calm-hp-tone-${_escAttr(hpState.tone)}" data-action="calm:spine-toggle" title="HP ${hp.current}/${hp.max}">
+          <span>💚 ${hp.current}/${hp.max}${hp.temp > 0 ? ` +${hp.temp}` : ''}</span>
+        </button>
+        <span class="calm-mv-chip" title="Armor Class">🛡️ AC ${acTotal}</span>
+        <button type="button" class="calm-mv-chip calm-rollable" data-action="hud:roll-initiative" title="Roll Initiative">Init ${_escHtml(_fmtSigned(initTotal))}</button>
+        <button type="button" class="calm-mv-chip calm-rollable" data-action="calm:roll-save" data-save-key="Fortitude" title="Roll Fortitude Save">F ${_escHtml(_fmtSigned(saves.fort))}</button>
+        <button type="button" class="calm-mv-chip calm-rollable" data-action="calm:roll-save" data-save-key="Reflex" title="Roll Reflex Save">R ${_escHtml(_fmtSigned(saves.ref))}</button>
+        <button type="button" class="calm-mv-chip calm-rollable" data-action="calm:roll-save" data-save-key="Will" title="Roll Will Save">W ${_escHtml(_fmtSigned(saves.will))}</button>
+      </div>
+    `;
+    _patchCachedEl(strip, 'mobile-vitals', html);
   }
 
   let _expandedResultId = '';
@@ -1051,11 +1164,37 @@
       const lens = (data && data.lens) || 'play';
       const tabId = LENS_TO_TAB[lens] || 'tab-combat';
       _activeLens = lens;
+      _spineDrawerOpen = false;
+      if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+        _rightPinned = false;
+        _diceOpen = false;
+      }
       _syncDatasetFlags();
       renderTopbar();
       if (typeof root.switchTab === 'function') {
         root.switchTab(tabId);
       }
+    });
+
+    root.Actions.register('calm:spine-toggle', () => {
+      _spineDrawerOpen = !_spineDrawerOpen;
+      if (_spineDrawerOpen && typeof window !== 'undefined' && window.innerWidth < 1024) {
+        _rightPinned = false;
+        _diceOpen = false;
+      }
+      _syncDatasetFlags();
+      renderTopbar();
+    });
+
+    root.Actions.register('calm:drawer-close', () => {
+      _spineDrawerOpen = false;
+      if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+        _rightPinned = false;
+        _diceOpen = false;
+      }
+      _syncDatasetFlags();
+      renderTopbar();
+      renderRightRail();
     });
 
     root.Actions.register('calm:theme-menu', (el) => {
@@ -1309,6 +1448,9 @@
       } else {
         _openedViaDice = true;
         _rightPinned = true;
+        if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+          _spineDrawerOpen = false;
+        }
         if (!_rightTab) _rightTab = 'live';
         _diceOpen = _rightTab === 'dice';
         _writePinPref(true);
@@ -1327,8 +1469,14 @@
     if (!tabId) return;
     if (tabId === 'tab-dice' && _isCalmDesktop()) {
       _diceOpen = true;
+      if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+        _spineDrawerOpen = false;
+        _rightPinned = true;
+        _rightTab = 'dice';
+      }
       _syncDatasetFlags();
       renderTopbar();
+      renderRightRail();
       if (typeof root.initDiceColor === 'function') root.initDiceColor();
       if (typeof root.renderCustomTemplates === 'function') root.renderCustomTemplates();
       if (typeof root.renderDiceHistory === 'function') root.renderDiceHistory();
@@ -1337,6 +1485,11 @@
     const mapped = TAB_TO_LENS[tabId];
     if (mapped) {
       _activeLens = mapped;
+      _spineDrawerOpen = false;
+      if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+        _rightPinned = false;
+        _diceOpen = false;
+      }
       _syncDatasetFlags();
       renderTopbar();
       if (mapped === 'play' && root.Sheet && root.Sheet.play && typeof root.Sheet.play.scheduleRender === 'function') {
@@ -1414,12 +1567,20 @@
       }
 
       if (ev.key === 'Escape') {
+        if (_spineDrawerOpen) { _spineDrawerOpen = false; _syncDatasetFlags(); renderTopbar(); return; }
         if (_hpPopoverOpen) { _hpPopoverOpen = false; renderSpine(); return; }
         if (!_spinePopover) {
           const pop = document.getElementById('calm-popover');
           if (pop && !pop.hidden) { _closePopover(); return; }
         }
-        if (_diceOpen) { _diceOpen = false; _syncDatasetFlags(); renderTopbar(); return; }
+        if (_diceOpen || (_rightPinned && typeof window !== 'undefined' && window.innerWidth < 1024)) {
+          _diceOpen = false;
+          if (typeof window !== 'undefined' && window.innerWidth < 1024) _rightPinned = false;
+          _syncDatasetFlags();
+          renderTopbar();
+          renderRightRail();
+          return;
+        }
         return;
       }
 
@@ -1445,11 +1606,30 @@
     });
 
     window.addEventListener('resize', () => {
+      if (typeof window !== 'undefined' && window.innerWidth < 1024 && (_rightPinned || _diceOpen)) {
+        _rightPinned = false;
+        _diceOpen = false;
+        _syncDatasetFlags();
+      }
+      if (typeof window !== 'undefined' && window.innerWidth >= 1024 && _spineDrawerOpen) {
+        _spineDrawerOpen = false;
+        _syncDatasetFlags();
+      }
       _syncOwnership();
       if (_isCalmDesktop()) {
         _scheduleSpineRender();
       }
     });
+
+    if (root.Sheet && root.Sheet.shell && typeof root.Sheet.shell.onModeChange === 'function') {
+      root.Sheet.shell.onModeChange(() => {
+        _syncOwnership();
+        if (_isCalmDesktop()) {
+          renderTopbar();
+          renderSpine();
+        }
+      });
+    }
 
     renderTopbar();
     renderSpine();

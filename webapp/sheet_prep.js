@@ -121,9 +121,9 @@
     return Boolean(
       root.Sheet &&
       root.Sheet.shell &&
-      root.Sheet.shell.isCalm() &&
-      typeof window !== 'undefined' &&
-      window.innerWidth >= 1024
+      (typeof root.Sheet.shell.isCalmLayout === 'function'
+        ? root.Sheet.shell.isCalmLayout()
+        : root.Sheet.shell.isCalm())
     );
   }
 
@@ -652,6 +652,7 @@
             <span class="calm-prep-vital calm-num">CL ${_escHtml(info.cl)} · ${_escHtml(info.statKey)} ${_escHtml(_fmtSigned(info.statMod))} · ASF ${_escHtml(ignoreAsf ? '0%' : `${asf}%`)}</span>
           </div>
           <div class="calm-prep-head-right">
+            <button type="button" class="calm-tool-btn calm-tool-btn-sm" data-action="spells:open-slots-modal" data-discipline="spontaneous" title="Spell Slot &amp; DM Bonus Manager">⚙️ Slots</button>
             <button type="button" class="calm-tool-btn calm-tool-btn-sm" data-action="spells:open-spont-picker">+ Learn</button>
             <button type="button" class="calm-collapse-btn" data-action="prep:toggle-collapse" data-card="spontaneous" aria-expanded="${isCollapsed ? 'false' : 'true'}">${_escHtml(colLbl)}</button>
           </div>
@@ -803,6 +804,7 @@
           </div>
           <div class="calm-prep-head-right">
             ${paneToggleHtml}
+            <button type="button" class="calm-tool-btn calm-tool-btn-sm" data-action="spells:open-slots-modal" data-discipline="prepared" title="Spell Slot &amp; DM Bonus Manager">⚙️ Slots</button>
             <button type="button" class="calm-tool-btn calm-tool-btn-sm" data-action="spells:open-prepared-picker">+ Prep</button>
             <button type="button" class="calm-collapse-btn" data-action="prep:toggle-collapse" data-card="prepared" aria-expanded="${isCollapsed ? 'false' : 'true'}">${_escHtml(colLbl)}</button>
           </div>
@@ -842,6 +844,52 @@
     const allLvls = Array.from(new Set([...unlockedLvls, ...spellLvls])).sort((a, b) => a - b);
     const { isCollapsed, label: colLbl } = _getCollapseHeadAttrs('divine', isFirst);
     const hasDomains = doms.length > 0;
+    const turnInfo = (root.RuleEngine && typeof root.RuleEngine.getTurnUndeadAndDomainPowers === 'function')
+      ? root.RuleEngine.getTurnUndeadAndDomainPowers(doc)
+      : { hasTurnUndead: false, activeDomainPowers: [], elementalTurningPools: [] };
+    const domainPowerUses = doc?.spellcasting?.domainPowerUses || {};
+
+    let divinePowersHtml = '';
+    if (turnInfo.hasTurnUndead || (turnInfo.elementalTurningPools || []).length > 0 || (turnInfo.activeDomainPowers || []).length > 0) {
+      const turnUsed = Math.max(0, Number(doc?.spellcasting?.turnUndeadUsed) || 0);
+      const turnMax = turnInfo.maxDailyTurns || 0;
+      const turnRem = Math.max(0, turnMax - turnUsed);
+      const energyChannel = (doc?.spellcasting?.energyChannel === 'negative') ? 'negative' : 'positive';
+      const isRebuke = energyChannel === 'negative';
+      const turnTitle = isRebuke ? 'Rebuke / Command Undead' : 'Turn / Destroy Undead';
+      const bonusSrc = (turnInfo.turningBonusSources || []).length > 0 ? ` • Bonuses: ${turnInfo.turningBonusSources.join(', ')}` : '';
+      const turnBtn = turnInfo.hasTurnUndead ? `
+        <button type="button" class="calm-divine-power-btn calm-rollable ${isRebuke ? 'is-rebuke' : 'is-turn'}" data-action="spells:roll-turn-undead" data-pool-id="undead" ${turnRem <= 0 ? 'disabled' : ''} title="${_escAttr(`${turnTitle}: Check ${turnInfo.turningCheckFormula || '1d20'}, Damage ${turnInfo.turningDamageFormula || '2d6'} HD (Cleric Lvl ${turnInfo.effectiveTurningLevel || 1})${bonusSrc}`)}">
+          <span>${isRebuke ? '💀' : '☀️'}</span>
+          <span>${isRebuke ? 'Rebuke Undead' : 'Turn Undead'}</span>
+          <span class="calm-divine-power-cnt calm-num">${_escHtml(turnRem)}/${_escHtml(turnMax)}</span>
+        </button>
+      ` : '';
+      const elemBtns = (turnInfo.elementalTurningPools || []).map(ep => {
+        const used = Math.max(0, Number(domainPowerUses[ep.id]) || 0);
+        const rem = Math.max(0, (ep.maxUses || 0) - used);
+        return `
+          <button type="button" class="calm-divine-power-btn calm-rollable" data-action="spells:roll-turn-undead" data-pool-id="${_escAttr(ep.id)}" ${rem <= 0 ? 'disabled' : ''} title="${_escAttr(`${ep.domain || ''} Domain Turning`)}">
+            <span>${ep.icon || '✨'}</span>
+            <span>${_escHtml(ep.label || 'Turn')}</span>
+            <span class="calm-divine-power-cnt calm-num">${_escHtml(rem)}/${_escHtml(ep.maxUses || 0)}</span>
+          </button>
+        `;
+      }).join('');
+      const powerBtns = (turnInfo.activeDomainPowers || []).map(pw => {
+        const used = Math.max(0, Number(domainPowerUses[pw.id]) || 0);
+        const rem = Math.max(0, (pw.maxUses || 0) - used);
+        const unit = pw.unitLabel === 'rds/day' ? ' rds' : '';
+        return `
+          <button type="button" class="calm-divine-power-btn" data-action="spells:activate-domain-power" data-power-id="${_escAttr(pw.id)}" ${rem <= 0 ? 'disabled' : ''} title="${_escAttr(`${pw.domain || ''} Domain (${pw.actionType || 'Std'}): ${pw.summary || ''}`)}">
+            <span>${pw.icon || '⚜️'}</span>
+            <span>${_escHtml(pw.name || 'Domain Power')}</span>
+            <span class="calm-divine-power-cnt calm-num">${_escHtml(rem)}/${_escHtml(pw.maxUses || 0)}${_escHtml(unit)}</span>
+          </button>
+        `;
+      }).join('');
+      divinePowersHtml = `<div class="calm-divine-powers-strip">${turnBtn}${elemBtns}${powerBtns}</div>`;
+    }
 
     let bodyHtml = '';
     if (!isCollapsed) {
@@ -878,7 +926,8 @@
 
       bodyHtml = `
         <div class="calm-prep-card-body">
-          ${groupsHtml || '<div class="calm-empty-note">No divine spells prepared yet.</div>'}
+          ${divinePowersHtml}
+          ${groupsHtml || (divinePowersHtml ? '' : '<div class="calm-empty-note">No divine spells prepared yet.</div>')}
         </div>
       `;
     }
@@ -893,6 +942,7 @@
             ${acfChip}
           </div>
           <div class="calm-prep-head-right">
+            <button type="button" class="calm-tool-btn calm-tool-btn-sm" data-action="spells:open-slots-modal" data-discipline="divine" title="Spell Slot &amp; DM Bonus Manager">⚙️ Slots</button>
             <button type="button" class="calm-tool-btn calm-tool-btn-sm" data-action="spells:open-divine-picker" data-level="1" data-domain="false">+ Prep</button>
             <button type="button" class="calm-collapse-btn" data-action="prep:toggle-collapse" data-card="divine" aria-expanded="${isCollapsed ? 'false' : 'true'}">${_escHtml(colLbl)}</button>
           </div>
@@ -2012,9 +2062,35 @@
           items.push(`<button type="button" class="calm-pop-menu-btn" data-action="spells:cast-cleric-spontaneous" data-idx="${_escAttr(resolvedIdx)}"><span>✨ Convert: ${_escHtml(convInfo.shortLabel)}</span></button>`);
         }
       }
+      const routines = Array.isArray(doc?.spellcasting?.morningRoutines) ? doc.spellcasting.morningRoutines : [];
+      const spNorm = String(sp.name || '').toLowerCase().trim();
+      const existingRoutine = routines.find(r => r && String(r.spellName || '').toLowerCase().trim() === spNorm);
+      items.push(`<button type="button" class="calm-pop-menu-btn" data-action="prep:toggle-routine" data-menu-routine="1" data-discipline="${_escAttr(disc)}" data-idx="${_escAttr(resolvedIdx)}" data-spell-name="${_escAttr(sp.name || '')}" data-level="${_escAttr(_getSpellMmInfo(sp).effectiveSlotLevel)}"><span>☀️ ${existingRoutine ? 'Remove from Routine' : 'Add to Morning Routine'}</span></button>`);
       const delAction = disc === 'prepared' ? 'spells:delete-prepared' : (disc === 'divine' ? 'spells:delete-divine' : 'spells:delete-known');
       items.push(`<button type="button" class="calm-pop-menu-btn" data-action="${_escAttr(delAction)}" data-idx="${_escAttr(resolvedIdx)}"><span>🗑️ Remove</span></button>`);
       _showPopover(el, sp.name || 'Spell Options', `<div class="calm-pop-menu-list">${items.join('')}</div>`);
+    });
+
+    root.Actions.register('prep:toggle-routine', (_el, data) => {
+      _closePopover();
+      const doc = _getDoc();
+      const spName = String(data?.spellName || '').trim();
+      const discipline = String(data?.discipline || 'prepared').trim();
+      const slotLevel = Number(data?.level) || 0;
+      const routines = Array.isArray(doc?.spellcasting?.morningRoutines) ? doc.spellcasting.morningRoutines : [];
+      const existingRoutine = routines.find(r => r && String(r.spellName || '').toLowerCase().trim() === spName.toLowerCase());
+      if (existingRoutine && root.CharStore && typeof root.CharStore.dispatch === 'function') {
+        root.CharStore.dispatch({
+          type: 'spells/removeRoutine',
+          payload: { id: existingRoutine.id },
+          meta: { label: `Remove Morning Routine: ${spName}` }
+        });
+        if (typeof root.renderAll === 'function') root.renderAll({ skipRecompute: true });
+      } else if (typeof document !== 'undefined') {
+        document.dispatchEvent(new CustomEvent('e6:open-modal', {
+          detail: { kind: 'routine', preset: { spellName: spName, discipline, slotLevel } }
+        }));
+      }
     });
 
     root.Actions.register('prep:sb-more', (el, data, ev) => {

@@ -71,6 +71,7 @@ const CORE_FILES = [
   'sheet_modals.js',
   'dev_review_notes.js',
   'styles/sheet_shell.css',
+  'styles/hub_calm.css',
   'ui_components.js',
   'rule_master.js',
   'rule_master_ai_schema.json',

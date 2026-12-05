@@ -23852,6 +23852,427 @@ const RuleEngine = {
       });
     }
     return Array.from(chunks).sort();
+  },
+
+  /** Canonical shared Combat Round / Encounter engine for Sheet (`CharStore`) and Hub. */
+  combatRound: {
+    ensureCombatActionStructures(doc) {
+      if (!doc || typeof doc !== 'object') return;
+      if (!doc.tactical || typeof doc.tactical !== 'object') {
+        doc.tactical = {};
+      }
+      if (!doc.tactical.spentActions || typeof doc.tactical.spentActions !== 'object') {
+        const ae = doc.actionEconomy || {};
+        doc.tactical.spentActions = {
+          standard: ae.standard === false || ae.standard === 'spent',
+          move: ae.move === false || ae.move === 'spent',
+          swift: ae.swift === false || ae.swift === 'spent',
+          immediate: ae.immediate === false || ae.immediate === 'spent',
+          swiftLockedNextTurn: false
+        };
+      }
+      if (!doc.actionEconomy || typeof doc.actionEconomy !== 'object') {
+        doc.actionEconomy = {
+          standard: !doc.tactical.spentActions.standard,
+          move: !doc.tactical.spentActions.move,
+          swift: !doc.tactical.spentActions.swift,
+          immediate: !doc.tactical.spentActions.immediate
+        };
+      }
+    },
+
+    syncActionEconomyFromSpent(doc) {
+      this.ensureCombatActionStructures(doc);
+      const sp = doc.tactical.spentActions;
+      doc.actionEconomy = {
+        standard: !sp.standard,
+        move: !sp.move,
+        swift: !sp.swift,
+        immediate: !sp.immediate
+      };
+    },
+
+    getEffectiveHealCap(doc, maxHp) {
+      const m = Math.max(1, Number(maxHp) || 1);
+      const locked = (doc && doc.spellcasting && doc.spellcasting.matrix && doc.spellcasting.matrix.active)
+        ? Math.max(0, Math.floor(Number(doc.spellcasting.matrix.lockedDamage) || 0))
+        : 0;
+      return Math.max(0, m - locked);
+    },
+
+    ensureSpellE6Structures(doc) {
+      if (!doc) return;
+      if (!doc.spellcasting || typeof doc.spellcasting !== 'object') doc.spellcasting = {};
+      if (!Array.isArray(doc.spellcasting.routines)) doc.spellcasting.routines = [];
+      if (!Array.isArray(doc.spellcasting.contingencies)) doc.spellcasting.contingencies = [];
+      if (doc.spellcasting.matrix === undefined) doc.spellcasting.matrix = null;
+      if (!Array.isArray(doc.combatTimers)) doc.combatTimers = [];
+      if (Array.isArray(doc.periodicHpEffects) && doc.periodicHpEffects.length > 0) {
+        const curRound = Number(doc.tactical?.round || doc.encounterRound) || 1;
+        doc.periodicHpEffects.forEach((eff, idx) => {
+          if (!eff || !eff.name) return;
+          const legacyId = eff.id || `legacy_hp_${idx}_${String(eff.name).toLowerCase().replace(/[^a-z0-9]+/g, '_')}`;
+          if (!doc.combatTimers.some(t => t && t.id === legacyId)) {
+            const rLeft = (eff.roundsLeft !== null && eff.roundsLeft !== undefined) ? Math.max(1, Number(eff.roundsLeft) || 1) : null;
+            doc.combatTimers.push({
+              id: legacyId,
+              name: eff.name,
+              kind: 'periodic',
+              intervalRounds: 1,
+              nextTickRound: curRound + 1,
+              endRound: rLeft !== null ? (curRound + rLeft) : null,
+              hpEffect: eff.type === 'heal' ? 'heal' : 'damage',
+              formula: String(eff.amount || '1'),
+              source: 'Periodic HP'
+            });
+          }
+        });
+        doc.periodicHpEffects = [];
+      }
+    },
+
+    getBuffTempHpAmount(b, payloadTemp = 0) {
+      if (!b || typeof b !== 'object') return Math.max(0, Number(payloadTemp) || 0);
+      return Math.max(
+        0,
+        Number(payloadTemp) || 0,
+        Number(b.grantedTempHp) || 0,
+        Number(b.tempHpGranted) || 0,
+        Number(b.tempHp) || 0,
+        Number(b.ruleFlags?.tempHp) || 0
+      );
+    },
+
+    subtractBuffTempHpContribution(doc, b, payloadTemp = 0) {
+      if (!doc || !doc.hp || !b) return;
+      const curTemp = Math.max(0, Number(doc.hp.temp) || 0);
+      if (curTemp <= 0) return;
+      const contrib = Number.isFinite(Number(b._tempHpDelta))
+        ? Math.max(0, Number(b._tempHpDelta))
+        : this.getBuffTempHpAmount(b, payloadTemp);
+      if (contrib > 0) {
+        doc.hp.temp = Math.max(0, curTemp - contrib);
+      }
+    },
+
+    resetPowerUsesOnDoc(doc, modes) {
+      if (!doc || !doc.powerUses || typeof doc.powerUses !== 'object') return;
+      Object.keys(doc.powerUses).forEach((k) => {
+        const rec = doc.powerUses[k];
+        const mode = rec && typeof rec === 'object' ? rec.mode : '';
+        if (!mode || modes.indexOf(mode) >= 0) delete doc.powerUses[k];
+      });
+    },
+
+    advanceTimersRoundOnDoc(doc, tickRolls = null) {
+      this.ensureSpellE6Structures(doc);
+      const notes = [];
+      const timerTriggers = [];
+      const rollsMap = (tickRolls && typeof tickRolls === 'object') ? tickRolls : {};
+      const curRound = Number(doc.tactical?.round || doc.encounterRound) || 1;
+      const nextTimers = [];
+      doc.combatTimers.forEach(t => {
+        if (!t) return;
+        const kind = t.kind || 'periodic';
+        let expired = false;
+        if (kind === 'periodic') {
+          const nextTick = Number(t.nextTickRound) || curRound;
+          if (curRound >= nextTick) {
+            const rollVal = rollsMap[t.id];
+            const numericVal = Number.isFinite(Number(rollVal?.total ?? rollVal))
+              ? Math.max(0, Math.floor(Number(rollVal?.total ?? rollVal)))
+              : (Number.isFinite(Number(t.formula)) ? Math.max(0, Math.floor(Number(t.formula))) : 0);
+            const rollDesc = rollVal && rollVal.rollDesc ? ` [${rollVal.rollDesc}]` : '';
+            if (t.hpEffect === 'damage' && numericVal > 0 && doc.hp) {
+              doc.hp.current = Math.max(-10, (Number(doc.hp.current) || 0) - numericVal);
+              doc.hp._lastPlayerChangeTs = Math.max(Date.now(), (Number(doc.hp._lastDmUpdateTs) || 0) + 100);
+              notes.push(`💥 ${t.name}: -${numericVal} HP${rollDesc}`);
+            } else if (t.hpEffect === 'heal' && numericVal > 0 && doc.hp) {
+              const maxHp = Number(doc.hp.max) || 1;
+              const healCap = this.getEffectiveHealCap(doc, maxHp);
+              const prevHp = Number(doc.hp.current) || 0;
+              doc.hp.current = prevHp < healCap ? Math.min(healCap, prevHp + numericVal) : prevHp;
+              doc.hp._lastPlayerChangeTs = Math.max(Date.now(), (Number(doc.hp._lastDmUpdateTs) || 0) + 100);
+              notes.push(`💚 ${t.name}: +${numericVal} HP${rollDesc}`);
+            } else {
+              notes.push(`⏱️ ${t.name} triggered${t.formula ? ` (${t.formula})` : ''}`);
+            }
+            timerTriggers.push({ id: t.id, name: t.name, kind, formula: t.formula || '', hpEffect: t.hpEffect || null, total: numericVal, rollDesc });
+            t.nextTickRound = curRound + Math.max(1, Math.floor(Number(t.intervalRounds) || 1));
+          }
+          if (t.endRound !== null && t.endRound !== undefined && curRound >= Number(t.endRound)) {
+            expired = true;
+            notes.push(`⌛ ${t.name} expired`);
+          }
+        } else if (kind === 'delayed') {
+          if (t.endRound !== null && t.endRound !== undefined && curRound >= Number(t.endRound)) {
+            expired = true;
+            notes.push(`💥 ${t.name} detonated!`);
+            timerTriggers.push({ id: t.id, name: t.name, kind, formula: t.formula || '', dc: t.dc || null });
+          }
+        } else if (kind === 'sustained') {
+          if (t.endRound !== null && t.endRound !== undefined && curRound >= Number(t.endRound)) {
+            expired = true;
+            notes.push(`⌛ ${t.name} expired`);
+          }
+        }
+        if (!expired) nextTimers.push(t);
+      });
+      doc.combatTimers = nextTimers;
+
+      const mat = doc.spellcasting.matrix;
+      if (mat && mat.active && typeof mat.remainingRounds === 'number') {
+        mat.remainingRounds = Math.max(0, mat.remainingRounds - 1);
+        if (mat.remainingRounds <= 0) {
+          notes.push(`🔷 ${mat.name || 'Spell Matrix'} expired (backlash HP unlocked)`);
+          doc.spellcasting.matrix = null;
+        }
+      }
+      return { notes, timerTriggers };
+    },
+
+    advanceOnDoc(doc, opts = {}) {
+      if (!doc || typeof doc !== 'object') return { status: 'invalid', round: 1, notes: [], timerTriggers: [] };
+      this.ensureCombatActionStructures(doc);
+      this.ensureSpellE6Structures(doc);
+      doc.tactical.round = (Number(doc.tactical.round || doc.encounterRound) || 1) + 1;
+      doc.encounterRound = doc.tactical.round;
+
+      const lockSwift = Boolean(doc.tactical.spentActions && doc.tactical.spentActions.swiftLockedNextTurn);
+      doc.tactical.spentActions = {
+        standard: false,
+        move: false,
+        swift: lockSwift,
+        immediate: false,
+        swiftLockedNextTurn: false
+      };
+      doc.tactical.aooUsed = 0;
+      this.syncActionEconomyFromSpent(doc);
+
+      const notes = [];
+      if (doc.tactical.shieldBlockActive) {
+        doc.tactical.shieldBlockActive = false;
+        notes.push('Shield Block reset');
+      }
+      if (doc.tactical.charge) {
+        doc.tactical.charge = false;
+        notes.push('Charge AC penalty cleared');
+      }
+      if (doc.tactical.shieldBashed) {
+        doc.tactical.shieldBashed = false;
+        notes.push('Shield AC restored after Shield Bash');
+      }
+      if (doc.tactical.fightingDefensively) {
+        doc.tactical.fightingDefensively = false;
+        notes.push('Fighting Defensively reset');
+      }
+      if (doc.tactical.totalDefense) {
+        doc.tactical.totalDefense = false;
+        notes.push('Total Defense reset');
+      }
+
+      if (typeof RuleEngine !== 'undefined' && typeof RuleEngine.tickRoundResources === 'function') {
+        const tickRes = RuleEngine.tickRoundResources(doc);
+        if (tickRes && Array.isArray(tickRes.notes)) {
+          notes.push(...tickRes.notes);
+        }
+      }
+
+      if (Array.isArray(doc.buffs)) {
+        doc.buffs.forEach(b => {
+          if (!b || b.active === false) return;
+          const isPerm = /perm/i.test(String(b.duration || b.durationText || ''));
+          if (isPerm) return;
+          if (typeof b.durationRounds === 'number' && b.durationRounds > 0) {
+            b.durationRounds = Math.max(0, b.durationRounds - 1);
+            if (typeof b.rounds === 'number' && b.rounds > 0) {
+              b.rounds = b.durationRounds;
+            }
+            if (b.durationRounds === 0) {
+              b.active = false;
+              b.durationText = 'Expired';
+              this.subtractBuffTempHpContribution(doc, b);
+              delete b._tempHpDelta;
+              delete b._tempHpSynced;
+              notes.push(`⌛ ${b.name || 'Buff'} expired`);
+            } else {
+              b.durationText = `${b.durationRounds} ${b.durationRounds === 1 ? 'round' : 'rounds'}`;
+            }
+          } else if (Number.isFinite(Number(b.rounds)) && Number(b.rounds) > 0) {
+            b.rounds = Math.max(0, Number(b.rounds) - 1);
+            if (b.rounds === 0) {
+              b.active = false;
+              b.durationText = 'Expired';
+              this.subtractBuffTempHpContribution(doc, b);
+              delete b._tempHpDelta;
+              delete b._tempHpSynced;
+              notes.push(`⌛ ${b.name || 'Buff'} expired`);
+            } else {
+              b.durationText = `${b.rounds} ${b.rounds === 1 ? 'round' : 'rounds'}`;
+            }
+          }
+        });
+      }
+
+      const timeRes = this.advanceTimersRoundOnDoc(doc, opts.tickRolls || null);
+      if (timeRes.notes.length > 0) notes.push(...timeRes.notes);
+
+      const epochNum = Number(opts.epoch);
+      if (Number.isFinite(epochNum) && epochNum > 0) {
+        doc.tactical.encounterEpoch = Math.max(Number(doc.tactical.encounterEpoch) || 0, epochNum);
+      }
+      doc.lastModified = new Date().toISOString();
+
+      return {
+        status: 'round_advanced',
+        round: doc.tactical.round,
+        notes,
+        timerTriggers: timeRes.timerTriggers
+      };
+    },
+
+    advanceToRoundOnDoc(doc, targetRound, opts = {}) {
+      if (!doc || typeof doc !== 'object') return { status: 'invalid', round: 1, stepsApplied: 0, notes: [], timerTriggers: [] };
+      this.ensureCombatActionStructures(doc);
+      this.ensureSpellE6Structures(doc);
+      const curRound = Math.max(1, Number(doc.tactical.round || doc.encounterRound) || 1);
+      const target = Math.max(1, Math.floor(Number(targetRound) || curRound));
+      const epochNum = Number(opts.epoch);
+      const curEpoch = Number(doc.tactical.encounterEpoch) || 0;
+      if (Number.isFinite(epochNum) && epochNum > 0 && curEpoch > epochNum) {
+        return { status: 'stale_epoch', round: curRound, stepsApplied: 0, notes: [], timerTriggers: [] };
+      }
+      if (target <= curRound) {
+        if (Number.isFinite(epochNum) && epochNum > curEpoch) {
+          doc.tactical.encounterEpoch = epochNum;
+        }
+        return { status: 'already_at_round', round: curRound, stepsApplied: 0, notes: [], timerTriggers: [] };
+      }
+
+      if (opts.mode === 'snap') {
+        doc.tactical.round = target;
+        doc.encounterRound = target;
+        const lockSwift = Boolean(doc.tactical.spentActions && doc.tactical.spentActions.swiftLockedNextTurn);
+        doc.tactical.spentActions = {
+          standard: false,
+          move: false,
+          swift: lockSwift,
+          immediate: false,
+          swiftLockedNextTurn: false
+        };
+        doc.tactical.aooUsed = 0;
+        this.syncActionEconomyFromSpent(doc);
+        if (Number.isFinite(epochNum) && epochNum > 0) {
+          doc.tactical.encounterEpoch = Math.max(curEpoch, epochNum);
+        }
+        doc.lastModified = new Date().toISOString();
+        return { status: 'round_snapped', round: target, stepsApplied: 0, notes: [`Aligned to Round ${target}`], timerTriggers: [] };
+      }
+
+      const delta = target - curRound;
+      const allNotes = [];
+      const allTriggers = [];
+      for (let stepIdx = 0; stepIdx < delta; stepIdx++) {
+        let stepRolls = stepIdx === 0 ? (opts.tickRolls || null) : null;
+        if (typeof opts.rollFn === 'function') {
+          const upcoming = curRound + stepIdx + 1;
+          const computed = {};
+          const timers = Array.isArray(doc.combatTimers) ? doc.combatTimers : [];
+          timers.forEach(t => {
+            if (t && (!t.kind || t.kind === 'periodic') && upcoming >= (Number(t.nextTickRound) || upcoming) && t.formula) {
+              computed[t.id] = opts.rollFn(t.formula, t);
+            }
+          });
+          stepRolls = stepRolls ? Object.assign(computed, stepRolls) : computed;
+        }
+        const res = this.advanceOnDoc(doc, { tickRolls: stepRolls, epoch: opts.epoch });
+        if (Array.isArray(res.notes)) allNotes.push(...res.notes);
+        if (Array.isArray(res.timerTriggers)) allTriggers.push(...res.timerTriggers);
+      }
+      return {
+        status: 'round_advanced',
+        round: doc.tactical.round,
+        stepsApplied: delta,
+        notes: allNotes,
+        timerTriggers: allTriggers
+      };
+    },
+
+    endEncounterOnDoc(doc, opts = {}) {
+      if (!doc || typeof doc !== 'object') return { status: 'invalid', round: 1, recoveredManeuvers: 0, actionEconomy: {} };
+      this.ensureCombatActionStructures(doc);
+      // Capture prevRound BEFORE resetting round=1 so active combatTimers rebase accurately.
+      const prevRound = Math.max(1, Number(doc.tactical.round || doc.encounterRound) || 1);
+      const epochNum = Number(opts.epoch);
+      const curEpoch = Number(doc.tactical.encounterEpoch) || 0;
+      if (Number.isFinite(epochNum) && epochNum > 0) {
+        if (curEpoch >= epochNum) {
+          return {
+            status: 'already_ended',
+            round: prevRound,
+            recoveredManeuvers: 0,
+            actionEconomy: Object.assign({}, doc.actionEconomy),
+            epoch: curEpoch
+          };
+        }
+        doc.tactical.encounterEpoch = epochNum;
+      }
+
+      doc.tactical.round = 1;
+      doc.encounterRound = 1;
+      doc.tactical.spentActions = {
+        standard: false,
+        move: false,
+        swift: false,
+        immediate: false,
+        swiftLockedNextTurn: false
+      };
+      doc.tactical.aooUsed = 0;
+      this.syncActionEconomyFromSpent(doc);
+
+      doc.tactical.charge = false;
+      doc.tactical.shieldBlockActive = false;
+      doc.tactical.shieldBashed = false;
+      doc.tactical.fightingDefensively = false;
+      doc.tactical.totalDefense = false;
+      doc.tactical.abilityCooldowns = {};
+      doc.specialAttackCooldowns = {};
+      this.resetPowerUsesOnDoc(doc, ['perEncounter']);
+
+      let recoveredManeuvers = 0;
+      if (doc.tomeOfBattle && Array.isArray(doc.tomeOfBattle.readiedManeuvers)) {
+        doc.tomeOfBattle.readiedManeuvers.forEach((m) => {
+          if (m && m.expended) {
+            m.expended = false;
+            recoveredManeuvers++;
+          }
+        });
+      }
+
+      if (Array.isArray(doc.combatTimers) && doc.combatTimers.length > 0) {
+        doc.combatTimers = doc.combatTimers.filter(t => {
+          if (!t) return false;
+          if (t.endRound !== null && t.endRound !== undefined) {
+            const remaining = Number(t.endRound) - prevRound;
+            if (remaining <= 0) return false;
+            t.endRound = 1 + remaining;
+          }
+          if (t.kind === 'periodic') {
+            t.nextTickRound = 1 + Math.max(1, Math.floor(Number(t.intervalRounds) || 1));
+          }
+          return true;
+        });
+      }
+
+      doc.lastModified = new Date().toISOString();
+      return {
+        status: 'encounter_ended',
+        round: 1,
+        recoveredManeuvers,
+        actionEconomy: Object.assign({}, doc.actionEconomy),
+        epoch: Number(doc.tactical.encounterEpoch) || 0
+      };
+    }
   }
 };
 

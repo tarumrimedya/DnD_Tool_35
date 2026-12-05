@@ -166,9 +166,9 @@
     return Boolean(
       root.Sheet &&
       root.Sheet.shell &&
-      root.Sheet.shell.isCalm() &&
-      typeof window !== 'undefined' &&
-      window.innerWidth >= 1024
+      (typeof root.Sheet.shell.isCalmLayout === 'function'
+        ? root.Sheet.shell.isCalmLayout()
+        : root.Sheet.shell.isCalm())
     );
   }
 

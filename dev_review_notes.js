@@ -33,6 +33,9 @@
     }
     if (document.getElementById('dev-rn-bar')) return;
 
+    const isHub = Boolean(document.body && document.body.dataset && document.body.dataset.page === 'hub');
+    const storageKey = isHub ? 'jf_preview_review_notes_hub_v1' : STORAGE_KEY;
+
     let notes = [];
     let noteMode = false;
     let drawerOpen = false;
@@ -42,7 +45,7 @@
 
     function loadNotes() {
       try {
-        const raw = localStorage.getItem(STORAGE_KEY);
+        const raw = localStorage.getItem(storageKey);
         notes = raw ? (JSON.parse(raw) || []) : [];
       } catch (e) {
         _err('load', e);
@@ -52,7 +55,7 @@
 
     function saveNotes() {
       try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(notes));
+        localStorage.setItem(storageKey, JSON.stringify(notes));
       } catch (e) {
         _err('save', e);
       }
@@ -225,6 +228,17 @@
 
     function currentContext() {
       const ds = document.documentElement.dataset || {};
+      if (isHub) {
+        const st = root.state || {};
+        return {
+          shell: ds.hubShell || 'calm',
+          theme: ds.sheetTheme || 'slate',
+          lens: 'hub-' + (st.viewMode || 'cards'),
+          rightPinned: 'filter:' + (st.typeFilter || 'all'),
+          charTag: 'Hub',
+          viewport: `${window.innerWidth}x${window.innerHeight}`
+        };
+      }
       const ch = (root.CharStore && typeof root.CharStore.getDoc === 'function' ? root.CharStore.getDoc() : null) || root.character || {};
       const charName = ch.name || 'Character';
       const charLvl = ch.level || (Array.isArray(ch.levelProgression) ? ch.levelProgression.filter(p => p.active !== false).length : 1) || 1;
@@ -348,7 +362,8 @@
 
     async function copyMarkdown() {
       if (notes.length === 0) return toast('No notes to copy');
-      const lines = [`# Calm Sheet Preview Notes (${notes.length})`];
+      const heading = isHub ? `# Calm Hub Preview Notes (${notes.length})` : `# Calm Sheet Preview Notes (${notes.length})`;
+      const lines = [heading];
       notes.forEach(n => {
         const snip = n.snippet ? ` ("${n.snippet}")` : '';
         lines.push(`${n.num}. [${n.shell} | ${n.theme} | ${n.rightPinned} | ${n.lens} | ${n.charTag} | ${n.viewport}] \`${n.selector}\`${snip}: ${n.text}`);
@@ -417,12 +432,21 @@
         const id = btn.getAttribute('data-id');
         const note = notes.find(n => n.id === id);
         if (!note) return;
-        if (root.Sheet && root.Sheet.theme && note.theme) root.Sheet.theme.set(note.theme);
-        if (root.Sheet && root.Sheet.shell && note.shell) root.Sheet.shell.setMode(note.shell);
-        if (note.rightPinned === 'pinned') document.querySelector('[data-action="calm:pin-right"]')?.click?.();
-        const lensBtn = document.querySelector(`[data-action="calm:lens"][data-lens="${note.lens}"]`);
-        if (lensBtn) lensBtn.click();
-        else if (typeof root.switchTab === 'function' && String(note.lens).startsWith('tab-')) root.switchTab(note.lens);
+        if (isHub) {
+          if (note.theme) {
+            const themeBtn = document.querySelector(`[data-action="hub:set-theme"][data-theme="${note.theme}"]`);
+            if (themeBtn) themeBtn.click();
+          }
+          if (note.lens === 'hub-dm-table') document.getElementById('view-mode-dm-btn')?.click?.();
+          else if (note.lens === 'hub-cards') document.getElementById('view-mode-card-btn')?.click?.();
+        } else {
+          if (root.Sheet && root.Sheet.theme && note.theme) root.Sheet.theme.set(note.theme);
+          if (root.Sheet && root.Sheet.shell && note.shell) root.Sheet.shell.setMode(note.shell);
+          if (note.rightPinned === 'pinned') document.querySelector('[data-action="calm:pin-right"]')?.click?.();
+          const lensBtn = document.querySelector(`[data-action="calm:lens"][data-lens="${note.lens}"]`);
+          if (lensBtn) lensBtn.click();
+          else if (typeof root.switchTab === 'function' && String(note.lens).startsWith('tab-')) root.switchTab(note.lens);
+        }
         setTimeout(() => {
           renderPins();
           const pin = pinsLayer.querySelector(`.dev-rn-pin[data-id="${note.id}"]`);
@@ -516,7 +540,13 @@
       }
     });
 
-    if (root.Sheet && root.Sheet.regions) {
+    if (isHub) {
+      document.addEventListener('click', (ev) => {
+        if (ev && ev.target && ev.target.closest && ev.target.closest('[data-action="hub:set-view-mode"]')) {
+          setTimeout(() => renderPins(), 30);
+        }
+      });
+    } else if (root.Sheet && root.Sheet.regions) {
       root.Sheet.regions.register('dev.reviewNotes', {
         slices: ['*'],
         render: () => renderPins()

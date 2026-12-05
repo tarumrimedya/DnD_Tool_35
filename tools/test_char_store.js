@@ -614,6 +614,47 @@ function runCharStoreTests() {
   Store.dispatch({ type: 'combat/advanceRound' });
   check(Store.getDoc().hp.current === 43, 'E6 P1 (Claude Code): Rebased permanent HoT ticks immediately on Round 2 after Short Rest (40 -> 43)');
 
+  // --- DM Parallel Round Sync & EndEncounter Timer Rebase Tests ---
+  Store.replaceDoc(Object.assign(makeTestChar(), {
+    hp: { current: 50, max: 50, temp: 0 },
+    tactical: { round: 6, encounterEpoch: 1 },
+    encounterRound: 6,
+    combatTimers: [
+      { id: 'tmr_rebase', name: 'Haste Aura', kind: 'sustained', endRound: 8 },
+      { id: 'tmr_expired', name: 'Old Grease', kind: 'sustained', endRound: 5 }
+    ],
+    buffs: [
+      { id: 'b_bless', name: 'Bless', active: true, durationRounds: 4, rounds: 4, effects: [] }
+    ]
+  }), { skipHistory: true, persist: false });
+  Store.dispatch({ type: 'combat/endEncounter', payload: { epoch: 2 } });
+  const eeOut1 = Store.getLastOutcome();
+  const rebasedTimer = (Store.getDoc().combatTimers || []).find(t => t.id === 'tmr_rebase');
+  check(eeOut1 && eeOut1.status === 'encounter_ended' && Store.getDoc().tactical.round === 1, 'RoundSync: endEncounter resets round to 1 and sets epoch 2');
+  check(rebasedTimer && rebasedTimer.endRound === 3, 'RoundSync: endEncounter at Rd 6 rebases endRound 8 timer to 3 (was bugged when prevRound read after round=1)');
+  check(!(Store.getDoc().combatTimers || []).some(t => t.id === 'tmr_expired'), 'RoundSync: endEncounter expires timer with endRound 5 when prevRound was 6');
+
+  // Epoch idempotency guard on endEncounter + stale epoch guard on advanceToRoundOnDoc
+  Store.dispatch({ type: 'combat/endEncounter', payload: { epoch: 2 } });
+  check(Store.getLastOutcome()?.status === 'already_ended', 'RoundSync: repeating endEncounter with same epoch is idempotent');
+  Store.dispatch({ type: 'combat/advanceRound', payload: { targetRound: 3, epoch: 1 } });
+  check(Store.getLastOutcome()?.status === 'stale_epoch' && Store.getDoc().tactical.round === 1, 'RoundSync: stale epoch advanceToRound is ignored');
+
+  // Idempotent targetRound when char is already at or past target
+  Store.dispatch({ type: 'combat/advanceRound', payload: { targetRound: 3, epoch: 2 } }); // 1 -> 3 (2 steps, Bless 4 -> 2)
+  check(Store.getLastOutcome()?.stepsApplied === 2 && Store.getDoc().tactical.round === 3 && Store.getDoc().buffs[0].durationRounds === 2, 'RoundSync: targetRound 3 from Rd 1 ticks 2 steps (Bless 4 -> 2)');
+  Store.dispatch({ type: 'combat/advanceRound', payload: { targetRound: 3, epoch: 2 } }); // already Rd 3
+  check(Store.getLastOutcome()?.stepsApplied === 0 && Store.getLastOutcome()?.status === 'already_at_round' && Store.getDoc().buffs[0].durationRounds === 2, 'RoundSync: idempotent targetRound 3 at Rd 3 does not double-tick buff');
+
+  // Snap mode & direct RuleEngine.combatRound round-trip (Hub offline path parity)
+  const snapDoc = Object.assign(makeTestChar(), { tactical: { round: 1 }, encounterRound: 1, buffs: [{ id: 'b_haste', name: 'Haste', active: true, durationRounds: 5, rounds: 5 }] });
+  const snapRes = ctx.RuleEngine.combatRound.advanceToRoundOnDoc(snapDoc, 5, { mode: 'snap', epoch: 3 });
+  check(snapRes.status === 'round_snapped' && snapDoc.tactical.round === 5 && snapDoc.buffs[0].durationRounds === 5, 'RoundSync: snap mode aligns round to 5 without decrementing buff duration');
+
+  const offDoc = Object.assign(makeTestChar(), { hp: { current: 50, max: 50, temp: 0 }, tactical: { round: 2 }, encounterRound: 2, buffs: [{ id: 'b_shield', name: 'Shield', active: true, durationRounds: 4, rounds: 4 }] });
+  const offRes = ctx.RuleEngine.combatRound.advanceToRoundOnDoc(offDoc, 4, { epoch: 2 });
+  check(offRes.status === 'round_advanced' && offRes.stepsApplied === 2 && offDoc.tactical.round === 4 && offDoc.buffs[0].durationRounds === 2, 'RoundSync: RuleEngine.combatRound direct offline path matches CharStore math');
+
   const elapsedMs = Date.now() - startMs;
   if (failures.length > 0) {
     throw new Error(`CharStore Test Gate failed (${failures.length} failure(s)):\n  - ${failures.join('\n  - ')}`);

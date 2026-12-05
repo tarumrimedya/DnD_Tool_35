@@ -228,9 +228,9 @@
     return Boolean(
       root.Sheet &&
       root.Sheet.shell &&
-      root.Sheet.shell.isCalm() &&
-      typeof window !== 'undefined' &&
-      window.innerWidth >= 1024
+      (typeof root.Sheet.shell.isCalmLayout === 'function'
+        ? root.Sheet.shell.isCalmLayout()
+        : root.Sheet.shell.isCalm())
     );
   }
 
@@ -1830,10 +1830,62 @@
     const e6Fn = _fn('buildE6QuickToolbarHtml');
     const e6Html = (hasE6 && e6Fn) ? `<div class="calm-e6-wrap">${e6Fn(doc?.spellcasting?.matrix?.active ? doc.spellcasting.matrix : null)}</div>` : '';
 
-    if (!activatedHtml && !dailyHtml && !consHtml && !e6Html) {
+    const turnInfo = (root.RuleEngine && typeof root.RuleEngine.getTurnUndeadAndDomainPowers === 'function')
+      ? root.RuleEngine.getTurnUndeadAndDomainPowers(doc)
+      : { hasTurnUndead: false, activeDomainPowers: [], elementalTurningPools: [] };
+    let turningHtml = '';
+    if (turnInfo.hasTurnUndead || (turnInfo.elementalTurningPools || []).length > 0) {
+      const turnUsed = Math.max(0, Number(doc?.spellcasting?.turnUndeadUsed) || 0);
+      const turnMax = turnInfo.maxDailyTurns || 0;
+      const turnRem = Math.max(0, turnMax - turnUsed);
+      const isRebuke = doc?.spellcasting?.energyChannel === 'negative';
+      const domainUses = doc?.spellcasting?.domainPowerUses || {};
+      const turnRow = turnInfo.hasTurnUndead ? `
+        <div class="calm-play-row">
+          <span class="calm-info-spacer" aria-hidden="true"></span>
+          <div class="calm-play-row-main">
+            <div class="calm-play-row-top">
+              <span class="calm-row-name">${isRebuke ? '💀 Rebuke Undead' : '☀️ Turn Undead'}</span>
+              <span class="calm-src-tag calm-num">${_escHtml(turnRem)}/${_escHtml(turnMax)}</span>
+            </div>
+            <div class="calm-row-sub">Check ${_escHtml(turnInfo.turningCheckFormula || '1d20')} · Damage ${_escHtml(turnInfo.turningDamageFormula || '2d6')} HD (Cleric ${_escHtml(turnInfo.effectiveTurningLevel || 1)})</div>
+          </div>
+          <span class="calm-row-tag">Std</span>
+          <button type="button" class="calm-cast-btn calm-rollable" data-action="spells:roll-turn-undead" data-pool-id="undead" ${turnRem <= 0 ? 'disabled' : ''}>${turnRem <= 0 ? 'Empty' : 'Channel'}</button>
+          <span aria-hidden="true"></span>
+        </div>
+      ` : '';
+      const elemRows = (turnInfo.elementalTurningPools || []).map(ep => {
+        const used = Math.max(0, Number(domainUses[ep.id]) || 0);
+        const rem = Math.max(0, (ep.maxUses || 0) - used);
+        return `
+          <div class="calm-play-row">
+            <span class="calm-info-spacer" aria-hidden="true"></span>
+            <div class="calm-play-row-main">
+              <div class="calm-play-row-top">
+                <span class="calm-row-name">${ep.icon || '✨'} ${_escHtml(ep.label || 'Elemental Turning')}</span>
+                <span class="calm-src-tag calm-num">${_escHtml(rem)}/${_escHtml(ep.maxUses || 0)}</span>
+              </div>
+              <div class="calm-row-sub">${_escHtml(ep.domain || 'Domain')} Turning</div>
+            </div>
+            <span class="calm-row-tag">Std</span>
+            <button type="button" class="calm-cast-btn calm-rollable" data-action="spells:roll-turn-undead" data-pool-id="${_escAttr(ep.id)}" ${rem <= 0 ? 'disabled' : ''}>${rem <= 0 ? 'Empty' : 'Channel'}</button>
+            <span aria-hidden="true"></span>
+          </div>
+        `;
+      }).join('');
+      turningHtml = `
+        <div class="calm-items-group">
+          <div class="calm-play-lvl-head"><span class="calm-lvl-title">Channeling &amp; Turning</span></div>
+          <div class="calm-spell-rows">${turnRow}${elemRows}</div>
+        </div>
+      `;
+    }
+
+    if (!turningHtml && !activatedHtml && !dailyHtml && !consHtml && !e6Html) {
       return `<div class="calm-empty-note">No activated abilities, charged items, or consumables found.</div>`;
     }
-    return `<div class="calm-items-pane">${activatedHtml}${dailyHtml}${consHtml}${e6Html}</div>`;
+    return `<div class="calm-items-pane">${turningHtml}${activatedHtml}${dailyHtml}${consHtml}${e6Html}</div>`;
   }
 
   function _renderManeuversCardHtml(doc, avail) {
@@ -2479,7 +2531,7 @@
         root.CharStore.dispatch({
           type: 'combat/endEncounter',
           payload: {},
-          meta: { label: 'End Encounter', cloudSync: false }
+          meta: { label: 'End Encounter', cloudSync: true }
         });
         const out = typeof root.CharStore.getLastOutcome === 'function' ? root.CharStore.getLastOutcome() : null;
         const nextUndo = typeof root.CharStore.getHistoryCounts === 'function' ? root.CharStore.getHistoryCounts().undo : null;
@@ -2488,6 +2540,9 @@
         }
         if (typeof root.updateActionEconomyUI === 'function') root.updateActionEconomyUI();
         if (typeof root.renderAll === 'function') root.renderAll({ skipRecompute: true });
+        if (root.DnDUI && typeof root.DnDUI.notifySheetRoundChange === 'function') {
+          root.DnDUI.notifySheetRoundChange('player_end_encounter');
+        }
         if (typeof root.showDiceTopToast === 'function') {
           const recCount = Number(out?.recoveredManeuvers) || 0;
           root.showDiceTopToast({
@@ -2516,6 +2571,9 @@
         scheduleRender();
       }
       if (typeof root.updateActionEconomyUI === 'function') root.updateActionEconomyUI();
+      if (root.DnDUI && typeof root.DnDUI.notifySheetRoundChange === 'function') {
+        root.DnDUI.notifySheetRoundChange('player_undo');
+      }
     });
 
     root.Actions.register('play:weapon-mode', (el, data) => {
@@ -3175,6 +3233,7 @@
   const playApi = {
     render,
     scheduleRender,
+    armUndo: _armUndoBanner,
     syncOwnership: _syncOwnership,
     _collectCombatChecks
   };

@@ -1441,6 +1441,7 @@
             campaign_buff: handleIncomingCampaignBuffEvent,
             campaign_buff_ack: handleCampaignBuffAckEvent,
             campaign_buff_revoke: handleCampaignBuffRevokeEvent,
+            campaign_round: handleIncomingCampaignRoundEvent,
             roster_ping: handleCampaignRosterPing,
             roster_here: handleCampaignRosterHere
           }).then((ok) => {
@@ -1464,7 +1465,14 @@
         if (!topic || !character) return;
         if (!_hpLive.userTopic) {
           _hpLive.userTopic = topic;
-          window.SupabaseAuth.joinHpLive(topic, handleHpLiveEvent);
+          if (typeof window.SupabaseAuth.joinCampaignLive === 'function') {
+            window.SupabaseAuth.joinCampaignLive(topic, {
+              hp: handleHpLiveEvent,
+              campaign_round: handleIncomingCampaignRoundEvent
+            });
+          } else {
+            window.SupabaseAuth.joinHpLive(topic, handleHpLiveEvent);
+          }
         }
       }
       ensureCloudCharacterId();
@@ -1807,6 +1815,7 @@
       if (ev === 'campaign_buff') handleIncomingCampaignBuffEvent(p);
       else if (ev === 'campaign_buff_ack') handleCampaignBuffAckEvent(p, { isLocalBc: true });
       else if (ev === 'campaign_buff_revoke') handleCampaignBuffRevokeEvent(p);
+      else if (ev === 'campaign_round') handleIncomingCampaignRoundEvent(p, { isLocalBc: true });
       else if (ev === 'roster_ping') handleCampaignRosterPing(p);
       else if (ev === 'roster_here') handleCampaignRosterHere(p);
     }
@@ -2104,6 +2113,153 @@
         ts: Date.now()
       });
       _drainLocalPendingOffers();
+    }
+
+    const _seenRoundSyncIds = new Set();
+
+    function _isVerifiedDmRoundSender(fromCharId, meta = null) {
+      if (_isVerifiedDmSender(fromCharId)) return true;
+      const fid = String(fromCharId || '').trim();
+      if (!fid.startsWith('dm:')) return false;
+      const dmToken = fid.slice(3);
+      if (!dmToken) return false;
+      const curUid = (window.SupabaseAuth && typeof window.SupabaseAuth.isLocalMode === 'function' && !window.SupabaseAuth.isLocalMode())
+        ? String(window.SupabaseAuth.currentUser?.id || '').trim()
+        : '';
+      const hier = _resolveCampaignHierarchy();
+      if (!hier.effectiveCloudCampaignId && (dmToken === 'local' || (curUid && dmToken === curUid))) {
+        return true;
+      }
+      const isUserTopic = Boolean((meta && meta.isUserTopic) || (typeof meta === 'string' && meta.startsWith('hp:user:')));
+      return Boolean(isUserTopic && curUid && dmToken === curUid);
+    }
+
+    function sendSheetRoundReport(mode = 'player_sync') {
+      if (!character) return;
+      const myRealId = _getRealTargetCharId() || _getMyTargetCharId();
+      if (!myRealId) return;
+      const scopeId = _getCampaignScopeId();
+      const round = Math.max(1, Number(character.tactical?.round || character.encounterRound) || 1);
+      const epoch = Math.max(0, Number(character.tactical?.encounterEpoch) || 0);
+      const payload = {
+        v: 1,
+        campaignId: scopeId,
+        charId: myRealId,
+        charName: String(character.name || 'Hero').slice(0, 60),
+        round,
+        epoch,
+        mode,
+        ts: Date.now()
+      };
+      _postCampaignLiveEvent('round_report', payload);
+      if (_hpLive.userTopic && window.SupabaseAuth && typeof window.SupabaseAuth.sendCampaignEvent === 'function') {
+        window.SupabaseAuth.sendCampaignEvent(_hpLive.userTopic, 'round_report', payload);
+      }
+    }
+    if (typeof DnDUI !== 'undefined' && DnDUI) {
+      DnDUI.notifySheetRoundChange = sendSheetRoundReport;
+    }
+
+    function handleIncomingCampaignRoundEvent(evt, meta = null) {
+      if (!evt || !character || !evt.roundSyncId) return;
+      const syncId = String(evt.roundSyncId).trim();
+      if (!syncId || _seenRoundSyncIds.has(syncId)) return;
+
+      const myRealId = _getRealTargetCharId();
+      const myTargetId = _getMyTargetCharId();
+      const targetCid = evt.targetCharId ? String(evt.targetCharId).trim() : '';
+      const scopeId = _getCampaignScopeId();
+      if (targetCid) {
+        if (targetCid !== myRealId && targetCid !== myTargetId) return;
+      } else if (String(evt.campaignId || '') !== scopeId) {
+        return;
+      }
+      if (!_isVerifiedDmRoundSender(evt.fromCharId, meta)) return;
+
+      _seenRoundSyncIds.add(syncId);
+      if (_seenRoundSyncIds.size > 120) {
+        const firstKey = _seenRoundSyncIds.values().next().value;
+        if (firstKey) _seenRoundSyncIds.delete(firstKey);
+      }
+
+      if (typeof CharStore === 'undefined' || typeof CharStore.dispatch !== 'function') return;
+      if (!CharStore.getDoc()) {
+        CharStore._syncExternalCharacterRef(character);
+      }
+      const prevUndo = typeof CharStore.getHistoryCounts === 'function' ? CharStore.getHistoryCounts().undo : null;
+      let out = null;
+
+      if (evt.action === 'end_encounter') {
+        CharStore.dispatch({
+          type: 'combat/endEncounter',
+          payload: { epoch: Number(evt.epoch) || undefined },
+          meta: { label: 'DM End Encounter', cloudSync: true }
+        });
+        out = typeof CharStore.getLastOutcome === 'function' ? CharStore.getLastOutcome() : null;
+      } else if (evt.action === 'advance_to') {
+        const curRound = Math.max(1, Number(character.tactical?.round || character.encounterRound) || 1);
+        const targetRound = Math.max(1, Math.floor(Number(evt.targetRound) || curRound));
+        const rollFn = typeof rollDiceFormulaSimple === 'function' ? rollDiceFormulaSimple : null;
+        CharStore.dispatch({
+          type: 'combat/advanceRound',
+          payload: {
+            targetRound,
+            mode: evt.mode === 'snap' ? 'snap' : 'tick',
+            epoch: Number(evt.epoch) || undefined,
+            rollFn
+          },
+          meta: { label: `DM Round ${targetRound}`, cloudSync: true }
+        });
+        out = typeof CharStore.getLastOutcome === 'function' ? CharStore.getLastOutcome() : null;
+      } else {
+        return;
+      }
+
+      const finalRound = Math.max(1, Number(character.tactical?.round || character.encounterRound) || 1);
+      const finalEpoch = Math.max(0, Number(character.tactical?.encounterEpoch) || 0);
+      const nextUndo = typeof CharStore.getHistoryCounts === 'function' ? CharStore.getHistoryCounts().undo : null;
+
+      if (typeof updateActionEconomyUI === 'function') updateActionEconomyUI();
+      if (typeof updateRoundDisplays === 'function') updateRoundDisplays();
+      if (typeof renderAll === 'function') renderAll({ skipRecompute: true });
+      if (window.Sheet && window.Sheet.play && typeof window.Sheet.play.scheduleRender === 'function') {
+        window.Sheet.play.scheduleRender();
+      }
+
+      const didApplyAdvance = evt.action === 'advance_to' && out && (out.stepsApplied > 0 || out.status === 'round_snapped');
+      const didApplyEnd = evt.action === 'end_encounter' && out && out.status === 'encounter_ended';
+      if (didApplyAdvance || didApplyEnd) {
+        const undoLabel = didApplyEnd ? '🏁 DM: End Encounter' : `👑 DM: Round ${finalRound}`;
+        if (nextUndo !== null && prevUndo !== null && nextUndo > prevUndo && window.Sheet?.play?.armUndo) {
+          window.Sheet.play.armUndo(undoLabel, nextUndo);
+        }
+        if (typeof showDiceTopToast === 'function') {
+          showDiceTopToast({
+            icon: didApplyEnd ? '🏁' : '👑',
+            title: undoLabel,
+            breakdown: Array.isArray(out?.notes) && out.notes.length > 0
+              ? out.notes.slice(0, 3).map(n => UI.escapeHtml(String(n || ''))).join(' • ')
+              : (didApplyEnd ? 'Encounter reset to Round 1' : `Synced to Round ${finalRound}`),
+            total: `Rd ${finalRound}`
+          });
+        }
+      }
+
+      const ackPayload = {
+        v: 1,
+        campaignId: scopeId,
+        roundSyncId: syncId,
+        charId: myRealId || myTargetId,
+        charName: String(character.name || 'Hero').slice(0, 60),
+        round: finalRound,
+        epoch: finalEpoch,
+        status: (out && out.status) || 'ok',
+        ts: Date.now()
+      };
+      _postCampaignLiveEvent('round_ack', ackPayload);
+      if (_hpLive.userTopic && window.SupabaseAuth && typeof window.SupabaseAuth.sendCampaignEvent === 'function') {
+        window.SupabaseAuth.sendCampaignEvent(_hpLive.userTopic, 'round_ack', ackPayload);
+      }
     }
 
     function renderIncomingBuffQueue() {
@@ -2853,8 +3009,14 @@
     }
 
     function openSettingsModal(opts = {}) {
-      if (!opts?.forceLegacy && window.Sheet?.shell?.isCalm?.() && window.innerWidth >= 1024 && window.CalmModals && typeof window.CalmModals.openSettingsModal === 'function') {
-        window.CalmModals.openSettingsModal(opts?.tab || 'appearance');
+      const tab = typeof opts === 'string' ? opts : (opts?.tab || 'appearance');
+      const forceLegacy = Boolean(opts && typeof opts === 'object' && opts.forceLegacy);
+      const isCalmShell = Boolean(
+        window.Sheet?.shell &&
+        (typeof window.Sheet.shell.isCalmLayout === 'function' ? window.Sheet.shell.isCalmLayout() : window.Sheet.shell.isCalm?.())
+      );
+      if (!forceLegacy && isCalmShell && window.CalmModals && typeof window.CalmModals.openSettingsModal === 'function') {
+        window.CalmModals.openSettingsModal(tab);
         verifySettingsGeminiApiKey(false);
         return;
       }
@@ -2919,13 +3081,20 @@
     }
 
     function closeSettingsModal() {
+      if (window.CalmModals && typeof window.CalmModals.close === 'function') {
+        window.CalmModals.close(window.CalmModals.IDS?.SETTINGS || 'calm-modal-settings');
+      }
       const modal = document.getElementById('settings-modal');
       if (modal) modal.classList.add('hidden');
     }
 
     // Direct shortcut to open Settings directly scrolled and highlighted to Masa & Kural Tercihleri
     function openHouseRulesModal() {
-      if (window.Sheet?.shell?.isCalm?.() && window.innerWidth >= 1024 && window.CalmModals && typeof window.CalmModals.openTableRulesModal === 'function') {
+      const isCalmShell = Boolean(
+        window.Sheet?.shell &&
+        (typeof window.Sheet.shell.isCalmLayout === 'function' ? window.Sheet.shell.isCalmLayout() : window.Sheet.shell.isCalm?.())
+      );
+      if (isCalmShell && window.CalmModals && typeof window.CalmModals.openTableRulesModal === 'function') {
         window.CalmModals.openTableRulesModal();
         return;
       }
@@ -11486,7 +11655,11 @@ function renderManualStatsPanel() {
           apiState: _geminiVerifiedState || 'idle',
           apiModel: _geminiVerifiedModel || '',
           campaignName: (character?.campaignName || window._activeCampaignName || ''),
-          errorLog: Array.isArray(window.RuleMaster?.errorLog) ? window.RuleMaster.errorLog.slice(0, 30) : [],
+          errorLog: (typeof readStoredErrorLog === 'function'
+            ? readStoredErrorLog().slice(-30).reverse()
+            : (typeof reportError === 'function' && Array.isArray(reportError._log)
+              ? reportError._log.slice(-30).reverse()
+              : (Array.isArray(window.RuleMaster?.errorLog) ? window.RuleMaster.errorLog.slice(0, 30) : []))),
           sourcesCatalog: Array.isArray(window.RuleMaster?.sourcesCatalog) ? window.RuleMaster.sourcesCatalog : [],
           splatbooks: Array.isArray(window.RuleMaster?.splatbooks) ? window.RuleMaster.splatbooks : []
         }),
@@ -11518,6 +11691,8 @@ function renderManualStatsPanel() {
         clearApiKey: async () => { await clearSettingsApiKey(); },
         diagnoseApiKey: () => diagnoseSettingsApiKey(),
         clearErrorLog: () => {
+          try { localStorage.removeItem('dnd_error_log'); } catch (err) { reportError('char_hud:clearErrorLog', err); }
+          if (typeof reportError === 'function') reportError._log = [];
           if (window.RuleMaster && Array.isArray(window.RuleMaster.errorLog)) {
             window.RuleMaster.errorLog = [];
           }

@@ -725,11 +725,9 @@
     closeRuleCrafter();
 
     const isCalmDesktop = () => Boolean(
-      typeof document !== 'undefined' &&
-      document.documentElement &&
-      document.documentElement.getAttribute('data-sheet-shell') === 'calm' &&
-      typeof window !== 'undefined' &&
-      window.innerWidth >= 1024
+      (typeof window !== 'undefined' && window.Sheet?.shell?.isCalmLayout)
+        ? window.Sheet.shell.isCalmLayout()
+        : (typeof document !== 'undefined' && document.documentElement && document.documentElement.getAttribute('data-sheet-shell') === 'calm')
     );
 
     const modal = document.createElement('div');

@@ -1403,6 +1403,9 @@ ${this._lastSyncErrorHtml()}
     'campaign_buff',
     'campaign_buff_ack',
     'campaign_buff_revoke',
+    'campaign_round',
+    'round_ack',
+    'round_report',
     'roster_ping',
     'roster_here'
   ]),
@@ -1482,7 +1485,9 @@ ${this._lastSyncErrorHtml()}
         try {
           const channel = client.channel(topic, { config: { private: true, broadcast: { self: false } } });
           entry.channel = channel;
-          const eventsToBind = String(topic).startsWith('hp:campaign:') ? this._CAMPAIGN_LIVE_EVENTS : ['hp'];
+          const eventsToBind = String(topic).startsWith('hp:campaign:')
+            ? this._CAMPAIGN_LIVE_EVENTS
+            : ['hp', 'campaign_round', 'round_ack', 'round_report'];
           eventsToBind.forEach(evName => {
             channel.on('broadcast', { event: evName }, (msg) => {
               const p = msg && msg.payload;

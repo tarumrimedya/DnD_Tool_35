@@ -22,8 +22,8 @@
   
   <!-- Static Compiled Tailwind CSS (Zero Runtime JIT Overhead) -->
   <link rel="stylesheet" href="tailwind_compiled.css?v=101216d709">
-  <link rel="stylesheet" href="design_tokens.css?v=5ff0fd040a">
-  <link rel="stylesheet" href="styles/sheet_shell.css?v=5a04cf94a8">
+  <link rel="stylesheet" href="design_tokens.css?v=f668bc4bc5">
+  <link rel="stylesheet" href="styles/sheet_shell.css?v=f11b66ee1f">
 
   <!-- Google Fonts: Cinzel for RPG Dice -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -218,8 +218,15 @@
     <div id="app-wallpaper-overlay" class="absolute inset-0 transition-all duration-300"></div>
   </div>
 
-  <!-- CALM SHELL DESKTOP TOP BAR (Visible >=1024px when html[data-sheet-shell="calm"]) -->
-  <header id="calm-topbar" class="calm-only-desktop" aria-label="Sheet navigation"></header>
+  <!-- CALM SHELL TOP BAR (Visible at all viewports when html[data-sheet-shell="calm"]) -->
+  <header id="calm-topbar" class="calm-only-desktop" aria-label="Sheet navigation">
+    <div id="calm-topbar-left" class="calm-tb-left"></div>
+    <nav id="calm-topbar-nav" class="calm-lens-nav" role="tablist" aria-label="Sheet lenses"></nav>
+    <div id="calm-topbar-right" class="calm-tb-right">
+      <div id="calm-topbar-auth" class="calm-tb-auth"></div>
+      <div id="calm-topbar-actions" class="calm-tb-actions"></div>
+    </div>
+  </header>
 
   <!-- HERO BAR & CHARACTER PROFILE & ABILITY SCORES -->
   <section id="classic-hero-section" class="max-w-7xl w-full mx-auto px-3 md:px-4 pt-3 pb-1 relative z-10">
@@ -506,6 +513,8 @@
 
   <!-- WORKSPACE WRAPPER (Left 272px 3x2 Spine + Main Stage + Optional Pinned Right Rail) -->
   <div id="calm-workspace">
+    <div id="calm-mobile-vitals" class="calm-mobile-only" aria-label="Character quick vitals"></div>
+    <div id="calm-drawer-backdrop" class="calm-drawer-backdrop" data-action="calm:drawer-close" aria-hidden="true"></div>
     <aside id="calm-spine" class="calm-only-desktop" aria-label="Character vitals"></aside>
 
   <!-- MAIN TAB CONTENTS -->
@@ -3458,8 +3467,11 @@
   <!-- CALM SHELL FLOATING POPOVER -->
   <div id="calm-popover" class="calm-popover" hidden></div>
 
+  <!-- CALM MOBILE BOTTOM NAVIGATION -->
+  <nav id="calm-mobile-nav" class="calm-mobile-only" role="tablist" aria-label="Calm sheet mobile navigation"></nav>
+
   <!-- MOBILE BOTTOM NAVIGATION -->
-  <nav role="tablist" aria-label="Character sheet sections" class="md:hidden fixed bottom-0 left-0 right-0 bg-dndCard/95 backdrop-blur border-t border-dndBorder z-50 flex items-center justify-around py-1.5 px-0.5 shadow-2xl">
+  <nav id="classic-mobile-nav" role="tablist" aria-label="Character sheet sections" class="md:hidden fixed bottom-0 left-0 right-0 bg-dndCard/95 backdrop-blur border-t border-dndBorder z-50 flex items-center justify-around py-1.5 px-0.5 shadow-2xl">
     <button data-action="hud:switch-tab" data-tab="tab-combat" id="mobile-tab-btn-combat" role="tab" aria-controls="tab-combat" aria-selected="true" class="mobile-tab-btn flex flex-col items-center text-[10px] font-bold text-rose-500 py-0.5 px-1 transition">
       <span class="text-sm">⚔️</span>
       <span>Combat</span>
@@ -3507,24 +3519,24 @@
 
   <!-- SCRIPT LOGIC (deferred: runs in document order after parsing, before DOMContentLoaded) -->
   <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script defer src="supabase_auth.js?v=3415d944d3"></script>
+  <script defer src="supabase_auth.js?v=6321e5569d"></script>
   <!-- data-srd-autoinit: srd_compendium.js starts SrdCompendium.init() as soon as it runs. -->
   <script defer src="srd_compendium.js?v=91ec7423fd" data-srd-autoinit></script>
   <script defer src="rulesets/dnd35.js?v=5c2f4c2006"></script>
-  <script defer src="rule_engine.js?v=5883d105e2"></script>
-  <script defer src="char_store.js?v=5524f2fc1c"></script>
-  <script defer src="sheet_shell.js?v=be2dd6315a"></script>
-  <script defer src="sheet_spine.js?v=20fa4cba98"></script>
-  <script defer src="sheet_play.js?v=b212709c58"></script>
-  <script defer src="sheet_prep.js?v=278823c74b"></script>
-  <script defer src="sheet_gear.js?v=5a1120d85f"></script>
-  <script defer src="sheet_build.js?v=1c786042b4"></script>
-  <script defer src="sheet_modals.js?v=883de5613f"></script>
-  <script defer src="dev_review_notes.js?v=642612f40e"></script>
+  <script defer src="rule_engine.js?v=67ef5b6a5e"></script>
+  <script defer src="char_store.js?v=3b9d9a9770"></script>
+  <script defer src="sheet_shell.js?v=b1f2a75c86"></script>
+  <script defer src="sheet_spine.js?v=3e7db02bc0"></script>
+  <script defer src="sheet_play.js?v=ce7e8e91df"></script>
+  <script defer src="sheet_prep.js?v=6c381f6cd2"></script>
+  <script defer src="sheet_gear.js?v=2ec628ac69"></script>
+  <script defer src="sheet_build.js?v=88f3aab38d"></script>
+  <script defer src="sheet_modals.js?v=252f75e21e"></script>
+  <script defer src="dev_review_notes.js?v=c4bc27e6e8"></script>
   <!-- ui_components.js stays blocking on purpose: it has no dependencies, and while the document is
        still loading it binds the data-action router on DOMContentLoaded, after the outside-click
        listeners the deferred scripts register. Deferring it would bind the router first. -->
-  <script src="ui_components.js?v=051598c680"></script>
+  <script src="ui_components.js?v=f999f91d4e"></script>
   <script defer src="rule_master.js?v=0501a255a0"></script>
   <script defer src="ui_shared.js?v=a1972d5d95"></script>
   <script defer src="campaign_db.js?v=d1839f3165"></script>
@@ -3533,8 +3545,8 @@
   <script defer src="ai_assistant.js?v=864807bc28"></script>
   <script defer src="dice3d.js?v=ca70e5ef28"></script>
 
-  <script defer src="char_hud.js?v=74d06a6805"></script>
-  <script defer src="char_combat.js?v=b0878ee64f"></script>
+  <script defer src="char_hud.js?v=281cfb49cc"></script>
+  <script defer src="char_combat.js?v=a91b0dce18"></script>
   <script defer src="char_spells.js?v=8e5dc2fdd0"></script>
   <script defer src="char_progression.js?v=51d4d00da8"></script>
   <script defer src="char_inventory.js?v=31d8eaea5c"></script>

@@ -665,14 +665,13 @@ async function main() {
     });
     await check('F3. Settings Error Log: last section, entry escaped, Clear empties it (375px)', async () => {
       try {
-        await page.evaluate(() => { localStorage.removeItem('dnd_error_log'); reportError('Smoke diagnostics', new Error('<b>x</b>')); openSettingsModal(); });
+        await page.evaluate(() => { localStorage.removeItem('dnd_error_log'); reportError('Smoke diagnostics', new Error('<b>x</b>')); openSettingsModal('sources'); });
         const r = await page.evaluate(() => {
-          const sec = document.getElementById('error-log-section');
+          const sec = document.getElementById('calm-error-log-section') || document.getElementById('error-log-section');
           const body = sec.parentElement;
           return {
             last: body.lastElementChild === sec,
-            bold: sec.querySelectorAll('[data-error-log-list] b').length,
-            injected: !!sec.querySelector('[data-error-log-list] b b'),
+            injected: !!sec.querySelector('[data-error-log-list] span b, [data-error-log-list] b b'),
             text: sec.querySelector('[data-error-log-list]').textContent,
             sw: document.documentElement.scrollWidth, iw: window.innerWidth
           };
@@ -680,12 +679,13 @@ async function main() {
         assert(r.last, 'Error Log is not the last Settings section');
         assert(!r.injected && r.text.includes('<b>x</b>'), 'entry not escaped: ' + r.text.slice(0, 120));
         assert(r.sw <= r.iw + 1, `horizontal scroll ${r.sw}>${r.iw}`);
-        await page.locator('#error-log-section [data-error-log-clear]').click();
+        await page.locator('#calm-error-log-section [data-error-log-clear], #error-log-section [data-error-log-clear]').first().click();
         await waitDlg(page);
         await btn(page, 'Confirm').click();
         await waitDlg(page, false);
+        await page.waitForTimeout(80);
         const after = await page.evaluate(() => ({
-          text: document.querySelector('#error-log-section [data-error-log-list]').textContent.trim(),
+          text: (document.querySelector('#calm-error-log-section [data-error-log-list], #error-log-section [data-error-log-list]')?.textContent || '').trim(),
           stored: localStorage.getItem('dnd_error_log'), mem: reportError._log.length
         }));
         assert(after.text === 'No errors recorded.', 'empty state missing: ' + after.text);
@@ -1027,6 +1027,13 @@ async function main() {
               await page.evaluate(i => switchTab(i), id);
               const r = await assertNoViewportOrCardOverflow(page, `${fmt.label} [${id}]`);
               totalCards += r.visibleCards;
+              if (id === 'tab-dice') {
+                await page.evaluate(() => {
+                  if (document.documentElement.dataset.calmDiceOpen === '1' && window.Actions?.invoke) {
+                    window.Actions.invoke('calm:drawer-close');
+                  }
+                });
+              }
             }
           } finally {
             if (savedHero) {
@@ -1121,12 +1128,12 @@ async function main() {
         assert(pre.hasRuleset, 'rulesets/dnd35.js must be loaded on index.html');
         assert(pre.eligible && pre.maxHd === 8 && (pre.allowedSizes || []).includes('Large'), 'Druid 8 must unlock Large Wild Shape: ' + JSON.stringify(pre));
 
-        await page.waitForSelector('#cockpit-wild-shape-bar [data-action="combat:open-wild-shape-modal"]', { timeout: 5000 });
-        await page.click('#cockpit-wild-shape-bar [data-action="combat:open-wild-shape-modal"]');
-        await page.waitForSelector('#wild-shape-picker-modal:not(.hidden)', { timeout: 5000 });
-        await page.fill('#wild-shape-search-input', 'Brown Bear');
-        await page.waitForFunction(() => /Bear, Brown/i.test(document.getElementById('wild-shape-picker-list')?.textContent || ''), null, { timeout: 5000 });
-        await page.locator('#wild-shape-picker-list button').first().click();
+        await page.waitForSelector('#calm-play-root [data-action="combat:open-wild-shape-modal"], #cockpit-wild-shape-bar [data-action="combat:open-wild-shape-modal"]', { timeout: 5000 });
+        await page.locator('#calm-play-root [data-action="combat:open-wild-shape-modal"], #cockpit-wild-shape-bar [data-action="combat:open-wild-shape-modal"]').first().click();
+        await page.waitForSelector('#calm-ws-search', { timeout: 5000 });
+        await page.fill('#calm-ws-search', 'Brown Bear');
+        await page.waitForFunction(() => /Bear, Brown/i.test(document.getElementById('calm-modal-wild-shape')?.textContent || ''), null, { timeout: 5000 });
+        await page.locator('#calm-modal-wild-shape [data-action="calm-ws:assume"]').first().click();
         await page.waitForTimeout(150);
 
         const during = await page.evaluate(() => {
@@ -1134,21 +1141,23 @@ async function main() {
           return {
             active: !!s.activeForm?.active, name: s.activeForm?.name, size: s.activeForm?.size,
             str: s.abilities.str, dex: s.abilities.dex, con: s.abilities.con, maxHp: s.hp.max,
-            natAtks: document.querySelectorAll('#cockpit-wild-shape-bar [data-action="combat:roll-form-attack"]').length
+            natAtks: document.querySelectorAll('#calm-play-root [data-action="combat:roll-form-attack"], #cockpit-wild-shape-bar [data-action="combat:roll-form-attack"]').length
           };
         });
         assert(during.active && during.str === 27 && during.dex === 13 && during.con === 19 && during.size === 'Large', 'Wild Shape stats mismatch: ' + JSON.stringify(during));
         assert(during.maxHp === pre.maxHp - 8, `Expected melded Amulet HP ${pre.maxHp - 8}, got ${during.maxHp}`);
         assert(during.natAtks >= 2, `Expected >=2 natural attack buttons, got ${during.natAtks}`);
-        await page.click('#cockpit-wild-shape-bar [data-action="combat:roll-form-attack"]');
+        await page.locator('#calm-play-root [data-action="combat:roll-form-attack"], #cockpit-wild-shape-bar [data-action="combat:roll-form-attack"]').first().click();
 
         await page.evaluate(() => switchTab('tab-inventory'));
         await page.waitForTimeout(150);
         const inv = await page.evaluate(() => {
-          const t = document.getElementById('tab-inventory')?.textContent || '';
+          const t = (document.getElementById('calm-gear-root')?.textContent || document.getElementById('tab-inventory')?.textContent || '');
           return { melded: /MELDED/i.test(t), wildAc: /WILD AC/i.test(t) };
         });
         assert(inv.melded && inv.wildAc, 'Expected MELDED and WILD AC badges in Inventory');
+        await page.locator('#calm-gear-root [data-action="gear:slot-more"][data-slot-key="neck"]').first().click();
+        await page.waitForSelector('[data-action="inventory:toggle-wilding-clasp"][data-slot-key="neck"]', { timeout: 5000 });
         await page.click('[data-action="inventory:toggle-wilding-clasp"][data-slot-key="neck"]');
         await page.waitForTimeout(150);
         const hpClasp = await page.evaluate(() => CharStore.getSheet().hp.max);
@@ -1156,7 +1165,7 @@ async function main() {
 
         await page.evaluate(() => switchTab('tab-combat'));
         await page.waitForTimeout(100);
-        await page.click('[data-action="combat:revert-wild-shape"]');
+        await page.locator('#calm-play-root [data-action="combat:revert-wild-shape"], [data-action="combat:revert-wild-shape"]').first().click();
         await page.waitForTimeout(150);
         const after = await page.evaluate(() => ({ active: !!CharStore.getSheet().activeForm?.active, str: CharStore.getSheet().abilities.str, size: CharStore.getDoc().size }));
         assert(!after.active && after.str === pre.str && after.size === 'Medium', 'Revert failed: ' + JSON.stringify(after));
@@ -1375,10 +1384,10 @@ async function main() {
 
         // 2. E6.1 Morning Routine via Spell Row "..." Menu (After Long Rest)
         await page.evaluate(() => { switchTab('tab-spells'); renderAll(); });
-        await page.waitForSelector('[data-action="spells:open-row-menu"][data-idx="0"]', { timeout: 5000 });
-        await page.click('[data-action="spells:open-row-menu"][data-idx="0"]');
-        await page.waitForSelector('#spell-row-options-menu [data-menu-routine]', { timeout: 5000 });
-        await page.click('#spell-row-options-menu [data-menu-routine]');
+        await page.waitForSelector('#calm-prep-root [data-action="prep:row-more"][data-idx="0"]', { timeout: 5000 });
+        await page.click('#calm-prep-root [data-action="prep:row-more"][data-idx="0"]');
+        await page.waitForSelector('[data-action="prep:toggle-routine"]', { timeout: 5000 });
+        await page.click('[data-action="prep:toggle-routine"]');
         await page.waitForSelector('#modal-e6-routine-form', { timeout: 5000 });
         await page.selectOption('#modal-e6-routine-form select[name="discipline"]', 'noSlot');
         await page.click('#modal-e6-routine-form button[type="submit"]');
@@ -1394,8 +1403,8 @@ async function main() {
 
         // 3. E6.2 Spell Matrix cast directly from Spells tab + Backlash Lock + 2-Spell Swift Sequence
         await page.evaluate(() => { switchTab('tab-spells'); renderAll(); });
-        await page.waitForSelector('[data-action="spells:cast-prepared"][data-idx="2"]', { timeout: 5000 });
-        await page.click('[data-action="spells:cast-prepared"][data-idx="2"]');
+        await page.waitForSelector('#calm-prep-root .calm-play-row[data-discipline="prepared"][data-idx="2"] [data-action="play:cast-spell"]', { timeout: 5000 });
+        await page.click('#calm-prep-root .calm-play-row[data-discipline="prepared"][data-idx="2"] [data-action="play:cast-spell"]');
         await page.waitForSelector('#modal-e6-matrix-form', { timeout: 5000 });
         await page.click('#modal-e6-matrix-form button[type="submit"]');
         await page.evaluate(() => { switchTab('tab-combat'); renderAll(); });
@@ -1435,8 +1444,8 @@ async function main() {
 
         // 4. E6.3 Contingency cast directly from Spells tab + No-Action Trigger
         await page.evaluate(() => { switchTab('tab-spells'); renderAll(); });
-        await page.waitForSelector('[data-action="spells:cast-prepared"][data-idx="1"]', { timeout: 5000 });
-        await page.click('[data-action="spells:cast-prepared"][data-idx="1"]');
+        await page.waitForSelector('#calm-prep-root .calm-play-row[data-discipline="prepared"][data-idx="1"] [data-action="play:cast-spell"]', { timeout: 5000 });
+        await page.click('#calm-prep-root .calm-play-row[data-discipline="prepared"][data-idx="1"] [data-action="play:cast-spell"]');
         await page.waitForSelector('#modal-e6-contingency-form', { timeout: 5000 });
         await page.fill('#modal-e6-contingency-form input[name="triggerText"]', 'If below 25% HP');
         await page.fill('#modal-e6-contingency-form input[name="spellName"]', 'Dimension Door');

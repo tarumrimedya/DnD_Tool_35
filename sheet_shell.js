@@ -78,6 +78,9 @@
     isCalm() {
       return _shellMode === 'calm';
     },
+    isCalmLayout() {
+      return _shellMode === 'calm';
+    },
     onModeChange(fn) {
       if (typeof fn !== 'function') return () => {};
       _modeListeners.add(fn);
