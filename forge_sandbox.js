@@ -393,7 +393,9 @@
     ['ignoreArmorSpeedPenalty', 'Ignore Medium/Heavy Armor Speed Reduction'],
     ['oneHandedOffHandAsLight', 'Treat One-Handed Off-Hand Weapon as Light (Oversized TWF)'],
     ['tacticalSlider', 'Enable Tactical Combat Slider (Power Attack / Expertise / Manyshot)'],
-    ['powerAttackPenaltyToAc', 'Shift Power Attack Penalty to AC on Charge (Heedless Charge)']
+    ['powerAttackPenaltyToAc', 'Shift Power Attack Penalty to AC on Charge (Heedless Charge)'],
+    ['unlockSpellMatrix', 'Unlock Spell Matrix Preparation & Swift Release'],
+    ['unlockContingency', 'Unlock Contingency & Craft Contingent Spell']
   ];
   const RULE_SWITCH_LABEL = {}; RULE_SWITCH_FLAGS.forEach((x) => { RULE_SWITCH_LABEL[x[0]] = x[1]; });
 
@@ -4443,7 +4445,7 @@
         srdBuckets.forEach((b) => b.items.forEach((it) => out.push(it)));
         if (sNorm.length >= 3 && out.length === 0) {
           const rawQ = String(q || '').trim();
-          out.push(SI('✨ Craft with Rule Master', '__craft__', '✨ Craft "' + short(rawQ, 44) + '" with Rule Master', 'Rule Master', 'Automatically scribes pasted D&D 3.5e rule text or crafts the rule via Rule Master.', { craftQuery: rawQ }));
+          out.push(SI('Craft with Rule Master', '__craft__', 'Craft "' + short(rawQ, 44) + '" with Rule Master', 'Rule Master', 'Automatically scribes pasted D&D 3.5e rule text or crafts the rule via Rule Master.', { craftQuery: rawQ }));
         }
         return out;
       },
@@ -4784,7 +4786,8 @@
     const curTpl = S.entry.templateId || '';
     const catSel = '<select class="fs-sel" data-topcat="1" style="width:auto;min-width:170px" title="Category / Template"><optgroup label="Category">' + opts(BLUEPRINTS.map((b) => [b.id, b.icon + ' ' + b.name]), curTpl ? '' : S.entry.blueprint) + '</optgroup>' +
       (S.templates.length ? '<optgroup label="📌 Saved Templates">' + opts(S.templates.map((t) => [t.id, t.name]), curTpl) + '</optgroup>' : '') + '</select>';
-    const craftBtn = btn('toggle-craft-rm', '✨ Craft with Rule Master', 'fs-xs ' + (S.ui.craftOpen ? 'fs-on' : 'fs-primary'));
+    const wizIcon = (typeof window !== 'undefined' && window.RuleMaster && typeof window.RuleMaster.getWizardIconSvg === 'function') ? window.RuleMaster.getWizardIconSvg('rm-wiz-ico') : '🧙';
+    const craftBtn = btn('toggle-craft-rm', wizIcon + ' Craft with Rule Master', 'fs-xs ' + (S.ui.craftOpen ? 'fs-on' : 'fs-primary'));
     const canUndo = S.history.past.length > 0, canRedo = S.history.future.length > 0;
     const histBtns = '<button type="button" class="fs-btn fs-xs fs-ghost" data-action="undo"' + (canUndo ? '' : ' disabled style="opacity:.4;cursor:default"') + ' title="Undo (Ctrl+Z)">↶ Undo</button>' +
       '<button type="button" class="fs-btn fs-xs fs-ghost" data-action="redo"' + (canRedo ? '' : ' disabled style="opacity:.4;cursor:default"') + ' title="Redo (Ctrl+Y)">↷</button>';
@@ -4823,15 +4826,16 @@
         '</div>'
       : '';
     const statusSpan = S.ui.craftStatus ? '<span class="fs-hint" style="color:#a5b4fc">' + esc(S.ui.craftStatus) + '</span>' : '';
+    const wizIcon = (typeof window !== 'undefined' && window.RuleMaster && typeof window.RuleMaster.getWizardIconSvg === 'function') ? window.RuleMaster.getWizardIconSvg('rm-wiz-ico') : '🧙';
     wrap.innerHTML = '<div class="fs-glass fs-import-box" style="border-radius:14px;margin-bottom:10px;border:1px solid rgba(99,102,241,.45)">' +
       '<div class="fs-row" style="justify-content:space-between;margin-bottom:4px">' +
-      '<span class="fs-label-mini" style="color:#c7d2fe">✨ Craft with Rule Master</span>' +
+      '<span class="fs-label-mini" style="color:#c7d2fe">' + wizIcon + ' Craft with Rule Master</span>' +
       '<span class="fs-hint">Paste D&amp;D 3.5e rule text (instant local craft) or name any splatbook/homebrew rule</span>' +
       '</div>' +
       '<textarea class="fs-in" data-uibind="craftText" placeholder="e.g. &quot;Alertness: You get a +2 bonus on all Listen checks and Spot checks.&quot; or &quot;Zen Archery&quot; or &quot;Planning Domain&quot;…">' + esc(S.ui.craftText) + '</textarea>' +
       keyRow +
       '<div class="fs-row" style="margin-top:6px">' +
-      btn('run-craft-rm', S.ui.craftBusy ? '⏳ Crafting…' : '✨ Craft with Rule Master', 'fs-xs fs-primary') +
+      btn('run-craft-rm', S.ui.craftBusy ? '⏳ Crafting…' : wizIcon + ' Craft with Rule Master', 'fs-xs fs-primary') +
       btn('toggle-craft-rm', 'Cancel', 'fs-xs fs-ghost') +
       statusSpan +
       '</div></div>';
@@ -5789,8 +5793,9 @@
         '<div class="fs-row" style="margin-top:3px">' + btn('load-guide-example', '⚡ Load Example onto Canvas', 'fs-xs fs-emerald', { idx: i }) + '</div>' +
         '</div>'
       ).join('');
+      const wizIcon = (typeof window !== 'undefined' && window.RuleMaster && typeof window.RuleMaster.getWizardIconSvg === 'function') ? window.RuleMaster.getWizardIconSvg('rm-wiz-ico') : '🧙';
       el.innerHTML = '<div class="fs-fxhead"><span>❓ Rule Crafter Quick Guide</span><button type="button" class="fs-btn fs-xs fs-ghost" data-action="toggle-guide">Close</button></div>' +
-        '<div class="fs-hint" style="padding:0 10px 6px">Rule Crafter builds Pure Canonical V3 entries from modular blocks. Use <b>✨ Craft with Rule Master</b> in the top bar to scribe RAW text instantly, or load any archetype below to explore:</div>' +
+        '<div class="fs-hint" style="padding:0 10px 6px">Rule Crafter builds Pure Canonical V3 entries from modular blocks. Use <b>' + wizIcon + ' Craft with Rule Master</b> in the top bar to scribe RAW text instantly, or load any archetype below to explore:</div>' +
         '<div class="fs-fxbody">' + cards + '</div>';
       return;
     }
@@ -7830,7 +7835,7 @@
       if (ev.key === 'Escape' && IS_EMBED) {
         if (typeof window !== 'undefined' && window.parent && window.parent !== window) {
           ev.preventDefault();
-          window.parent.postMessage({ type: 'crafter:close' }, '*');
+          window.parent.postMessage({ type: 'crafter:close', reason: 'escape' }, '*');
         }
         return;
       }

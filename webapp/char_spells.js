@@ -570,7 +570,32 @@
       `;
     }
 
+    function _isCalmSpellsOwned() {
+      return Boolean(typeof window !== 'undefined' && window.Sheet && window.Sheet.regions && window.Sheet.regions.owns('spells'));
+    }
+
+    function _notifyCalmPrepRender() {
+      if (typeof window !== 'undefined' && window.Sheet && window.Sheet.prep && typeof window.Sheet.prep.scheduleRender === 'function') {
+        window.Sheet.prep.scheduleRender();
+      }
+    }
+
+    function setActiveMagicDiscipline(discipline, opts = {}) {
+      const validKeys = MAGIC_DISCIPLINES_META.map(m => m.key);
+      const next = validKeys.includes(discipline) ? discipline : 'spontaneous';
+      window._currentMagicDiscipline = next;
+      if (opts.manual) {
+        window._userManualMagicDiscipline = next;
+        if (character) character._preferredMagicDiscipline = next;
+      }
+      if (['spontaneous', 'prepared', 'divine'].includes(next)) {
+        window.currentCompactSlotsSource = next;
+      }
+      return next;
+    }
+
     function renderDisciplineTopBar(char = character) {
+      if (_isCalmSpellsOwned()) { _notifyCalmPrepRender(); return; }
       const tabsEl = document.getElementById('magic-discipline-tabs');
       const toggleWrap = document.getElementById('magic-discipline-drawer-toggle-wrap');
       const toggleBtn = document.getElementById('btn-toggle-discipline-drawer');
@@ -643,15 +668,10 @@
     }
 
     function switchMagicDisciplineTab(discipline) {
-      const validKeys = MAGIC_DISCIPLINES_META.map(m => m.key);
-      if (!validKeys.includes(discipline)) discipline = 'spontaneous';
-      window._currentMagicDiscipline = discipline;
-      if (!window._isAutoSelectingMagicTab) {
-        window._userManualMagicDiscipline = discipline;
-        if (character) character._preferredMagicDiscipline = discipline;
-        if (['spontaneous', 'prepared', 'divine'].includes(discipline)) {
-          window.currentCompactSlotsSource = discipline;
-        }
+      discipline = setActiveMagicDiscipline(discipline, { manual: !window._isAutoSelectingMagicTab });
+      if (_isCalmSpellsOwned()) {
+        _notifyCalmPrepRender();
+        return;
       }
       const classesStatus = checkCharacterMagicClasses();
 
@@ -746,11 +766,13 @@
         const itemSlotBonus = Number(character?.bonusSpellSlotsByLevel?.[spellLvl]) || 0;
         const prev = prevSlots.find(s => Number(s.level) === spellLvl);
         const dmBonus = prev ? (Number(prev.dmBonus) || 0) : 0;
-        const daily = Math.max(0, base + bonus + itemSlotBonus + dmBonus);
+        const tempBonus = prev ? Math.max(0, Number(prev.tempBonus) || 0) : 0;
+        const daily = Math.max(0, base + bonus + itemSlotBonus + dmBonus + tempBonus);
         return {
           level: spellLvl,
           daily,
           dmBonus,
+          ...(tempBonus > 0 ? { tempBonus } : {}),
           used: prev ? Math.min(daily, Number(prev.used) || 0) : 0,
           known: daily
         };
@@ -817,25 +839,8 @@
 
     function hasClericDomainCapability(char = character) {
       if (!char) return false;
-      const rawNames = [];
-      if (Array.isArray(char.levelProgression)) {
-        char.levelProgression.filter(p => p && p.active !== false).forEach(p => {
-          if (p.className || p.class) rawNames.push(String(p.className || p.class).toLowerCase().trim());
-        });
-      }
-      if (rawNames.length === 0 && Array.isArray(char.classProgression)) {
-        char.classProgression.forEach(cp => {
-          if (cp?.className || cp?.name) rawNames.push(String(cp.className || cp.name).toLowerCase().trim());
-        });
-      }
-      if (rawNames.length === 0 && typeof char.classes === 'string' && char.classes) {
-        char.classes.split(/[\/,]/).forEach(s => rawNames.push(s.toLowerCase().trim()));
-      }
-      if (rawNames.length === 0 && typeof char.class === 'string' && char.class) {
-        rawNames.push(char.class.toLowerCase().trim());
-      }
-      if (rawNames.some(c => ['cleric', 'creric', 'priest', 'radiant servant', 'contemplative', 'church inquisitor', 'divine oracle', 'warpriest'].some(k => c.includes(k)))) {
-        return true;
+      if (typeof RuleEngine !== 'undefined' && typeof RuleEngine.hasDomainCapability === 'function') {
+        return RuleEngine.hasDomainCapability(char, { allowLazyLoad: false });
       }
       if (Array.isArray(char.spellcasting?.domains) && char.spellcasting.domains.filter(Boolean).length > 0) {
         return true;
@@ -1015,7 +1020,8 @@
         const bonus = (spellLvl >= 1 && wisMod >= spellLvl) ? Math.floor((wisMod - spellLvl) / 4) + 1 : 0;
         const prev = prevSlots.find(s => Number(s.level) === spellLvl);
         const dmBonus = prev ? (Number(prev.dmBonus) || 0) : 0;
-        const regularDaily = Math.max(0, base + bonus + dmBonus);
+        const tempBonus = prev ? Math.max(0, Number(prev.tempBonus) || 0) : 0;
+        const regularDaily = Math.max(0, base + bonus + dmBonus + tempBonus);
         const domainDaily = (hasDomainSlot && spellLvl >= 1 && spellLvl <= 9) ? 1 : 0;
         const daily = regularDaily + domainDaily;
         const domainUsed = prev ? Math.min(domainDaily, Math.max(0, Number(prev.domainUsed) || 0)) : 0;
@@ -1027,6 +1033,7 @@
           domainDaily,
           domainUsed,
           dmBonus,
+          ...(tempBonus > 0 ? { tempBonus } : {}),
           used,
           known: daily
         };
@@ -1102,6 +1109,7 @@
     }
 
     function renderPreparedDisciplineView(hasPrepared) {
+      if (_isCalmSpellsOwned()) { _notifyCalmPrepRender(); return; }
       if (!character) return;
       prefetchSpellPickerChunks();
       const container = document.getElementById('discipline-prepared-content');
@@ -2313,17 +2321,20 @@
 
       const modal = document.createElement('div');
       modal.id = 'divineSpontaneousConfigModal';
+      modal.setAttribute('role', 'dialog');
+      modal.setAttribute('aria-modal', 'true');
+      modal.setAttribute('data-calm-modal', '1');
       modal.className = 'fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4';
       modal.innerHTML = `
-        <div class="bg-slate-900 border border-amber-500/60 rounded-xl shadow-2xl w-full max-w-md overflow-hidden">
-          <div class="px-4 py-3 bg-slate-950 border-b border-slate-800 flex items-center justify-between">
-            <h3 class="text-sm font-extrabold text-amber-300 flex items-center gap-2">
+        <div class="calm-modal-card bg-slate-900 border border-amber-500/60 rounded-xl shadow-2xl w-full max-w-md overflow-hidden">
+          <div class="calm-modal-head px-4 py-3 bg-slate-950 border-b border-slate-800 flex items-center justify-between">
+            <h3 class="calm-modal-title text-sm font-extrabold text-amber-300 flex items-center gap-2">
               <span>✨</span>
               <span>Divine Spontaneous Casting (3.5e RAW)</span>
             </h3>
-            <button type="button" data-action="spells:close-spontaneous-config" class="text-slate-400 hover:text-white text-sm font-bold px-2 py-0.5 rounded cursor-pointer">✕</button>
+            <button type="button" data-action="spells:close-spontaneous-config" class="calm-modal-close text-slate-400 hover:text-white text-sm font-bold px-2 py-0.5 rounded cursor-pointer">✕</button>
           </div>
-          <div class="p-4 space-y-3 text-xs text-slate-200">
+          <div class="calm-modal-body p-4 space-y-3 text-xs text-slate-200">
             ${profile.hasCleric ? `
               <div class="space-y-2 p-3 rounded-lg bg-slate-950/80 border border-slate-800">
                 <div class="font-bold text-amber-300">Cleric Spontaneous Casting</div>
@@ -2383,9 +2394,9 @@
               </div>
             ` : ''}
           </div>
-          <div class="px-4 py-3 bg-slate-950 border-t border-slate-800 flex justify-end gap-2">
-            <button type="button" data-action="spells:close-spontaneous-config" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold cursor-pointer">Cancel</button>
-            <button type="button" data-action="spells:apply-spontaneous-config" class="px-3.5 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-600 text-white text-xs font-bold cursor-pointer">Save</button>
+          <div class="calm-modal-foot px-4 py-3 bg-slate-950 border-t border-slate-800 flex justify-end gap-2">
+            <button type="button" data-action="spells:close-spontaneous-config" class="calm-modal-btn-secondary px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold cursor-pointer">Cancel</button>
+            <button type="button" data-action="spells:apply-spontaneous-config" class="calm-modal-btn-primary px-3.5 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-600 text-white text-xs font-bold cursor-pointer">Save</button>
           </div>
         </div>
       `;
@@ -2757,6 +2768,7 @@
     }
 
     function renderDivineDisciplineView(hasDivine) {
+      if (_isCalmSpellsOwned()) { _notifyCalmPrepRender(); return; }
       if (!character) return;
       prefetchSpellPickerChunks();
       const container = document.getElementById('discipline-divine-content');
@@ -3914,6 +3926,9 @@
 
       const overlay = document.createElement('div');
       overlay.id = 'preparedMetamagicModal';
+      overlay.setAttribute('role', 'dialog');
+      overlay.setAttribute('aria-modal', 'true');
+      overlay.setAttribute('data-calm-modal', '1');
       overlay.className = 'fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4';
       overlay.dataset.mode = isPrepareMode ? 'prepare' : 'edit';
       overlay.dataset.discipline = disc;
@@ -3949,21 +3964,21 @@
         : `<p class="text-xs text-slate-400 py-3">No metamagic feats owned. Add metamagic feats (e.g. Empower Spell, Quicken Spell, Heighten Spell) in the Feats tab.</p>`;
 
       overlay.innerHTML = `
-        <div class="bg-dndCard border border-purple-700/60 rounded-xl shadow-2xl w-full max-w-md overflow-hidden">
-          <div class="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
+        <div class="calm-modal-card bg-dndCard border border-purple-700/60 rounded-xl shadow-2xl w-full max-w-md overflow-hidden">
+          <div class="calm-modal-head px-4 py-3 border-b border-slate-800 flex items-center justify-between">
             <div>
-              <h3 class="text-sm font-bold text-white">✨ Metamagic — ${UI.escapeHtml(spell.name)}</h3>
-              <p class="text-[11px] text-slate-400">Base Level ${baseLevel} • ${UI.escapeHtml(disc === 'divine' ? 'Divine' : 'Prepared')}</p>
+              <h3 class="calm-modal-title text-sm font-bold text-white">✨ Metamagic — ${UI.escapeHtml(spell.name)}</h3>
+              <p class="calm-modal-sub text-[11px] text-slate-400">Base Level ${baseLevel} • ${UI.escapeHtml(disc === 'divine' ? 'Divine' : 'Prepared')}</p>
             </div>
-            <button type="button" data-action="spells:metamagic-modal-close" class="text-slate-400 hover:text-white text-sm px-2 py-1 cursor-pointer">✕</button>
+            <button type="button" data-action="spells:metamagic-modal-close" class="calm-modal-close text-slate-400 hover:text-white text-sm px-2 py-1 cursor-pointer">✕</button>
           </div>
-          <div class="p-4 space-y-2 max-h-72 overflow-y-auto">
+          <div class="calm-modal-body p-4 space-y-2 max-h-72 overflow-y-auto">
             ${featRowsHtml}
           </div>
           <div id="preparedMetamagicPreview" class="px-4 py-2.5 bg-slate-950/80 border-t border-slate-800 text-xs font-mono text-slate-300"></div>
-          <div class="px-4 py-3 border-t border-slate-800 flex items-center justify-end gap-2">
-            <button type="button" data-action="spells:metamagic-modal-close" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer">Cancel</button>
-            <button type="button" data-action="spells:metamagic-modal-apply" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-purple-700 hover:bg-purple-600 text-white cursor-pointer">Apply Metamagic</button>
+          <div class="calm-modal-foot px-4 py-3 border-t border-slate-800 flex items-center justify-end gap-2">
+            <button type="button" data-action="spells:metamagic-modal-close" class="calm-modal-btn-secondary px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer">${ownedFeats.length > 0 ? 'Cancel' : 'Close'}</button>
+            ${ownedFeats.length > 0 ? '<button type="button" data-action="spells:metamagic-modal-apply" class="calm-modal-btn-primary px-3 py-1.5 rounded-lg text-xs font-bold bg-purple-700 hover:bg-purple-600 text-white cursor-pointer">Apply Metamagic</button>' : ''}
           </div>
         </div>
       `;
@@ -4192,18 +4207,26 @@
       let adeptClass = null;
 
       const MANEUVER_ADEPT_CLASSES = ['warblade', 'swordsage', 'crusader', 'bloodclaw master', 'deepstone sentinel', 'eternal blade', 'jade phoenix mage', 'master of nine', 'ruby knight vindicator', 'shadow sun ninja'];
-      activeRows.forEach(p => {
-        const c = (p.className || p.class || '').toLowerCase();
-        if (MANEUVER_ADEPT_CLASSES.some(k => c.includes(k))) {
-          martialLvls++;
-          if (c.includes('swordsage')) adeptClass = 'Swordsage';
-          else if (c.includes('crusader') || c.includes('ruby knight')) adeptClass = 'Crusader';
-          else if (c.includes('warblade')) adeptClass = 'Warblade';
-          else if (!adeptClass) adeptClass = p.className || 'Martial Adept';
-        } else {
-          otherLvls++;
-        }
-      });
+      const _assignAdeptClass = (rawCls, lvlCount = 1) => {
+        const c = String(rawCls || '').toLowerCase();
+        if (!c || !MANEUVER_ADEPT_CLASSES.some(k => c.includes(k))) return false;
+        martialLvls += lvlCount;
+        if (c.includes('swordsage')) adeptClass = 'Swordsage';
+        else if (c.includes('crusader') || c.includes('ruby knight')) adeptClass = 'Crusader';
+        else if (c.includes('warblade')) adeptClass = 'Warblade';
+        else if (!adeptClass) adeptClass = String(rawCls) || 'Martial Adept';
+        return true;
+      };
+      if (activeRows.length > 0) {
+        activeRows.forEach(p => {
+          if (!_assignAdeptClass(p.className || p.class || '', 1)) otherLvls++;
+        });
+      } else if (character?.classLevels && typeof character.classLevels === 'object') {
+        Object.entries(character.classLevels).forEach(([clsName, rawLvl]) => {
+          const n = Math.max(0, Number(rawLvl) || 0);
+          if (n > 0 && !_assignAdeptClass(clsName, n)) otherLvls += n;
+        });
+      }
 
       if (!adeptClass && typeof character?.classes === 'string') {
         const cStr = character.classes.toLowerCase();
@@ -4606,6 +4629,7 @@
     }
 
     function renderSpellsCockpit() {
+      if (_isCalmSpellsOwned()) { _notifyCalmPrepRender(); return; }
       const { primaryClass, statKey, statVal, statMod, cl, clMode, hasClass: hasSpontaneous, sorcLvls, isSpontBoon } = getCasterInfo();
       const classesStatus = checkCharacterMagicClasses();
       const spellsView = getSpellsView();
@@ -4839,6 +4863,7 @@
     }
 
     function renderSpellSlots() {
+      if (_isCalmSpellsOwned()) { _notifyCalmPrepRender(); return; }
       renderSpellsCockpit();
       if (typeof renderSpellSlotsStrip === 'function') renderSpellSlotsStrip();
 
@@ -5664,7 +5689,17 @@
           total: effectType === 'heal' ? `+${flatVal}` : (unitLabel ? `${flatVal} ${unitLabel}` : flatVal),
           actions
         }, { replaceId: 'dice-roll-active-toast' });
-        return;
+        if (window.Sheet && window.Sheet.results && typeof window.Sheet.results.publish === 'function') {
+          window.Sheet.results.publish({
+            kind: effectType === 'heal' ? 'heal' : 'spell',
+            title: title || 'Spell Effect',
+            summary: effectType === 'heal' ? `+${flatVal} HP` : `${flatVal}${unitLabel ? ' ' + unitLabel : ''}`,
+            total: String(flatVal),
+            formula: `${flatVal}`,
+            breakdown: `Fixed Effect: ${flatVal}`
+          });
+        }
+        return flatVal;
       }
 
       const match = clean.match(/^(\d+)d(\d+)(?:\s*([+-])\s*(\d+))?$/i);
@@ -5744,6 +5779,16 @@
           total: effectType === 'heal' ? `+${grandTotal}` : (unitLabel ? `${grandTotal} ${unitLabel}` : grandTotal),
           actions
         }, { replaceId: 'dice-roll-active-toast' });
+        if (window.Sheet && window.Sheet.results && typeof window.Sheet.results.publish === 'function') {
+          window.Sheet.results.publish({
+            kind: effectType === 'heal' ? 'heal' : 'spell',
+            title: title || 'Dice Roll',
+            summary: effectType === 'heal' ? `+${grandTotal} HP` : `${grandTotal}${unitLabel ? ' ' + unitLabel : ''}`,
+            total: String(grandTotal),
+            formula: clean,
+            breakdown: breakdownStr
+          });
+        }
       };
 
       if (window.Dice3D && typeof Dice3D.roll === 'function' && dice3dList.length > 0) {
@@ -5766,6 +5811,7 @@
 
     // Tome of Battle Maneuvers & Stances
     function renderManeuvers() {
+      if (_isCalmSpellsOwned()) { _notifyCalmPrepRender(); return; }
       renderSpellsCockpit();
 
       const tob = character?.tomeOfBattle || {};
@@ -6144,21 +6190,32 @@
       renderManeuvers();
     }
 
-    function openManeuverPickerModal(type = 'Maneuver') {
+    function openManeuverPickerModal(type = 'Maneuver', preselectLevel = 'all') {
       window._spellPickerTargetPool = 'martial';
-      openSpellManeuverPickerModal(type, 'all');
+      openSpellManeuverPickerModal(type, preselectLevel !== undefined && preselectLevel !== null ? preselectLevel : 'all');
     }
 
     function openReadyManeuverFromPoolModal(slotIdx = 0) {
+      if (window.CalmModals && window.CalmModals.isCalmActive()) {
+        window.CalmModals.openReadyManeuverModal(slotIdx);
+        return;
+      }
       let modal = document.getElementById('maneuver-ready-pool-modal');
       if (!modal) {
         modal = document.createElement('div');
         modal.id = 'maneuver-ready-pool-modal';
+        modal.setAttribute('role', 'dialog');
+        modal.setAttribute('aria-modal', 'true');
+        modal.setAttribute('data-calm-modal', '1');
         modal.className = 'fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-4 overflow-y-auto hidden';
         modal.addEventListener('click', (e) => {
           if (e.target === modal) closeReadyManeuverFromPoolModal();
         });
         document.body.appendChild(modal);
+      } else {
+        modal.setAttribute('role', 'dialog');
+        modal.setAttribute('aria-modal', 'true');
+        modal.setAttribute('data-calm-modal', '1');
       }
 
       const initInfo = getInitiatorInfo();
@@ -6187,7 +6244,7 @@
               First learn maneuvers into your <strong>Pool: Maneuvers &amp; Stances Known</strong>, then ready them into your active combat slots.
             </p>
             <div class="pt-2 flex flex-wrap items-center justify-center gap-2">
-              <button type="button" data-action="spells:learn-maneuver-from-ready-modal" class="px-3.5 py-2 bg-rose-700 hover:bg-rose-600 text-white rounded-lg text-xs font-bold transition shadow border border-rose-500 cursor-pointer inline-flex items-center gap-1.5">
+              <button type="button" data-action="spells:learn-maneuver-from-ready-modal" class="calm-modal-btn-primary px-3.5 py-2 bg-rose-700 hover:bg-rose-600 text-white rounded-lg text-xs font-bold transition shadow border border-rose-500 cursor-pointer inline-flex items-center gap-1.5">
                 <span>⚔️</span>
                 <span>+ Learn New Maneuver to Known Pool (${known.length}/${initInfo.maxKnownManeuvers || 0})</span>
               </button>
@@ -6225,26 +6282,23 @@
       }
 
       modal.innerHTML = `
-        <div class="bg-slate-950 border border-rose-500/70 rounded-2xl max-w-xl w-full shadow-2xl overflow-hidden flex flex-col">
-          <div class="bg-gradient-to-r from-rose-950/80 via-slate-900 to-slate-950 px-4 py-3 border-b border-slate-800 flex items-center justify-between gap-3">
+        <div class="calm-modal-card bg-slate-950 border border-rose-500/70 rounded-2xl max-w-xl w-full shadow-2xl overflow-hidden flex flex-col">
+          <div class="calm-modal-head bg-slate-950 px-4 py-3 border-b border-slate-800 flex items-center justify-between gap-3">
             <div class="flex items-center gap-2.5">
-              <div class="w-8 h-8 rounded-lg bg-rose-900/70 border border-rose-500/60 flex items-center justify-center text-base">⚡</div>
+              <div class="w-8 h-8 rounded-lg bg-slate-900 border border-slate-700 flex items-center justify-center text-base">⚡</div>
               <div>
-                <h3 class="text-xs md:text-sm font-extrabold text-white">Ready Maneuver: Slot #${slotIdx + 1}</h3>
-                <p class="text-[11px] text-slate-400">Select from your Known Maneuver Pool (${readied.length} / ${maxReadied} Readied)</p>
+                <h3 class="calm-modal-title text-xs md:text-sm font-extrabold text-white">Ready Maneuver: Slot #${slotIdx + 1}</h3>
+                <p class="calm-modal-sub text-[11px] text-slate-400">Select from your Known Maneuver Pool (${readied.length} / ${maxReadied} Readied)</p>
               </div>
             </div>
-            <button type="button" data-action="spells:close-ready-maneuver-modal" class="w-7 h-7 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-white border border-slate-700 flex items-center justify-center text-xs cursor-pointer">✕</button>
+            <button type="button" data-action="spells:close-ready-maneuver-modal" class="calm-modal-close w-7 h-7 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-white border border-slate-700 flex items-center justify-center text-xs cursor-pointer">✕</button>
           </div>
-          <div class="p-4 space-y-2.5 overflow-y-auto flex-1">
+          <div class="calm-modal-body p-4 space-y-2.5 overflow-y-auto flex-1">
             ${bodyHtml}
           </div>
-          <div class="bg-slate-900/90 px-4 py-2.5 border-t border-slate-800 flex items-center justify-between gap-2">
-            <button type="button" data-action="spells:learn-maneuver-from-ready-modal" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-rose-950 text-rose-300 hover:text-white border border-rose-800/60 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer">
-              <span>📚</span>
-              <span>+ Learn New Maneuver to Pool (${known.length}/${initInfo.maxKnownManeuvers || 0})</span>
-            </button>
-            <button type="button" data-action="spells:close-ready-maneuver-modal" class="px-3.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 text-xs font-bold transition cursor-pointer">Close</button>
+          <div class="calm-modal-foot bg-slate-900/90 px-4 py-2.5 border-t border-slate-800 flex items-center ${unreadied.length > 0 ? 'justify-between' : 'justify-end'} gap-2">
+            ${unreadied.length > 0 ? `<button type="button" data-action="spells:learn-maneuver-from-ready-modal" class="calm-modal-btn-secondary px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-rose-950 text-rose-300 hover:text-white border border-rose-800/60 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer"><span>📚</span><span>+ Learn New Maneuver to Pool (${known.length}/${initInfo.maxKnownManeuvers || 0})</span></button>` : ''}
+            <button type="button" data-action="spells:close-ready-maneuver-modal" class="calm-modal-btn-secondary px-3.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 text-xs font-bold transition cursor-pointer">Close</button>
           </div>
         </div>
       `;
@@ -6272,20 +6326,71 @@
         const blk = (m.effects || []).find(e => e && e.type === 'roll' && (!e.kind || e.kind === 'Damage'));
         return blk?.dice || (blk?.count && blk?.die ? `${blk.count}${blk.die}` : null) || m.damageDice || findDiceExpression(m.notes || m.benefit);
       })();
+      const isCalmSpellsOwned = _isCalmSpellsOwned();
+
+      // Strike maneuvers execute through the active weapon attack chain (rolling weapon attack + weapon damage + strike bonus & expending atomically).
+      const hydratedManeuver = (typeof window !== 'undefined' && window.SrdCompendium && !m.subType)
+        ? ((m.id && window.SrdCompendium.getById && window.SrdCompendium.getById(m.id))
+          || (m.name && window.SrdCompendium.getByName && window.SrdCompendium.getByName(m.name)))
+        : null;
+      const typeBlob = `${m.subType || ''} ${m.type || ''} ${m.category || ''} ${hydratedManeuver?.subType || ''} ${hydratedManeuver?.spell?.subType || ''}`;
+      const isStrike = !wasExpended && /strike/i.test(typeBlob);
+      if (isStrike && typeof rollAttackChainItemByIndex === 'function' && typeof computeCombatAttackChain === 'function') {
+        if (character.tactical?.totalDefense) {
+          rollAttackChainItemByIndex(0);
+          return;
+        }
+        const chain = computeCombatAttackChain(character);
+        if (Array.isArray(chain) && chain.length > 0) {
+          if (!Array.isArray(character.tacticalRiders)) character.tacticalRiders = [];
+          const mLow = String(mName || '').toLowerCase();
+          let rider = character.tacticalRiders.find(r => r && r.source === 'Maneuver' && String(r.name || '').toLowerCase() === mLow);
+          let pushedTemp = false;
+          if (!rider) {
+            rider = {
+              id: `maneuver-strike-${idx}`,
+              name: mName,
+              source: 'Maneuver',
+              active: true,
+              _tempStrike: true,
+              dice: dmgExpr || '',
+              dmgType: 'Strike',
+              effects: dmgExpr ? [{ type: 'roll', kind: 'Damage', dice: dmgExpr }] : []
+            };
+            character.tacticalRiders.push(rider);
+            pushedTemp = true;
+          } else {
+            rider.active = true;
+          }
+          try {
+            rollAttackChainItemByIndex(0);
+          } finally {
+            if (pushedTemp) {
+              character.tacticalRiders = character.tacticalRiders.filter(r => r && !r._tempStrike);
+            }
+          }
+          return;
+        }
+      }
+
       if (typeof CharStore !== 'undefined' && typeof CharStore.dispatch === 'function') {
         CharStore.dispatch({
           type: 'spells/expendOrRecoverManeuver',
           payload: { slotIdx: idx, index: idx, name: mName, mode: wasExpended ? 'recover' : 'expend' },
-          meta: { label: wasExpended ? `Recover Maneuver (${mName})` : `Execute Maneuver (${mName})` }
+          meta: {
+            label: wasExpended ? `Recover Maneuver (${mName})` : `Execute Maneuver (${mName})`,
+            lightSpellRecompute: true,
+            cloudSync: false
+          }
         });
         const out = CharStore.getLastOutcome();
         if (!out || out.status === 'not_found') return;
       } else {
         m.expended = !wasExpended;
-        saveStateToStorage();
+        saveStateToStorage(false);
       }
       if (wasExpended) {
-        renderManeuvers();
+        if (!isCalmSpellsOwned) renderManeuvers();
         showDiceTopToast({
           icon: '🔄',
           title: mName,
@@ -6294,7 +6399,7 @@
         });
       } else {
         if (typeof consumeActionEconomy === 'function') consumeActionEconomy(m, mName);
-        renderManeuvers();
+        if (!isCalmSpellsOwned) renderManeuvers();
         if (dmgExpr) {
           rollSpellOrManeuverFormula(dmgExpr, `${mName} (Maneuver Executed)`, m);
         } else {
@@ -6367,15 +6472,17 @@
         CharStore.dispatch({
           type: 'spells/expendOrRecoverManeuver',
           payload: { recoverAll: true, mode: 'recoverAll' },
-          meta: { label: 'Recover All Maneuvers' }
+          meta: { label: 'Recover All Maneuvers', lightSpellRecompute: true, cloudSync: false }
         });
       } else {
         (character?.tomeOfBattle?.readiedManeuvers || []).forEach(m => m.expended = false);
         if (character) character.lastModified = new Date().toISOString();
-        saveStateToStorage(true);
+        saveStateToStorage(false);
       }
       if (typeof consumeActionEconomy === 'function') consumeActionEconomy('swift', 'Recover Maneuvers');
-      renderManeuvers();
+      if (!_isCalmSpellsOwned()) {
+        renderManeuvers();
+      }
       showDiceTopToast({
         icon: '⚔️',
         title: 'Maneuvers Recovered',
@@ -6421,8 +6528,10 @@
       if (name && name !== 'None' && typeof consumeActionEconomy === 'function') {
         consumeActionEconomy('swift', `Stance: ${name}`);
       }
-      if (typeof syncAutomatedCombatPins === 'function') syncAutomatedCombatPins(character);
-      recalculateOffense();
+      if (!(typeof window !== 'undefined' && window.Sheet && window.Sheet.regions && window.Sheet.regions.owns('combat'))) {
+        if (typeof syncAutomatedCombatPins === 'function') syncAutomatedCombatPins(character);
+        recalculateOffense();
+      }
       renderSpellsCockpit();
       renderManeuvers();
       showDiceTopToast({
@@ -6634,6 +6743,7 @@
     }
 
     function renderGrantedAtWillSpells() {
+      if (_isCalmSpellsOwned()) { _notifyCalmPrepRender(); return; }
       const host = document.getElementById('granted-at-will-spells');
       if (!host) return;
       const recs = getGrantedAtWillSpellRecords(character);
@@ -6673,6 +6783,7 @@
 
     // Known Spells
     function renderKnownSpells() {
+      if (_isCalmSpellsOwned()) { _notifyCalmPrepRender(); return; }
       prefetchSpellPickerChunks();
       renderSpellsCockpit();
 
@@ -7251,6 +7362,10 @@
     }
 
     function openSpellManeuverPickerModal(initialType = 'Spell', preselectLevel = null, poolOverride = null) {
+      if (window.CalmModals && window.CalmModals.isCalmActive()) {
+        window.CalmModals.openSpellManeuverPicker(initialType, preselectLevel, poolOverride);
+        return;
+      }
       closeSpellPickerAddMenu();
       _spellPickerPoolOverride = poolOverride || null;
       _spellPickerMetamagic = [];
@@ -7302,6 +7417,9 @@
 
     function closeSpellManeuverPickerModal() {
       closeSpellPickerAddMenu();
+      if (window.CalmModals && typeof window.CalmModals.close === 'function') {
+        window.CalmModals.close('calm-modal-learn');
+      }
       const modal = document.getElementById('spell-maneuver-modal');
       if (modal) modal.classList.add('hidden');
       window._spellPickerIsDomainSlot = false;
@@ -7411,21 +7529,33 @@
     function applySpellPickerModalTheme(palette) {
       if (!palette) return;
       const type = window._currentSpellPickerType || 'Spell';
+      const isCalm = document.documentElement.getAttribute('data-sheet-shell') === 'calm';
+      const pickerModal = document.getElementById('spell-maneuver-modal');
+      if (pickerModal) {
+        if (isCalm) pickerModal.setAttribute('data-calm-modal', '1');
+        else pickerModal.removeAttribute('data-calm-modal');
+      }
 
       const modalCard = document.getElementById('spell-picker-modal-card');
       if (modalCard) {
-        modalCard.className = `bg-dndCard border ${palette.modalBorder} rounded-2xl max-w-2xl w-full shadow-2xl overflow-hidden my-auto max-h-[92vh] flex flex-col`;
+        modalCard.className = isCalm
+          ? 'calm-modal-card bg-dndCard border rounded-2xl max-w-2xl w-full shadow-2xl overflow-hidden my-auto max-h-[92vh] flex flex-col'
+          : `bg-dndCard border ${palette.modalBorder} rounded-2xl max-w-2xl w-full shadow-2xl overflow-hidden my-auto max-h-[92vh] flex flex-col`;
       }
 
       const headerIcon = document.getElementById('spell-picker-header-icon');
       if (headerIcon) {
         headerIcon.textContent = palette.icon;
-        headerIcon.className = `w-8 h-8 rounded-lg ${palette.headerIconBox} border flex items-center justify-center text-lg shadow-inner`;
+        headerIcon.className = isCalm
+          ? 'w-8 h-8 rounded-lg border flex items-center justify-center text-lg'
+          : `w-8 h-8 rounded-lg ${palette.headerIconBox} border flex items-center justify-center text-lg shadow-inner`;
       }
 
       const rawBadge = document.getElementById('spell-picker-raw-badge');
       if (rawBadge) {
-        rawBadge.className = `text-[10px] font-semibold ${palette.rawBadge} border px-2 py-0.5 rounded-full`;
+        rawBadge.className = isCalm
+          ? 'text-[10px] font-semibold border px-2 py-0.5 rounded-full'
+          : `text-[10px] font-semibold ${palette.rawBadge} border px-2 py-0.5 rounded-full`;
       }
 
       const titleTextEl = document.getElementById('spell-picker-modal-title-text');
@@ -7437,7 +7567,9 @@
         } else if (palette.key === 'divine') {
           titleTextEl.textContent = 'Prepare Divine Spell';
         } else if (palette.key === 'prepared') {
-          titleTextEl.textContent = 'Add Prepared / Spellbook Spell';
+          titleTextEl.textContent = isCalm
+            ? (_spellPickerPoolOverride === 'spellbook' ? 'Scribe to Spellbook' : 'Prepare Spell')
+            : 'Add Prepared / Spellbook Spell';
         } else {
           titleTextEl.textContent = 'Add Spontaneous Spell';
         }
@@ -7447,7 +7579,6 @@
       ['Spell', 'Maneuver', 'Stance'].forEach(t => {
         const btn = document.getElementById(`spell-picker-tab-${t.toLowerCase()}`);
         if (btn) {
-          // Hide Maneuver/Stance tabs when opened for Spells, and hide Spell tab when opened for Martial
           if (modalMode === 'spell' && t !== 'Spell') {
             btn.style.display = 'none';
           } else if (modalMode === 'martial' && t === 'Spell') {
@@ -7466,33 +7597,56 @@
       const spellTabBtn = document.getElementById('spell-picker-tab-spell');
       if (spellTabBtn) {
         spellTabBtn.innerHTML = `${type === 'Spell' ? palette.icon : '\uD83D\uDD2E'} Spell`;
+        if (spellTabBtn.parentElement) {
+          spellTabBtn.parentElement.style.display = (isCalm && modalMode === 'spell') ? 'none' : '';
+        }
       }
 
       const cmdBar = document.getElementById('spell-picker-command-bar');
       if (cmdBar) {
-        cmdBar.className = `ui-spotlight-well ${palette.cmdWell || 'ui-spotlight-purple border-purple-400/75'} rounded-xl p-1.5 flex flex-col sm:flex-row items-stretch sm:items-center gap-2 border`;
+        cmdBar.className = isCalm
+          ? 'rounded-xl p-1.5 flex flex-col sm:flex-row items-stretch sm:items-center gap-2 border'
+          : `ui-spotlight-well ${palette.cmdWell || 'ui-spotlight-purple border-purple-400/75'} rounded-xl p-1.5 flex flex-col sm:flex-row items-stretch sm:items-center gap-2 border`;
       }
 
       const cmdIconBadge = document.getElementById('spell-picker-icon-badge');
       if (cmdIconBadge) {
-        cmdIconBadge.className = `w-8 h-8 rounded-lg ${palette.cmdIconBadge || 'bg-purple-600 text-white'} font-black flex items-center justify-center text-sm shrink-0 shadow`;
+        cmdIconBadge.className = isCalm
+          ? 'w-8 h-8 rounded-lg font-black flex items-center justify-center text-sm shrink-0'
+          : `w-8 h-8 rounded-lg ${palette.cmdIconBadge || 'bg-purple-600 text-white'} font-black flex items-center justify-center text-sm shrink-0 shadow`;
       }
 
       ['spell-picker-source-filter', 'spell-picker-level-filter'].forEach(id => {
         const el = document.getElementById(id);
         if (el) {
-          el.className = `h-8 bg-slate-950/95 border ${palette.cmdSelect || 'border-purple-500/40 text-purple-200'} rounded-lg px-2 text-xs font-semibold focus:outline-none cursor-pointer`;
+          el.className = isCalm
+            ? 'h-8 border rounded-lg px-2 text-xs font-semibold focus:outline-none cursor-pointer'
+            : `h-8 bg-slate-950/95 border ${palette.cmdSelect || 'border-purple-500/40 text-purple-200'} rounded-lg px-2 text-xs font-semibold focus:outline-none cursor-pointer`;
         }
       });
 
       const cmdLookupBtn = document.getElementById('spell-picker-ai-lookup-btn');
       if (cmdLookupBtn) {
-        cmdLookupBtn.className = `h-8 px-3 rounded-lg ${palette.cmdLookupBtn || 'bg-purple-600 hover:bg-purple-500 text-white border-purple-400/60'} border font-bold text-xs flex items-center gap-1.5 shrink-0 shadow transition cursor-pointer`;
+        cmdLookupBtn.style.display = isCalm ? 'none' : '';
+        if (!isCalm) {
+          cmdLookupBtn.className = `h-8 px-3 rounded-lg ${palette.cmdLookupBtn || 'bg-purple-600 hover:bg-purple-500 text-white border-purple-400/60'} border font-bold text-xs flex items-center gap-1.5 shrink-0 shadow transition cursor-pointer`;
+        }
       }
 
       const aiBtn = document.getElementById('spell-picker-ai-btn');
       if (aiBtn) {
-        aiBtn.className = `${palette.aiBtn} px-2.5 py-1 rounded-lg border font-bold transition flex items-center gap-1 cursor-pointer`;
+        const wizIco = (window.RuleMaster && typeof window.RuleMaster.getWizardIconSvg === 'function')
+          ? window.RuleMaster.getWizardIconSvg('rm-wiz-ico')
+          : '🧙';
+        aiBtn.className = isCalm
+          ? 'calm-modal-btn-secondary px-2.5 py-1 rounded-lg border font-bold transition flex items-center gap-1 cursor-pointer'
+          : `${palette.aiBtn} px-2.5 py-1 rounded-lg border font-bold transition flex items-center gap-1 cursor-pointer`;
+        aiBtn.innerHTML = `${wizIco}<span>Craft with Rule Master</span>`;
+      }
+
+      const srcAutoOpt = document.querySelector('#spell-picker-source-filter option[value="auto"]');
+      if (srcAutoOpt) {
+        srcAutoOpt.textContent = isCalm ? '🎯 Auto (Class)' : '🎯 Auto (Match Character Class)';
       }
     }
 
@@ -7507,8 +7661,9 @@
         if (type === 'Spell') {
           if (sourceFilter.dataset.mode !== 'spell') {
             sourceFilter.dataset.mode = 'spell';
+            const isCalmOpt = document.documentElement.getAttribute('data-sheet-shell') === 'calm';
             sourceFilter.innerHTML = `
-              <option value="auto">🎯 Auto (Match Character Class)</option>
+              <option value="auto">${isCalmOpt ? '🎯 Auto (Class)' : '🎯 Auto (Match Character Class)'}</option>
               <option value="cleric">✝️ Cleric Spells</option>
               <option value="char_domains">⚜️ My Selected Domains</option>
               <option value="domain">⚜️ All Cleric Domains</option>
@@ -7519,6 +7674,7 @@
               <option value="sor_wiz">⚡ Sorcerer / Wizard</option>
               <option value="bard">🎵 Bard Spells</option>
               <option value="arcane">✨ All Arcane Classes</option>
+              <option value="epic">🌟 Epic Spells (Lv 10)</option>
               <option value="all">🌐 All Spells (Unfiltered)</option>
             `;
             sourceFilter.value = 'auto';
@@ -7545,6 +7701,29 @@
         }
       }
 
+      const levelFilterEl = document.getElementById('spell-picker-level-filter');
+      if (levelFilterEl) {
+        const wantMode = type === 'Spell' ? 'spell' : 'martial';
+        if (levelFilterEl.dataset.mode !== wantMode) {
+          const prevVal = levelFilterEl.value;
+          levelFilterEl.dataset.mode = wantMode;
+          const optsHtml = ['<option value="all">All Levels</option>'];
+          const minL = wantMode === 'spell' ? 0 : 1;
+          for (let lv = minL; lv <= 9; lv++) {
+            optsHtml.push(`<option value="${lv}">Level ${lv}</option>`);
+          }
+          if (wantMode === 'spell') {
+            optsHtml.push('<option value="10">Level 10 (Epic)</option>');
+          }
+          levelFilterEl.innerHTML = optsHtml.join('');
+          if (Array.from(levelFilterEl.options).some(o => o.value === prevVal)) {
+            levelFilterEl.value = prevVal;
+          } else {
+            levelFilterEl.value = 'all';
+          }
+        }
+      }
+
       if (!skipRender) renderSpellPickerResults();
     }
 
@@ -7557,18 +7736,25 @@
     }
 
     function formatSrdSpellAction(item) {
-      if (!item) return 'Standard Action';
-      if (item.action) return item.action;
-      const ct = String(item.castingTime || '').toLowerCase().trim();
-      if (!ct || ct === 'standard' || ct === '1 standard action') return '1 Standard Action';
-      if (ct === 'swift' || ct === '1 swift action') return '1 Swift Action';
-      if (ct === 'immediate' || ct === '1 immediate action') return '1 Immediate Action';
-      if (ct === 'move' || ct === '1 move action') return '1 Move Action';
-      if (ct === 'free' || ct === '1 free action') return 'Free Action';
-      if (ct === 'round' || ct === '1 round' || ct === 'full round') return '1 Full Round';
+      if (!item) return '1 Standard Action';
+      const raw = String(item.action || item.castingTime || '').trim();
+      if (!raw) return '1 Standard Action';
+      const ct = raw.toLowerCase().replace(/\s+/g, ' ').trim();
+      if ((item.epic || item.isEpic) && ct === 'round' && item.delivery?.action) {
+        const dAct = String(item.delivery.action).toLowerCase().trim();
+        if (dAct === 'standard') return '1 Standard Action';
+      }
+      if (ct === 'standard' || ct === 'standard action' || ct === '1 standard action') return '1 Standard Action';
+      if (ct === 'swift' || ct === 'swift action' || ct === '1 swift action') return '1 Swift Action';
+      if (ct === 'immediate' || ct === 'immediate action' || ct === '1 immediate action') return '1 Immediate Action';
+      if (ct === 'move' || ct === 'move action' || ct === '1 move action') return '1 Move Action';
+      if (ct === 'free' || ct === 'free action' || ct === '1 free action') return 'Free Action';
+      if (ct === 'round' || ct === '1 round') return '1 Round';
+      if (ct === 'full round' || ct === '1 full round' || ct === 'full-round' || ct === '1 full-round action' || ct === 'full-round action') return '1 Full-Round Action';
       if (ct === 'minute' || ct === '1 minute') return '1 Minute';
       if (ct === 'hour' || ct === '1 hour') return '1 Hour';
-      return item.castingTime;
+      if (ct === 'day' || ct === '1 day') return '1 Day';
+      return raw.replace(/(^|[\s\-])([a-z])/g, (_, pre, ch) => pre + ch.toUpperCase());
     }
 
     function formatSrdSpellRange(item) {
@@ -7683,21 +7869,27 @@
         if (!isNaN(num)) domainLvls.push(num);
       });
 
-      const hasExplicitLearnedAt = Object.keys(clsMap).length > 0 || Object.keys(domMap).length > 0;
       const tags = Array.isArray(item?.tags) ? item.tags.map(t => String(t).toLowerCase().trim()) : [];
       const extraClassText = `${item?.classes || ''} ${item?.class || ''} ${item?.sourceClass || ''} ${item?.spellClass || ''}`.toLowerCase();
+      let epicLvl = (clsMap.Epic !== undefined && !isNaN(Number(clsMap.Epic)))
+        ? Number(clsMap.Epic)
+        : ((clsMap.epic !== undefined && !isNaN(Number(clsMap.epic))) ? Number(clsMap.epic) : null);
+      const isEpic = Boolean(item?.epic || item?.isEpic || Number(item?.level) === 10 || epicLvl !== null || tags.includes('epic'));
+      if (isEpic && epicLvl === null) epicLvl = 10;
 
-      const hasArcaneTag = !hasExplicitLearnedAt && (
+      const hasExplicitLearnedAt = Object.keys(clsMap).length > 0 || Object.keys(domMap).length > 0;
+
+      const hasArcaneTag = !hasExplicitLearnedAt && !isEpic && (
         tags.some(t => ['arcane', 'sorcerer', 'wizard', 'bard', 'wu-jen', 'beguiler', 'duskblade', 'warmage', 'warlock'].includes(t))
         || ['arcane', 'sorcerer', 'wizard', 'bard', 'warlock', 'warmage', 'beguiler', 'duskblade'].some(k => extraClassText.includes(k))
       );
-      const hasDivineTag = !hasExplicitLearnedAt && (
+      const hasDivineTag = !hasExplicitLearnedAt && !isEpic && (
         tags.some(t => ['divine', 'cleric', 'druid', 'paladin', 'ranger', 'healer', 'archivist', 'favored soul'].includes(t))
         || ['divine', 'cleric', 'druid', 'paladin', 'ranger', 'healer', 'archivist', 'favored soul'].some(k => extraClassText.includes(k))
       );
 
-      if (!hasExplicitLearnedAt) {
-        const fallbackLvl = (item?.level !== undefined && !isNaN(Number(item.level))) ? Number(item.level) : 1;
+      if (!hasExplicitLearnedAt && !isEpic) {
+        const fallbackLvl = (item?.level !== undefined && item?.level !== null && !isNaN(Number(item.level))) ? Number(item.level) : 1;
         if (extraClassText.includes('cleric') || tags.includes('cleric')) clericLvl = fallbackLvl;
         if (extraClassText.includes('druid') || tags.includes('druid')) druidLvl = fallbackLvl;
         if (extraClassText.includes('paladin') || tags.includes('paladin')) paladinLvl = fallbackLvl;
@@ -7710,13 +7902,14 @@
       const isArcane = arcanePrepLvls.length > 0 || arcaneSpontLvls.length > 0 || hasArcaneTag;
       const isDivine = divineLvls.length > 0 || hasDivineTag;
       const isDomain = domainLvls.length > 0;
-      const isPsionicOnly = psionicLvls.length > 0 && !isArcane && !isDivine && !isDomain;
-      const hasAnyTradition = isArcane || isDivine || isDomain || isPsionicOnly;
+      const isPsionicOnly = psionicLvls.length > 0 && !isArcane && !isDivine && !isDomain && !isEpic;
+      const hasAnyTradition = isArcane || isDivine || isDomain || isPsionicOnly || isEpic;
 
       const result = {
         isArcane,
         isDivine,
         isDomain,
+        isEpic,
         isPsionicOnly,
         hasAnyTradition,
         clericLvl,
@@ -7726,6 +7919,7 @@
         wizardLvl,
         sorcererLvl,
         bardLvl,
+        epicLvl,
         divineLvls,
         domainLvls,
         arcanePrepLvls,
@@ -7820,6 +8014,8 @@
         if (targetPool === 'prepared' && info.wizardLvl !== null) return info.wizardLvl;
         if (info.sorcererLvl !== null) return info.sorcererLvl;
         if (info.wizardLvl !== null) return info.wizardLvl;
+      } else if (src === 'epic') {
+        if (info.epicLvl !== null) return info.epicLvl;
       } else if (src === 'divine' || targetPool === 'divine') {
         if (info.clericLvl !== null) return info.clericLvl;
         if (info.druidLvl !== null) return info.druidLvl;
@@ -7835,6 +8031,7 @@
         if (info.arcaneSpontLvls.length > 0) return info.arcaneSpontLvls[0];
       }
 
+      if (info.isEpic) return info.epicLvl !== null ? info.epicLvl : 10;
       if (!info.hasAnyTradition && item.level !== undefined && item.level !== null) return Number(item.level);
       if (src === 'all' && item.level !== undefined && item.level !== null) return Number(item.level);
       if (Array.isArray(item.tags) && item.tags.some(t => String(t).toLowerCase() === 'cantrip' || String(t).toLowerCase() === 'orison')) return 0;
@@ -7844,6 +8041,9 @@
     function formatSpellClassLevelsSummary(item) {
       const info = getSpellTraditionAndLevels(item);
       const parts = [];
+      if (info.isEpic) {
+        parts.push(item?.isRitual ? 'Epic 10 (Ritual)' : 'Epic 10');
+      }
       if (info.wizardLvl !== null && info.sorcererLvl !== null && info.wizardLvl === info.sorcererLvl) {
         parts.push(`Sor/Wiz ${info.wizardLvl}`);
       } else {
@@ -7869,9 +8069,11 @@
       const info = getSpellTraditionAndLevels(item);
       if (info.isPsionicOnly) return false;
       if (effectiveSource === 'all') return true;
+      if (effectiveSource === 'epic') return Boolean(info.isEpic);
 
       // Custom spells in Master DB with no explicit class/tradition metadata match by default
       if (!info.hasAnyTradition) return true;
+      if (info.isEpic) return false;
 
       switch (effectiveSource) {
         case 'cleric':
@@ -7941,10 +8143,13 @@
       const targetHint = document.getElementById('spell-picker-target-hint');
       if (targetHint) {
         if (type === 'Spell') {
-          let poolLabel = '\u26A1 Spontaneous Spells (Sorcerer / Bard)';
+          let poolLabel = '\uD83D\uDD2E Spontaneous Known Spells (Sorcerer / Bard)';
           let badgeColor = 'text-purple-300 bg-purple-950/80 border-purple-800';
-          if (targetPool === 'prepared') {
-            poolLabel = '\uD83D\uDCD6 Spellbook (Wizard / Prepared)';
+          if (_spellPickerPoolOverride === 'spellbook') {
+            poolLabel = '\uD83D\uDCD8 Spellbook (Scribe Known Spell)';
+            badgeColor = 'text-cyan-300 bg-cyan-950/80 border-cyan-800';
+          } else if (targetPool === 'prepared') {
+            poolLabel = '\uD83D\uDCD6 Prepared Spells (Daily Slot)';
             badgeColor = 'text-cyan-300 bg-cyan-950/80 border-cyan-800';
           } else if (targetPool === 'divine') {
             if (window._spellPickerIsDomainSlot || effectiveSource === 'char_domains' || effectiveSource === 'domain') {
@@ -7972,6 +8177,7 @@
             sor_wiz: { label: '\u26A1 Sorcerer / Wizard', color: 'text-purple-300 border-purple-700 bg-purple-950/60' },
             bard: { label: '\uD83C\uDFB5 Bard Spells', color: 'text-pink-300 border-pink-700 bg-pink-950/60' },
             arcane: { label: '\u2728 All Arcane Classes', color: 'text-purple-300 border-purple-700 bg-purple-950/60' },
+            epic: { label: '\uD83C\uDF1F Epic Spells (Lv 10)', color: 'text-fuchsia-300 border-fuchsia-700 bg-fuchsia-950/60' },
             all: { label: '\uD83C\uDF10 All (Unfiltered)', color: 'text-slate-300 border-slate-700 bg-slate-900' }
           };
           const fMeta = filterLabels[effectiveSource] || filterLabels.all;
@@ -8091,6 +8297,7 @@
         return matches;
       }
 
+      const isCalmPicker = document.documentElement.getAttribute('data-sheet-shell') === 'calm';
       const totalMatches = matches.length;
       const displayMatches = (!query && totalMatches > 60) ? matches.slice(0, 60) : matches;
 
@@ -8129,46 +8336,53 @@
         let pickerEffLvl = itemLvlDisplay !== null ? Number(itemLvlDisplay) : 0;
         let pickerMmBlocked = false;
         if (type === 'Spell') {
-          const baseNumLvl = itemLvlDisplay !== null ? Number(itemLvlDisplay) : 0;
-          if (pickerMmActive.length > 0 && typeof RuleEngine !== 'undefined' && typeof RuleEngine.resolveMetamagic === 'function') {
-            const mmRes = RuleEngine.resolveMetamagic({ level: baseNumLvl, baseLevel: baseNumLvl }, character, { metamagicOverride: pickerMmActive });
-            pickerEffLvl = Number(mmRes.effectiveSlotLevel);
-            const maxAllowedLvl = Number(RuleEngine?.rulesets?.dnd35?.metamagicRules?.maxSpellLevel) || 9;
-            if (pickerEffLvl > maxAllowedLvl) pickerMmBlocked = true;
+          const isEpicSpellRow = Boolean(item.epic || item.isEpic);
+          if (isEpicSpellRow) {
+            isMartialLocked = true;
+            martialLockText = '🔒 Epic Slot (ELH)';
+            martialLockTitle = 'D&D 3.5e RAW (ELH p.55): Epic spells require the Epic Spellcasting feat and use daily Epic Spell Slots (floor(Knowledge ranks / 10)), not Lv 0-9 spell slots.';
           } else {
-            pickerEffLvl = baseNumLvl;
-          }
-          const numLvl = pickerEffLvl;
-          if (targetPool === 'spontaneous') {
-            const quota = getSpellsKnownQuota(numLvl);
-            const curCount = (character.spellcasting?.knownSpells || []).filter(s => Number(s.level) === numLvl).length;
-            isLevelFull = curCount >= quota;
-            countText = `${curCount}/${quota}`;
-          } else if (targetPool === 'prepared') {
-            const sv = typeof getSpellsView === 'function' ? getSpellsView() : null;
-            const cap = (typeof RuleEngine !== 'undefined' && typeof RuleEngine.getSlotCapacity === 'function')
-              ? RuleEngine.getSlotCapacity(sv, 'prepared', numLvl, { character })
-              : { daily: 0 };
-            const maxPrep = cap.daily;
-            const curCount = (character.spellcasting?.preparedSpells || []).filter(s => getPreparedSpellMetamagicInfo(s).effectiveSlotLevel === numLvl).length;
-            isLevelFull = pickerMmBlocked || maxPrep <= 0 || curCount >= maxPrep;
-            countText = pickerMmBlocked ? `L${numLvl}>9` : `${curCount}/${maxPrep}${pickerMmActive.length > 0 ? ` · L${numLvl}` : ''}`;
-          } else if (targetPool === 'divine') {
-            const sv = typeof getSpellsView === 'function' ? getSpellsView() : null;
-            const cap = (typeof RuleEngine !== 'undefined' && typeof RuleEngine.getSlotCapacity === 'function')
-              ? RuleEngine.getSlotCapacity(sv, 'divine', numLvl, { character, hasDomainCap: hasClericDomainCapability(character) })
-              : { regularDaily: 0, domainDaily: 0 };
-            const isDomainTarget = Boolean(window._spellPickerIsDomainSlot || effectiveSource === 'char_domains' || effectiveSource === 'domain');
-            if (isDomainTarget) {
-              const maxDom = cap.domainDaily;
-              const curDom = (character.spellcasting?.divineSpells || []).filter(s => getPreparedSpellMetamagicInfo(s).effectiveSlotLevel === numLvl && s.isDomainSpell).length;
-              isLevelFull = pickerMmBlocked || maxDom <= 0 || curDom >= maxDom;
-              countText = pickerMmBlocked ? `L${numLvl}>9` : `${curDom}/${maxDom} Domain${pickerMmActive.length > 0 ? ` · L${numLvl}` : ''}`;
+            const baseNumLvl = itemLvlDisplay !== null ? Number(itemLvlDisplay) : 0;
+            if (pickerMmActive.length > 0 && typeof RuleEngine !== 'undefined' && typeof RuleEngine.resolveMetamagic === 'function') {
+              const mmRes = RuleEngine.resolveMetamagic({ level: baseNumLvl, baseLevel: baseNumLvl }, character, { metamagicOverride: pickerMmActive });
+              pickerEffLvl = Number(mmRes.effectiveSlotLevel);
+              const maxAllowedLvl = Number(RuleEngine?.rulesets?.dnd35?.metamagicRules?.maxSpellLevel) || 9;
+              if (pickerEffLvl > maxAllowedLvl) pickerMmBlocked = true;
             } else {
-              const maxReg = cap.regularDaily;
-              const curReg = (character.spellcasting?.divineSpells || []).filter(s => getPreparedSpellMetamagicInfo(s).effectiveSlotLevel === numLvl && !s.isDomainSpell).length;
-              isLevelFull = pickerMmBlocked || maxReg <= 0 || curReg >= maxReg;
-              countText = pickerMmBlocked ? `L${numLvl}>9` : `${curReg}/${maxReg}${pickerMmActive.length > 0 ? ` · L${numLvl}` : ''}`;
+              pickerEffLvl = baseNumLvl;
+            }
+            const numLvl = pickerEffLvl;
+            if (targetPool === 'spontaneous') {
+              const quota = getSpellsKnownQuota(numLvl);
+              const curCount = (character.spellcasting?.knownSpells || []).filter(s => Number(s.level) === numLvl).length;
+              isLevelFull = curCount >= quota;
+              countText = `${curCount}/${quota}`;
+            } else if (targetPool === 'prepared') {
+              const sv = typeof getSpellsView === 'function' ? getSpellsView() : null;
+              const cap = (typeof RuleEngine !== 'undefined' && typeof RuleEngine.getSlotCapacity === 'function')
+                ? RuleEngine.getSlotCapacity(sv, 'prepared', numLvl, { character })
+                : { daily: 0 };
+              const maxPrep = cap.daily;
+              const curCount = (character.spellcasting?.preparedSpells || []).filter(s => getPreparedSpellMetamagicInfo(s).effectiveSlotLevel === numLvl).length;
+              isLevelFull = pickerMmBlocked || maxPrep <= 0 || curCount >= maxPrep;
+              countText = pickerMmBlocked ? `L${numLvl}>9` : `${curCount}/${maxPrep}${pickerMmActive.length > 0 ? ` · L${numLvl}` : ''}`;
+            } else if (targetPool === 'divine') {
+              const sv = typeof getSpellsView === 'function' ? getSpellsView() : null;
+              const cap = (typeof RuleEngine !== 'undefined' && typeof RuleEngine.getSlotCapacity === 'function')
+                ? RuleEngine.getSlotCapacity(sv, 'divine', numLvl, { character, hasDomainCap: hasClericDomainCapability(character) })
+                : { regularDaily: 0, domainDaily: 0 };
+              const isDomainTarget = Boolean(window._spellPickerIsDomainSlot || effectiveSource === 'char_domains' || effectiveSource === 'domain');
+              if (isDomainTarget) {
+                const maxDom = cap.domainDaily;
+                const curDom = (character.spellcasting?.divineSpells || []).filter(s => getPreparedSpellMetamagicInfo(s).effectiveSlotLevel === numLvl && s.isDomainSpell).length;
+                isLevelFull = pickerMmBlocked || maxDom <= 0 || curDom >= maxDom;
+                countText = pickerMmBlocked ? `L${numLvl}>9` : `${curDom}/${maxDom} Domain${pickerMmActive.length > 0 ? ` · L${numLvl}` : ''}`;
+              } else {
+                const maxReg = cap.regularDaily;
+                const curReg = (character.spellcasting?.divineSpells || []).filter(s => getPreparedSpellMetamagicInfo(s).effectiveSlotLevel === numLvl && !s.isDomainSpell).length;
+                isLevelFull = pickerMmBlocked || maxReg <= 0 || curReg >= maxReg;
+                countText = pickerMmBlocked ? `L${numLvl}>9` : `${curReg}/${maxReg}${pickerMmActive.length > 0 ? ` · L${numLvl}` : ''}`;
+              }
             }
           }
         } else if (type === 'Maneuver' || type === 'Stance') {
@@ -8223,22 +8437,23 @@
 
         let actionHtml = '';
         if (alreadyKnown) {
-          actionHtml = `
-            <span class="text-[11px] text-emerald-400 font-bold px-2.5 py-1 bg-emerald-950/60 border border-emerald-700 rounded-lg inline-flex items-center gap-1">
-              ✓ Added
-            </span>
-          `;
+          actionHtml = isCalmPicker
+            ? `<span class="calm-picker-state-pill is-added">✓ Added</span>`
+            : `<span class="text-[11px] text-emerald-400 font-bold px-2.5 py-1 bg-emerald-950/60 border border-emerald-700 rounded-lg inline-flex items-center gap-1">✓ Added</span>`;
         } else if (isMartialLocked) {
-          actionHtml = `
-            <span class="text-[11px] text-slate-400 font-bold px-2 py-1 bg-slate-900 border border-slate-700 rounded-lg inline-flex items-center gap-1 cursor-not-allowed" title="${martialLockTitle}">
-              ${martialLockText}
-            </span>
-          `;
+          actionHtml = isCalmPicker
+            ? `<span class="calm-picker-state-pill is-locked" title="${UI.escapeAttr(martialLockTitle)}">${UI.escapeHtml(martialLockText)}</span>`
+            : `<span class="text-[11px] text-slate-400 font-bold px-2 py-1 bg-slate-900 border border-slate-700 rounded-lg inline-flex items-center gap-1 cursor-not-allowed" title="${UI.escapeAttr(martialLockTitle)}">${UI.escapeHtml(martialLockText)}</span>`;
         } else if (isLevelFull) {
+          actionHtml = isCalmPicker
+            ? `<span class="calm-picker-state-pill is-full" title="Quota (${UI.escapeAttr(countText)}) is full. Cannot add more.">🚫 Full (${UI.escapeHtml(countText)})</span>`
+            : `<span class="text-[11px] text-amber-400 font-bold px-2 py-1 bg-amber-950/60 border border-amber-800 rounded-lg inline-flex items-center gap-1" title="Quota (${UI.escapeAttr(countText)}) is full. Cannot add more.">&#x1F6AB; Full (${UI.escapeHtml(countText)})</span>`;
+        } else if (isCalmPicker) {
           actionHtml = `
-            <span class="text-[11px] text-amber-400 font-bold px-2 py-1 bg-amber-950/60 border border-amber-800 rounded-lg inline-flex items-center gap-1" title="Quota (${countText}) is full. Cannot add more.">
-              &#x1F6AB; Full (${countText})
-            </span>
+            <button type="button" data-action="spells:add-picker-item" data-name="${escape(item.name)}" class="calm-picker-add-btn" title="${countText ? 'Current / Max Slots: ' + UI.escapeAttr(countText) : ''}">
+              <span>+ Add</span>
+              ${countText ? `<span class="calm-picker-add-cnt calm-num">(${UI.escapeHtml(countText)})</span>` : ''}
+            </button>
           `;
         } else {
           actionHtml = `
@@ -8253,49 +8468,78 @@
           ? (item.school || (item.category && item.category.toLowerCase() !== 'spell' ? item.category : ''))
           : (item.discipline || item.school || '')) || item.type || '-';
         const spellClassSummary = type === 'Spell' ? formatSpellClassLevelsSummary(item) : '';
-        const classLvlBadge = spellClassSummary
-          ? `<span class="text-[10px] text-sky-300/90 font-mono bg-slate-900/90 border border-slate-700/80 px-1.5 py-0.5 rounded">${spellClassSummary}</span>`
-          : '';
-        const subTypeBadge = (type !== 'Spell' && item.subType)
-          ? `<span class="badge bg-slate-800 text-cyan-300 border border-slate-700 text-[10px] font-bold">${item.subType}</span>`
-          : '';
-        const prereqBadge = (type !== 'Spell' && item.prereq && item.prereq !== 'None' && item.prereq !== '0')
-          ? `<span class="text-[10px] text-rose-300/90 font-semibold" title="Tome of Battle Prerequisite">Prereq: ${UI.escapeHtml(item.prereq)}</span>`
-          : '';
-        const sourceBadge = item.source
-          ? `<span class="text-[10px] text-slate-500 font-mono">${UI.escapeHtml(item.source)}</span>`
-          : '';
-        const actionDisplay = type === 'Spell' ? formatSrdSpellAction(item) : (item.action || '');
-        const summaryDisplay = item.benefit || item.shortDescription || stripSpellHtml(item.description || item.desc) || item.notes || '-';
+        const actionDisplay = formatSrdSpellAction(item);
+        const summaryDisplay = item.benefit || item.shortDescription || stripSpellHtml(item.description || item.desc || item.text) || item.notes || 'No summary.';
+        const ch = getSpellOrManeuverChildren(item);
+        const isEpicEntry = Boolean(item.epic || item.isEpic || Number(itemLvlDisplay) === 10);
+        const lvlPillText = isEpicEntry
+          ? 'EPIC'
+          : (itemLvlDisplay !== null ? `L${itemLvlDisplay}` : 'L?');
 
         const card = document.createElement('div');
-        card.className = 'pt-2.5 pb-2.5 flex items-start justify-between gap-3';
-        card.innerHTML = `
-          <div class="space-y-1 flex-1">
-            <div class="flex items-center gap-2 flex-wrap">
-              <span class="badge ${pickerPalette.lvlBadge} text-[10px] font-bold">
-                ${itemLvlDisplay !== null ? 'Level ' + itemLvlDisplay : 'Lvl ?'}
-              </span>
-              <h4 class="font-extrabold text-white text-xs">${UI.escapeHtml(item.name)}</h4>
-              <span class="text-[10px] text-slate-400">(${schoolDisplay})</span>
-              ${classLvlBadge}
-              ${subTypeBadge}
-              ${actionDisplay ? `<span class="text-[10px] text-amber-300">${actionDisplay}</span>` : ''}
-              ${prereqBadge}
-              ${sourceBadge}
-              ${(() => {
-                const ch = getSpellOrManeuverChildren(item);
-                return ch.length > 0
-                  ? `<span class="badge bg-amber-950/80 text-amber-300 border border-amber-700/70 text-[10px] font-bold" title="Sub-effects triggered on roll: ${ch.map(c => UI.escapeAttr((c.name || '').replace(/^↳\s*/, ''))).join(' &bull; ')}">&#x1F517; +${ch.length} Sub-Effects</span>`
-                  : '';
-              })()}
+        if (isCalmPicker) {
+          card.className = 'calm-picker-row';
+          const metaParts = [
+            spellClassSummary ? `<span class="calm-picker-chip">${UI.escapeHtml(spellClassSummary)}</span>` : '',
+            (type !== 'Spell' && item.subType) ? `<span class="calm-picker-chip">${UI.escapeHtml(item.subType)}</span>` : '',
+            item.isRitual ? `<span class="calm-picker-chip is-ritual">Ritual</span>` : '',
+            actionDisplay ? `<span class="calm-picker-act">${UI.escapeHtml(actionDisplay)}</span>` : '',
+            (type !== 'Spell' && item.prereq && item.prereq !== 'None' && item.prereq !== '0') ? `<span class="calm-picker-prereq">Prereq: ${UI.escapeHtml(item.prereq)}</span>` : '',
+            ch.length > 0 ? `<span class="calm-picker-sub" title="Sub-effects: ${ch.map(c => UI.escapeAttr((c.name || '').replace(/^↳\s*/, ''))).join(' &bull; ')}">+${ch.length} sub</span>` : '',
+            item.source ? `<span class="calm-picker-src">${UI.escapeHtml(item.source)}</span>` : ''
+          ].filter(Boolean).join('');
+          card.innerHTML = `
+            <div class="calm-picker-main">
+              <div class="calm-picker-head">
+                <span class="calm-picker-lvl calm-num${isEpicEntry ? ' is-epic' : ''}">${UI.escapeHtml(lvlPillText)}</span>
+                <h4 class="calm-picker-title">${UI.escapeHtml(item.name)}</h4>
+                <span class="calm-picker-school">${UI.escapeHtml(schoolDisplay)}</span>
+              </div>
+              <p class="calm-picker-summary">${UI.escapeHtml(summaryDisplay)}</p>
+              ${metaParts ? `<div class="calm-picker-meta">${metaParts}</div>` : ''}
             </div>
-            <p class="text-[11px] text-slate-300 line-clamp-2">${summaryDisplay}</p>
-          </div>
-          <div class="shrink-0">
-            ${actionHtml}
-          </div>
-        `;
+            <div class="calm-picker-cta">
+              ${actionHtml}
+            </div>
+          `;
+        } else {
+          const classLvlBadge = spellClassSummary
+            ? `<span class="text-[10px] text-sky-300/90 font-mono bg-slate-900/90 border border-slate-700/80 px-1.5 py-0.5 rounded">${UI.escapeHtml(spellClassSummary)}</span>`
+            : '';
+          const subTypeBadge = (type !== 'Spell' && item.subType)
+            ? `<span class="badge bg-slate-800 text-cyan-300 border border-slate-700 text-[10px] font-bold">${UI.escapeHtml(item.subType)}</span>`
+            : '';
+          const prereqBadge = (type !== 'Spell' && item.prereq && item.prereq !== 'None' && item.prereq !== '0')
+            ? `<span class="text-[10px] text-rose-300/90 font-semibold" title="Tome of Battle Prerequisite">Prereq: ${UI.escapeHtml(item.prereq)}</span>`
+            : '';
+          const sourceBadge = item.source
+            ? `<span class="text-[10px] text-slate-500 font-mono">${UI.escapeHtml(item.source)}</span>`
+            : '';
+          card.className = 'pt-2.5 pb-2.5 flex items-start justify-between gap-3';
+          card.innerHTML = `
+            <div class="space-y-1 flex-1">
+              <div class="flex items-center gap-2 flex-wrap">
+                <span class="badge ${pickerPalette.lvlBadge} text-[10px] font-bold">
+                  ${itemLvlDisplay !== null ? 'Level ' + itemLvlDisplay : 'Lvl ?'}
+                </span>
+                <h4 class="font-extrabold text-white text-xs">${UI.escapeHtml(item.name)}</h4>
+                <span class="text-[10px] text-slate-400">(${UI.escapeHtml(schoolDisplay)})</span>
+                ${classLvlBadge}
+                ${subTypeBadge}
+                ${actionDisplay ? `<span class="text-[10px] text-amber-300">${UI.escapeHtml(actionDisplay)}</span>` : ''}
+                ${prereqBadge}
+                ${sourceBadge}
+                ${ch.length > 0
+                  ? `<span class="badge bg-amber-950/80 text-amber-300 border border-amber-700/70 text-[10px] font-bold" title="Sub-effects triggered on roll: ${ch.map(c => UI.escapeAttr((c.name || '').replace(/^↳\s*/, ''))).join(' &bull; ')}">&#x1F517; +${ch.length} Sub-Effects</span>`
+                  : ''}
+              </div>
+              <p class="text-[11px] text-slate-300 line-clamp-2">${UI.escapeHtml(summaryDisplay)}</p>
+            </div>
+            <div class="shrink-0">
+              ${actionHtml}
+            </div>
+          `;
+        }
         container.appendChild(card);
       });
 
@@ -8321,9 +8565,19 @@
       const targetPool = _spellPickerPoolOverride || window._spellPickerTargetPool || 'spontaneous';
 
       if (type === 'Spell') {
+        if (item.epic || item.isEpic) {
+          const escEpName = typeof UI !== 'undefined' && typeof UI.escapeHtml === 'function' ? UI.escapeHtml(item.name || 'Epic Spell') : (item.name || 'Epic Spell');
+          showDiceTopToast({
+            icon: '🌟',
+            title: 'Epic Spell (ELH)',
+            breakdown: `${escEpName} uses the daily Epic Spell Slots resource (via Epic Spellcasting feat) rather than Lv 0-9 spell slots.`,
+            total: 'ELH Slot'
+          });
+          return;
+        }
         if (!character.spellcasting) character.spellcasting = {};
         if (targetPool === 'spellbook') {
-          const activeFilterSource = document.getElementById('spell-picker-source-filter')?.value || 'auto';
+          const activeFilterSource = document.getElementById('calm-learn-source-filter')?.value || document.getElementById('spell-picker-source-filter')?.value || 'auto';
           const resolvedLvlVal = resolveSpellLevelForPool(item, 'prepared', activeFilterSource);
           if (resolvedLvlVal === null || resolvedLvlVal === undefined || !Number.isFinite(Number(resolvedLvlVal))) {
             showDiceTopToast({ icon: '⚠️', title: 'Not on Spellbook Class List', breakdown: `${item.name} is not an eligible arcane spell for this spellbook.`, total: 'Blocked' });
@@ -8372,7 +8626,7 @@
         const poolKey = targetPool === 'prepared' ? 'preparedSpells' : (targetPool === 'divine' ? 'divineSpells' : 'knownSpells');
         if (!Array.isArray(character.spellcasting[poolKey])) character.spellcasting[poolKey] = [];
 
-        const activeFilterSource = document.getElementById('spell-picker-source-filter')?.value || 'auto';
+        const activeFilterSource = document.getElementById('calm-learn-source-filter')?.value || document.getElementById('spell-picker-source-filter')?.value || 'auto';
         const resolvedLvlVal = resolveSpellLevelForPool(item, targetPool, activeFilterSource);
         const baseResolvedLvl = resolvedLvlVal !== null && resolvedLvlVal !== undefined ? Number(resolvedLvlVal) : 1;
         const srcMm = Array.isArray(metamagicOverride) ? metamagicOverride : _spellPickerMetamagic;
@@ -8783,6 +9037,10 @@
     // e.g. a 3rd-level spell fetched from a level 0 slot. Widen only the filters that hide it, redraw, and return a
     // note saying what changed ('' when it was visible).
     function revealFetchedPickerEntries(entries, pickerType) {
+      if (window.CalmModals && typeof window.CalmModals.isOpen === 'function' && window.CalmModals.isOpen('calm-modal-learn')) {
+        window.CalmModals.refreshLearnModal(entries);
+        return '';
+      }
       const wanted = (Array.isArray(entries) ? entries : []).filter(e => e && e.name);
       const shown = renderSpellPickerResults();
       const isShown = (e) => shown.some(m => String(m.name || '').toLowerCase() === String(e.name).toLowerCase());
@@ -8819,16 +9077,81 @@
       return notes.join(' ');
     }
 
-    async function triggerSpellPickerAiSearch() {
-      const q = (document.getElementById('spell-picker-search')?.value || '').trim();
+    async function triggerSpellPickerAiSearch(overrideQuery = null) {
+      const calmLearnOpen = Boolean(window.CalmModals && typeof window.CalmModals.isOpen === 'function' && window.CalmModals.isOpen('calm-modal-learn'));
+      const q = String((overrideQuery !== null && overrideQuery !== undefined ? overrideQuery : (calmLearnOpen ? document.getElementById('calm-learn-search')?.value : document.getElementById('spell-picker-search')?.value)) || '').trim();
       const type = window._currentSpellPickerType || 'Spell';
       if (!q) {
         showToast('Please enter a spell or maneuver name to search.', 'error', { wrap: true });
         return;
       }
 
-      const resultsBox = document.getElementById('spell-picker-results-container');
+      const resultsBox = calmLearnOpen
+        ? document.querySelector('#calm-modal-learn [data-calm-modal-slot="body"]')
+        : document.getElementById('spell-picker-results-container');
       if (!resultsBox) return;
+
+      // Layer 1 Deterministic Fast-Path (0 Tokens, <0.3 ms) before requiring Gemini API Key
+      if (q.length >= 8 && typeof RuleEngine !== 'undefined' && typeof RuleEngine.scribeRuleText === 'function') {
+        const bpHint = type === 'Spell' ? 'spell' : 'feat';
+        const customPrefix = type === 'Spell' ? 'spl-custom' : (type === 'Stance' ? 'stnc-custom' : 'mnv-custom');
+        const tempSlug = q.split(/[,:]/)[0].toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 32) || 'scribed';
+        const sRes = RuleEngine.scribeRuleText(q, {
+          blueprint: bpHint,
+          type,
+          id: `${customPrefix}-${tempSlug}-${Date.now().toString(36)}`
+        });
+        if (sRes && sRes.hasRealMech && sRes.coverage === 'full' && sRes.entry) {
+          const entry = sRes.entry;
+          entry.type = type;
+          entry.category = type;
+          const catalog = getCombinedSpellManeuverCatalog();
+          const existingMatch = catalog.find(m =>
+            (m.name || '').toLowerCase().trim() === (entry.name || '').toLowerCase().trim()
+            && String(m.type || '').toLowerCase().includes(type.toLowerCase())
+          );
+          if (existingMatch) {
+            const relaxNote = revealFetchedPickerEntries([existingMatch], type);
+            const escName = typeof UI !== 'undefined' && typeof UI.escapeHtml === 'function' ? UI.escapeHtml(existingMatch.name) : existingMatch.name;
+            const escNote = relaxNote ? ' ' + (typeof UI !== 'undefined' && typeof UI.escapeHtml === 'function' ? UI.escapeHtml(relaxNote) : relaxNote) : '';
+            showDiceTopToast({
+              icon: '📖',
+              title: 'Found in Catalog',
+              breakdown: `"${escName}" already exists in the catalog!${escNote}`,
+              total: 'Revealed'
+            });
+            return;
+          }
+          if (type === 'Spell') {
+            const lvlSel = document.getElementById('spell-picker-level-filter')?.value || 'all';
+            const pickedLvl = /^\d+$/.test(lvlSel) ? Math.max(0, Math.min(9, Number(lvlSel))) : 1;
+            entry.level = pickedLvl;
+            if (!entry.learnedAt || typeof entry.learnedAt !== 'object') entry.learnedAt = { class: {}, domain: {} };
+            else {
+              entry.learnedAt.class = entry.learnedAt.class || {};
+              entry.learnedAt.domain = entry.learnedAt.domain || {};
+            }
+          } else {
+            const lvlSel = document.getElementById('spell-picker-level-filter')?.value || 'all';
+            entry.level = /^\d+$/.test(lvlSel) ? Math.max(1, Math.min(9, Number(lvlSel))) : 1;
+            const srcSel = document.getElementById('spell-picker-source-filter')?.value || '';
+            if (srcSel && !['all', 'auto', 'class'].includes(srcSel)) entry.discipline = srcSel;
+          }
+          masterDb.push(entry);
+          _spellCatalogCacheKey = '';
+          saveStateToStorage();
+          const relaxNote = revealFetchedPickerEntries([entry], type);
+          const escName = typeof UI !== 'undefined' && typeof UI.escapeHtml === 'function' ? UI.escapeHtml(entry.name) : entry.name;
+          const escNote = relaxNote ? ' ' + (typeof UI !== 'undefined' && typeof UI.escapeHtml === 'function' ? UI.escapeHtml(relaxNote) : relaxNote) : '';
+          showDiceTopToast({
+            icon: '⚡',
+            title: 'Scribed (0 Tokens)',
+            breakdown: `"${escName}" parsed deterministically into V3 blocks!${escNote}`,
+            total: 'V3 Scribed'
+          });
+          return;
+        }
+      }
 
       const apiKey = typeof RuleMaster !== 'undefined' ? RuleMaster.getApiKey() : (localStorage.getItem('gemini_api_key') || '');
       if (!apiKey) {
@@ -8837,15 +9160,29 @@
         return;
       }
 
-      resultsBox.innerHTML = `
-        <div class="p-5 bg-slate-950/90 border border-purple-500/50 rounded-xl text-center space-y-2.5 shadow-2xl">
-          <div class="inline-block w-7 h-7 border-2 border-purple-400 border-t-transparent rounded-full animate-spin"></div>
-          <div class="text-xs font-bold text-purple-200">✨ Rule Master crafting D&D 3.5e RAW data...</div>
-          <div id="spell-picker-ai-status" class="text-[11px] text-slate-400 font-mono">
-            "${q}" (${type}) ➔ Scanning official D&D 3.5e sourcebooks...
+      const safeQ = (typeof UI !== 'undefined' && typeof UI.escapeHtml === 'function') ? UI.escapeHtml(q) : q;
+      const safeType = (typeof UI !== 'undefined' && typeof UI.escapeHtml === 'function') ? UI.escapeHtml(type) : type;
+      if (calmLearnOpen) {
+        resultsBox.innerHTML = `
+          <div class="calm-modal-scroll">
+            <div class="calm-m-empty">
+              <div class="calm-m-empty-ico">✨</div>
+              <p class="calm-m-empty-title">Rule Master crafting D&amp;D 3.5e RAW data…</p>
+              <p id="spell-picker-ai-status" class="calm-m-empty-sub">"${safeQ}" (${safeType}) — scanning official sourcebooks…</p>
+            </div>
           </div>
-        </div>
-      `;
+        `;
+      } else {
+        resultsBox.innerHTML = `
+          <div class="p-5 bg-slate-950/90 border border-purple-500/50 rounded-xl text-center space-y-2.5 shadow-2xl">
+            <div class="inline-block w-7 h-7 border-2 border-purple-400 border-t-transparent rounded-full animate-spin"></div>
+            <div class="text-xs font-bold text-purple-200">✨ Rule Master crafting D&D 3.5e RAW data...</div>
+            <div id="spell-picker-ai-status" class="text-[11px] text-slate-400 font-mono">
+              "${safeQ}" (${safeType}) ➔ Scanning official D&D 3.5e sourcebooks...
+            </div>
+          </div>
+        `;
+      }
 
       const statusEl = document.getElementById('spell-picker-ai-status');
 
@@ -8878,13 +9215,29 @@
           total: '+1 Entry'
         });
       } catch (err) {
-        resultsBox.innerHTML = `
-          <div class="p-4 bg-rose-950/60 border border-rose-600 rounded-xl text-center space-y-2">
-            <div class="text-rose-400 font-bold text-xs">⚠️ Rule Master Lookup Error</div>
-            <p class="text-[11px] text-slate-300">${err.message || 'Could not fetch entry.'}</p>
-            <button type="button" data-action="spells:picker-results-refresh" class="mt-2 text-xs bg-slate-800 hover:bg-slate-700 text-white font-bold py-1 px-3 rounded-lg border border-slate-700">Back to List</button>
-          </div>
-        `;
+        const safeErrMsg = (typeof UI !== 'undefined' && typeof UI.escapeHtml === 'function')
+          ? UI.escapeHtml(err.message || 'Could not fetch entry.')
+          : String(err.message || 'Could not fetch entry.');
+        if (calmLearnOpen) {
+          resultsBox.innerHTML = `
+            <div class="calm-modal-scroll">
+              <div class="calm-m-empty">
+                <div class="calm-m-empty-ico">⚠️</div>
+                <p class="calm-m-empty-title">Rule Master Lookup Error</p>
+                <p class="calm-m-empty-sub">${safeErrMsg}</p>
+                <button type="button" data-action="spells:picker-results-refresh" class="calm-m-btn">← Back to List</button>
+              </div>
+            </div>
+          `;
+        } else {
+          resultsBox.innerHTML = `
+            <div class="p-4 bg-rose-950/60 border border-rose-600 rounded-xl text-center space-y-2">
+              <div class="text-rose-400 font-bold text-xs">⚠️ Rule Master Lookup Error</div>
+              <p class="text-[11px] text-slate-300">${safeErrMsg}</p>
+              <button type="button" data-action="spells:picker-results-refresh" class="mt-2 text-xs bg-slate-800 hover:bg-slate-700 text-white font-bold py-1 px-3 rounded-lg border border-slate-700">Back to List</button>
+            </div>
+          `;
+        }
       }
     }
 
@@ -8987,36 +9340,20 @@
     // D&D 3.5e RAW Inventory & Slot Validators (Master DB as Single Source of Truth)
     function isConsumableOrSlotless(item) {
       if (!item) return false;
-      const cat = (item.category || '').toLowerCase().trim();
-      const slot = (item.slot || '').toLowerCase().trim();
-      const name = (item.name || '').toLowerCase().trim();
-
-      // KESİN KURAL 1: Silah, Zırh veya Kalkan asla sarf malzemesi / tüketilebilir OLAMAZ!
-      if (cat === 'weapon' || cat === 'armor' || cat === 'shield') return false;
-      if (slot === 'main hand' || slot === 'off hand' || slot === 'two-handed' || slot === 'both hands' || slot === 'armor' || slot === 'shield' || slot === 'off-hand/shield') return false;
-
-      // Rule 2: Weapon, Armor, or Shield entries in SrdCompendium cannot be consumable
       const baseMatch = typeof findBaseItemInSrdCore === 'function' ? findBaseItemInSrdCore(item.name) : null;
       if (baseMatch && ['weapon', 'armor', 'shield'].includes((baseMatch.type || '').toLowerCase())) {
         return false;
       }
-
-      // Check Master DB if available
-      if (typeof masterDb !== 'undefined' && Array.isArray(masterDb)) {
-        const cleanName = (item.masterDbName || item.name || '').toLowerCase().trim();
-        const m = masterDb.find(e => (e.name || '').toLowerCase().trim() === cleanName);
-        if (m) {
-          const mType = (m.type || '').toLowerCase().trim();
-          if (['weapon', 'armor', 'shield', 'ring'].includes(mType)) return false;
-          if (mType.includes('potion') || mType.includes('scroll') || mType.includes('wand') || mType.includes('consumable')) return true;
-        }
+      if (typeof RuleEngine !== 'undefined' && typeof RuleEngine.isConsumableOrSlotlessItem === 'function') {
+        return RuleEngine.isConsumableOrSlotlessItem(item, typeof masterDb !== 'undefined' ? masterDb : null);
       }
-
-      // Yalnızca gerçek sarf malzemeleri tüketilebilirdir
-      if (cat === 'consumable' || cat === 'scroll' || cat === 'potion' || cat === 'wand') return true;
-      if (slot === 'consumable') return true;
-      if (name.startsWith('scroll of') || name.startsWith('potion of') || name.startsWith('wand of') || name.startsWith('elixir of') || name.startsWith('oil of')) return true;
-      return false;
+      const cat = (item.category || '').toLowerCase().trim();
+      const slot = (item.slot || '').toLowerCase().trim();
+      const name = (item.name || '').toLowerCase().trim();
+      if (cat === 'weapon' || cat === 'armor' || cat === 'shield') return false;
+      if (['main hand', 'off hand', 'off-hand', 'two-handed', 'both hands', 'armor', 'shield', 'off-hand/shield'].includes(slot)) return false;
+      if (['consumable', 'scroll', 'potion', 'wand'].includes(cat) || slot === 'consumable') return true;
+      return /^(?:scroll|potion|wand|elixir|oil) of\b/.test(name);
     }
 
     function getValidSlotForItem(item) {
@@ -9353,8 +9690,9 @@
         }
         const prev = prevSlots.find(s => Number(s.level) === spellLvl);
         const dmBonus = prev ? (Number(prev.dmBonus) || 0) : 0;
+        const tempBonus = prev ? Math.max(0, Number(prev.tempBonus) || 0) : 0;
         const knownBonus = prev ? (Number(prev.knownBonus) || 0) : 0;
-        const dailyTotal = Math.max(0, dailyBase + bonus + dmBonus);
+        const dailyTotal = Math.max(0, dailyBase + bonus + dmBonus + tempBonus);
         const usedVal = prev ? Math.min(dailyTotal, Math.max(0, Number(prev.used) || 0)) : 0;
         const baseKnown = knownArr[spellLvl] ?? (spellLvl === 0 ? 4 : 1);
         const knownTotal = Math.max(0, baseKnown + knownBonus);
@@ -9365,6 +9703,7 @@
           knownBonus: knownBonus,
           daily: dailyTotal,
           dmBonus: dmBonus,
+          ...(tempBonus > 0 ? { tempBonus } : {}),
           used: usedVal
         };
       });
@@ -9386,15 +9725,22 @@
       }
       return result;
     }
-    function onSettingFeatModeChange() {
+    function applyFeatModeSetting(val) {
       if (!character) return;
       if (!character.settings) character.settings = {};
+      const norm = String(val || '').startsWith('Every 2 Levels')
+        ? 'Every 2 Levels (1, 3, 5, 7, 9, 11, 13, 15, 17, 19)'
+        : (val || 'Standard 3.5e (1, 3, 6, 9, 12, 15, 18)');
+      character.settings.featMode = norm;
       const sel = document.getElementById('setting-feat-mode');
-      if (sel) {
-        character.settings.featMode = sel.value;
-        saveStateToStorage(true);
-        renderLevelProgression();
-      }
+      if (sel) sel.value = norm;
+      saveStateToStorage(true);
+      renderLevelProgression();
+    }
+
+    function onSettingFeatModeChange() {
+      const sel = document.getElementById('setting-feat-mode');
+      if (sel) applyFeatModeSetting(sel.value);
     }
 
     function applyCasterLevelRule() {
@@ -9671,127 +10017,145 @@
         casterTypeSel.value = boonSelectVal;
       }
     }
-    function onSettingClModeChange() {
-      if (!character) return;
+    function applyClModeSetting(val) {
+      if (!character || !val) return;
       if (!character.settings) character.settings = {};
+      const normVal = (val === 'Character Level (DM Boon)') ? 'Character Level (Homebrew)' : String(val);
+      character.settings.clMode = normVal;
       const sel = document.getElementById('setting-cl-mode');
-      if (sel) {
-        character.settings.clMode = sel.value;
-        const isWarlock = sel.value.includes('Warlock Boon');
-        character.settings.warlockBoon = isWarlock;
-        const typeSel = document.getElementById('setting-caster-type');
+      if (sel) sel.value = normVal;
+      const isWarlock = normVal.includes('Warlock Boon');
+      character.settings.warlockBoon = isWarlock;
+      const typeSel = document.getElementById('setting-caster-type');
 
-        if (isWarlock) {
-          character.settings.casterType = 'warlock';
-          character.settings.casterTypeExplicit = true;
-          const boons = getSettingsBoonDisciplines(character);
-          if (!boons.includes('warlock')) boons.push('warlock');
-          character.settings.boonDisciplines = boons;
-          if (typeSel) typeSel.value = 'warlock';
-        } else if (sel.value === 'Character Level (Homebrew)') {
-          const chosenType = (typeSel && typeSel.value) ? typeSel.value : (character.settings.casterType || 'spontaneous');
-          const normType = chosenType === 'warlock' ? 'spontaneous' : chosenType;
-          character.settings.casterType = normType;
-          character.settings.casterTypeExplicit = true;
-          const boons = getSettingsBoonDisciplines(character).filter(d => d !== 'warlock');
-          if (!boons.includes(normType)) boons.push(normType);
-          character.settings.boonDisciplines = boons;
-          if (typeSel) typeSel.value = normType;
-        } else {
-          // Class Level (Strict RAW) or Custom
-          character.settings.boonDisciplines = [];
-          character.settings.casterTypeExplicit = false;
-          const autoDisc = resolvePreferredMagicDiscipline(character) || 'spontaneous';
-          character.settings.casterType = autoDisc;
-          if (typeSel) typeSel.value = autoDisc;
-        }
-
-        window._userManualMagicDiscipline = null;
-        delete character._preferredMagicDiscipline;
-        updateCasterTypeUIState();
-        applyCasterLevelRule();
-        autoSelectMagicDisciplineTab(character, true);
-        saveStateToStorage(true);
-        if (typeof updateQuickFeatCategoryWarlockState === 'function') {
-          updateQuickFeatCategoryWarlockState();
-        }
-        renderSpellsCockpit();
-        renderSpellSlots();
-        renderKnownSpells();
-        renderManeuvers();
-        renderLevelProgression();
+      if (isWarlock) {
+        character.settings.casterType = 'warlock';
+        character.settings.casterTypeExplicit = true;
+        const boons = getSettingsBoonDisciplines(character);
+        if (!boons.includes('warlock')) boons.push('warlock');
+        character.settings.boonDisciplines = boons;
+        if (typeSel) typeSel.value = 'warlock';
+      } else if (normVal === 'Character Level (Homebrew)') {
+        const chosenType = (typeSel && typeSel.value) ? typeSel.value : (character.settings.casterType || 'spontaneous');
+        const normType = chosenType === 'warlock' ? 'spontaneous' : chosenType;
+        character.settings.casterType = normType;
+        character.settings.casterTypeExplicit = true;
+        const boons = getSettingsBoonDisciplines(character).filter(d => d !== 'warlock');
+        if (!boons.includes(normType)) boons.push(normType);
+        character.settings.boonDisciplines = boons;
+        if (typeSel) typeSel.value = normType;
+      } else {
+        // Class Level (Strict RAW) or Custom
+        character.settings.boonDisciplines = [];
+        character.settings.casterTypeExplicit = false;
+        const autoDisc = resolvePreferredMagicDiscipline(character) || 'spontaneous';
+        character.settings.casterType = autoDisc;
+        if (typeSel) typeSel.value = autoDisc;
       }
+
+      window._userManualMagicDiscipline = null;
+      delete character._preferredMagicDiscipline;
+      updateCasterTypeUIState();
+      applyCasterLevelRule();
+      autoSelectMagicDisciplineTab(character, true);
+      saveStateToStorage(true);
+      if (typeof updateQuickFeatCategoryWarlockState === 'function') {
+        updateQuickFeatCategoryWarlockState();
+      }
+      renderSpellsCockpit();
+      renderSpellSlots();
+      renderKnownSpells();
+      renderManeuvers();
+      renderLevelProgression();
+    }
+
+    function onSettingClModeChange() {
+      const sel = document.getElementById('setting-cl-mode');
+      if (sel) applyClModeSetting(sel.value);
+    }
+
+    function applyCasterTypeSetting(val) {
+      if (!character || !val) return;
+      if (!character.settings) character.settings = {};
+      const cType = String(val);
+      character.settings.casterType = cType;
+      character.settings.casterTypeExplicit = true;
+      const sel = document.getElementById('setting-caster-type');
+      if (sel) sel.value = cType;
+
+      const boons = getSettingsBoonDisciplines(character);
+      if (!boons.includes(cType)) {
+        boons.push(cType);
+      }
+      character.settings.boonDisciplines = boons;
+
+      const clSel = document.getElementById('setting-cl-mode');
+      const curClMode = String(character.settings.clMode || (clSel ? clSel.value : '') || 'Class Level');
+      if (cType === 'warlock') {
+        character.settings.warlockBoon = true;
+        if (!curClMode.includes('Warlock Boon') && boons.length === 1) {
+          character.settings.clMode = 'Warlock Boon (Invocations & Eldritch Blast)';
+          if (clSel) clSel.value = character.settings.clMode;
+        }
+      } else {
+        if (curClMode.includes('Warlock Boon') || curClMode === 'Class Level') {
+          character.settings.clMode = 'Character Level (Homebrew)';
+          if (clSel) clSel.value = character.settings.clMode;
+        }
+        character.settings.warlockBoon = boons.includes('warlock');
+      }
+
+      window._userManualMagicDiscipline = null;
+      delete character._preferredMagicDiscipline;
+      updateCasterTypeUIState();
+      applyCasterLevelRule();
+      autoSelectMagicDisciplineTab(character, true);
+      saveStateToStorage(true);
+      if (typeof updateQuickFeatCategoryWarlockState === 'function') {
+        updateQuickFeatCategoryWarlockState();
+      }
+      renderSpellsCockpit();
+      renderSpellSlots();
+      renderKnownSpells();
+      renderManeuvers();
+      renderLevelProgression();
     }
 
     function onSettingCasterTypeChange() {
+      const sel = document.getElementById('setting-caster-type');
+      if (sel) applyCasterTypeSetting(sel.value);
+    }
+
+    function applyIgnoreAsfSetting(val) {
       if (!character) return;
       if (!character.settings) character.settings = {};
-      const sel = document.getElementById('setting-caster-type');
-      if (sel) {
-        const cType = sel.value;
-        character.settings.casterType = cType;
-        character.settings.casterTypeExplicit = true;
-
-        const boons = getSettingsBoonDisciplines(character);
-        if (!boons.includes(cType)) {
-          boons.push(cType);
-        }
-        character.settings.boonDisciplines = boons;
-
-        const clSel = document.getElementById('setting-cl-mode');
-        if (cType === 'warlock') {
-          character.settings.warlockBoon = true;
-          if (clSel && !clSel.value.includes('Warlock Boon') && boons.length === 1) {
-            clSel.value = 'Warlock Boon (Invocations & Eldritch Blast)';
-            character.settings.clMode = clSel.value;
-          }
-        } else {
-          if (clSel && (clSel.value.includes('Warlock Boon') || clSel.value === 'Class Level')) {
-            clSel.value = 'Character Level (Homebrew)';
-            character.settings.clMode = clSel.value;
-          }
-          character.settings.warlockBoon = boons.includes('warlock');
-        }
-
-        window._userManualMagicDiscipline = null;
-        delete character._preferredMagicDiscipline;
-        updateCasterTypeUIState();
-        applyCasterLevelRule();
-        autoSelectMagicDisciplineTab(character, true);
-        saveStateToStorage(true);
-        if (typeof updateQuickFeatCategoryWarlockState === 'function') {
-          updateQuickFeatCategoryWarlockState();
-        }
-        renderSpellsCockpit();
-        renderSpellSlots();
-        renderKnownSpells();
-        renderManeuvers();
-        renderLevelProgression();
-      }
+      character.settings.ignoreAsf = Boolean(val);
+      const chk = document.getElementById('setting-ignore-asf');
+      if (chk) chk.checked = character.settings.ignoreAsf;
+      saveStateToStorage(true);
+      renderSpellSlots();
     }
 
     function onSettingIgnoreAsfChange() {
-      if (!character) return;
-      if (!character.settings) character.settings = {};
       const chk = document.getElementById('setting-ignore-asf');
-      if (chk) {
-        character.settings.ignoreAsf = chk.checked;
-        saveStateToStorage(true);
-        renderSpellSlots();
-      }
+      if (chk) applyIgnoreAsfSetting(chk.checked);
+    }
+
+    function applyBabSaveSystemSetting(val) {
+      if (!character || !val) return;
+      if (!character.settings) character.settings = {};
+      character.settings.babSaveSystem = val;
+      const sel = document.getElementById('setting-bab-save-system');
+      if (sel) sel.value = val;
+      recalculateCharacterClassSummary();
+      saveStateToStorage(true);
+      renderLevelProgression();
+      renderAll();
     }
 
     function onSettingBabSaveSystemChange() {
-      if (!character) return;
-      if (!character.settings) character.settings = {};
       const sel = document.getElementById('setting-bab-save-system');
-      if (sel) {
-        character.settings.babSaveSystem = sel.value;
-        recalculateCharacterClassSummary();
-        saveStateToStorage(true);
-        renderLevelProgression();
-        renderAll();
-      }
+      if (sel) applyBabSaveSystemSetting(sel.value);
     }
 
     function sanitizeLevelProgressionActiveGaps() {
@@ -12873,6 +13237,7 @@
     }
 
     function renderSubsystemPanel(discipline) {
+      if (_isCalmSpellsOwned()) { _notifyCalmPrepRender(); return; }
       const panelEl = document.getElementById(`magic-panel-${discipline}`);
       if (!panelEl) return;
 
@@ -13264,6 +13629,10 @@
       Actions.register('spells:subsys-open-picker', (el, data) => {
         const disc = data.discipline || window._currentMagicDiscipline;
         if (!SUBSYSTEM_PICKER_META[disc]) return;
+        if (window.CalmModals && window.CalmModals.isCalmActive()) {
+          window.CalmModals.openSubsysPickerModal(disc);
+          return;
+        }
         _subsysPickerState = (_subsysPickerState && _subsysPickerState.discipline === disc)
           ? null
           : { discipline: disc, query: '', levelFilter: 'all' };
@@ -13819,7 +14188,7 @@
         deleteManeuverFromLibrary(data.name || '', data.stance === 'true');
       });
       Actions.register('spells:open-maneuver-picker', (el, data, event) => {
-        openManeuverPickerModal(data.pickerType || 'Maneuver');
+        openManeuverPickerModal(data.pickerType || 'Maneuver', data.level !== undefined ? data.level : 'all');
       });
       Actions.register('spells:select-stance', (el, data, event) => {
         selectStanceDirectly(data.name || '');
@@ -13977,6 +14346,10 @@
         addMasterDbItemToCharacter(data.name || '', mm);
       });
       Actions.register('spells:picker-results-refresh', (el, data, event) => {
+        if (window.CalmModals && typeof window.CalmModals.isOpen === 'function' && window.CalmModals.isOpen('calm-modal-learn')) {
+          window.CalmModals.refreshLearnModal();
+          return;
+        }
         renderSpellPickerResults();
       });
       Actions.register('spells:toggle-homebrew', (el, data, event) => {
@@ -14052,6 +14425,39 @@
           triggerSpellPickerAiSearch();
         }
       });
+
+      if (window.CalmModals && typeof window.CalmModals.registerBridge === 'function') {
+        window.CalmModals.registerBridge('spells', {
+          getRawPoolOverride: () => _spellPickerPoolOverride,
+          setPoolOverride: (v) => { _spellPickerPoolOverride = v || null; },
+          getMetamagic: () => Array.isArray(_spellPickerMetamagic) ? _spellPickerMetamagic : [],
+          setMetamagic: (arr) => { _spellPickerMetamagic = Array.isArray(arr) ? arr : []; },
+          resetCatalogCache: () => { _spellCatalogCacheKey = ''; },
+          getCombinedCatalog: () => getCombinedSpellManeuverCatalog(),
+          isChildEntry: (it) => isMasterDbChildEntry(it),
+          isMatchingSource: (it, src) => isSpellMatchingTargetSource(it, src),
+          resolveAutoSource: (pool) => resolveAutoSpellFilterSource(pool),
+          resolveLevel: (it, pool, src) => resolveSpellLevelForPool(it, pool, src),
+          formatClassLevels: (it) => formatSpellClassLevelsSummary(it),
+          formatAction: (it) => formatSrdSpellAction(it),
+          stripHtml: (s) => stripSpellHtml(s),
+          getChildren: (it) => getSpellOrManeuverChildren(it),
+          getInitiatorInfo: () => getInitiatorInfo(),
+          checkDisciplinePrereq: (it, ch) => checkMartialDisciplinePrereq(it, ch),
+          computeRemainingCeilings: (known, ceilings) => computeRemainingMartialSlotCeilings(known, ceilings),
+          getKnownQuota: (lvl) => getSpellsKnownQuota(lvl),
+          getPrepMmInfo: (sp) => getPreparedSpellMetamagicInfo(sp),
+          getDomains: (ch) => (typeof getCharacterClericDomains === 'function' ? getCharacterClericDomains(ch) : []),
+          hasDomainCap: (ch) => (typeof hasClericDomainCapability === 'function' ? hasClericDomainCapability(ch) : false),
+          getSpellsView: () => (typeof getSpellsView === 'function' ? getSpellsView() : null),
+          addPickerItem: (escapedName, mmOverride) => addMasterDbItemToCharacter(escapedName, mmOverride),
+          readyManeuver: (escapedName) => readyKnownManeuverFromModal(escapedName),
+          triggerAiSearch: (q) => triggerSpellPickerAiSearch(q),
+          getSubsystemMeta: (disc) => SUBSYSTEM_PICKER_META[disc] || null,
+          getSubsystemEntries: (srdType) => getSubsystemEntriesFromCompendium(srdType),
+          getSpellbookClassId: () => (typeof getActiveSpellbookClassId === 'function' ? getActiveSpellbookClassId() : '')
+        });
+      }
     })();
 
 

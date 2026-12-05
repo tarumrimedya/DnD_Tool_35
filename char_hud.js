@@ -401,6 +401,13 @@
       const maskedSpan = document.getElementById('settings-masked-key');
       const input = document.getElementById('settings-gemini-api-key');
 
+      const notifyCalmSettings = () => {
+        if (typeof document !== 'undefined' && document.activeElement && document.activeElement.id === 'calm-set-api-input') return;
+        if (window.CalmModals && typeof window.CalmModals.refreshSettingsModal === 'function') {
+          window.CalmModals.refreshSettingsModal();
+        }
+      };
+
       if (input && document.activeElement !== input) {
         input.value = apiKey;
       }
@@ -414,6 +421,7 @@
         if (maskedSpan) {
           maskedSpan.innerHTML = '<span class="text-amber-400">Not Configured (Get Free Key)</span>';
         }
+        notifyCalmSettings();
         return false;
       }
 
@@ -428,6 +436,7 @@
         if (maskedSpan) {
           maskedSpan.innerHTML = `<span class="text-emerald-400 font-bold">🟢 ${masked} (Connected & Active)</span>`;
         }
+        notifyCalmSettings();
         return true;
       }
 
@@ -438,6 +447,7 @@
       if (maskedSpan) {
         maskedSpan.innerHTML = `<span class="text-indigo-300">${masked} (Verifying...)</span>`;
       }
+      notifyCalmSettings();
 
       try {
         const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`);
@@ -461,6 +471,7 @@
         if (maskedSpan) {
           maskedSpan.innerHTML = `<span class="text-emerald-400 font-bold">🟢 ${masked} (Connected • ${models.length} Optimized Models Ready)</span>`;
         }
+        notifyCalmSettings();
         return true;
       } catch (err) {
         _geminiVerifiedState = 'error';
@@ -471,6 +482,7 @@
         if (maskedSpan) {
           maskedSpan.innerHTML = `<span class="text-rose-400 font-bold">🔴 ${masked} (Verification Failed)</span>`;
         }
+        notifyCalmSettings();
         return false;
       }
     }
@@ -709,10 +721,15 @@
           const hubRawPre = localStorage.getItem('dnd35_hub_db');
           const hubDbPre = hubRawPre ? JSON.parse(hubRawPre) : null;
           const hubCharPre = (hubDbPre?.characters || []).find(c => c.id === matchedCloud.id);
-          const hubNotes = hubCharPre?.smartNotes || hubCharPre?.notesList || hubCharPre?.fullData?.smartNotes || [];
+          let splitCharPre = null;
+          try {
+            const rawSplit = matchedCloud.id ? localStorage.getItem('dnd35_char_' + matchedCloud.id) : null;
+            if (rawSplit) splitCharPre = JSON.parse(rawSplit);
+          } catch (_) {}
+          const hubNotes = hubCharPre?.smartNotes || hubCharPre?.notesList || splitCharPre?.smartNotes || hubCharPre?.fullData?.smartNotes || [];
           const localNotes = (localSaved && (localSaved.id === matchedCloud.id || localSaved._hubId === matchedCloud.id)) ? (localSaved.smartNotes || localSaved.notesList || []) : [];
           const cloudNotes = cloudFd.smartNotes || cloudFd.notesList || [];
-          const hubNTs = Number(hubCharPre?._notesUpdatedAt || hubCharPre?.fullData?._notesUpdatedAt || 0);
+          const hubNTs = Number(hubCharPre?._notesUpdatedAt || splitCharPre?._notesUpdatedAt || hubCharPre?.fullData?._notesUpdatedAt || 0);
           const localNTs = Number(localSaved?._notesUpdatedAt || 0);
           const cloudNTs = Number(cloudFd._notesUpdatedAt || 0);
           let bestNotes = cloudNotes;
@@ -733,7 +750,7 @@
           if (hubDbPre && Array.isArray(hubDbPre.characters)) {
             const hIdx = hubDbPre.characters.findIndex(c => c.id === matchedCloud.id);
             if (hIdx >= 0) {
-              hubDbPre.characters[hIdx].fullData = cloudFd;
+              delete hubDbPre.characters[hIdx].fullData;
               if (Array.isArray(cloudFd.smartNotes)) {
                 hubDbPre.characters[hIdx].smartNotes = cloudFd.smartNotes;
                 hubDbPre.characters[hIdx].notesList = cloudFd.smartNotes;
@@ -759,7 +776,9 @@
         character = cloudFd;
         if (!Array.isArray(character.customDb)) character.customDb = [];
         masterDb = character.customDb;
-        localStorage.setItem('dnd35_character', JSON.stringify(character));
+        const cloudCharJson = JSON.stringify(character);
+        localStorage.setItem('dnd35_character', cloudCharJson);
+        if (character.id) localStorage.setItem('dnd35_char_' + character.id, cloudCharJson);
         localStorage.setItem('dnd35_active_character_id', character.id);
         renderAll();
         return true;
@@ -795,10 +814,16 @@
         if (reqId && hubDb && Array.isArray(hubDb.characters)) {
           const found = hubDb.characters.find(c => c.id === reqId);
           if (found) {
-            if (found.fullData) {
+            let foundData = null;
+            try {
+              const splitRaw = localStorage.getItem('dnd35_char_' + reqId);
+              if (splitRaw) foundData = JSON.parse(splitRaw);
+            } catch (_) {}
+            if (!foundData && found.fullData) foundData = found.fullData;
+            if (foundData) {
               const foundTs = Math.max(
-                found.fullData.lastModified ? new Date(found.fullData.lastModified).getTime() : 0,
-                found.fullData._cloudUpdatedAt ? new Date(found.fullData._cloudUpdatedAt).getTime() : 0
+                foundData.lastModified ? new Date(foundData.lastModified).getTime() : 0,
+                foundData._cloudUpdatedAt ? new Date(foundData._cloudUpdatedAt).getTime() : 0
               );
               const savedMatchesReq = Boolean(parsedSaved && (parsedSaved.id === reqId || parsedSaved._hubId === reqId));
               const savedTs = savedMatchesReq ? Math.max(
@@ -806,9 +831,9 @@
                 parsedSaved._cloudUpdatedAt ? new Date(parsedSaved._cloudUpdatedAt).getTime() : 0
               ) : 0;
               if (savedMatchesReq && savedTs > foundTs) {
-                found.fullData = parsedSaved;
+                foundData = parsedSaved;
               }
-              character = found.fullData;
+              character = foundData;
               character._hubId = reqId;
               const isFoundDefaultName = !found.name || found.name === 'New Character';
               const isCharRealName = Boolean(character.name && character.name !== 'New Character');
@@ -866,7 +891,8 @@
             } else {
               character = createCleanDnd35Character(found);
               character._hubId = reqId;
-              found.fullData = character;
+              try { localStorage.setItem('dnd35_char_' + reqId, JSON.stringify(character)); } catch (_) {}
+              delete found.fullData;
               localStorage.setItem('dnd35_hub_db', JSON.stringify(hubDb));
               loadedFromHub = true;
             }
@@ -1099,96 +1125,171 @@
     let _storageSaveTimer = null;
     let _cloudSaveTimer = null;
     let _pendingCloudSync = false;
+    let _storagePending = false;
+    let _storageDeferStart = 0;
 
     function _commitLocalStorageSave() {
       if (_storageSaveTimer) {
         clearTimeout(_storageSaveTimer);
         _storageSaveTimer = null;
       }
+      _storagePending = false;
+      _storageDeferStart = 0;
       if (!character) return;
       if (window.SrdCompendium && typeof window.SrdCompendium.syncCharacterBootSnapshots === 'function') {
         try { window.SrdCompendium.syncCharacterBootSnapshots(character); } catch (_) {}
       }
+      // Phase P6 (#13): Persist lightweight derived companionSummary snapshot (HP stays live on companions[i].currentHp)
       try {
-        localStorage.setItem('dnd35_character', JSON.stringify(character));
+        const rawComps = Array.isArray(character.companions) && character.companions.length > 0
+          ? character.companions
+          : (character.activeCompanion ? [character.activeCompanion] : []);
+        if (rawComps.length > 0 && window.RuleEngine && typeof window.RuleEngine.calculateCompanionStats === 'function') {
+          character.companionSummary = rawComps.filter(c => c && c.baseMonsterId).map(c => {
+            const st = window.RuleEngine.calculateCompanionStats(character, c);
+            if (!st) return null;
+            return {
+              id: c.id || '',
+              name: c.name || st.baseName || 'Companion',
+              baseName: st.baseName || '',
+              type: c.type || st.type || 'companion',
+              totalHd: Number(st.totalHd) || 1,
+              size: st.size || 'Medium',
+              maxHp: Number(st.hp?.max) || 10,
+              acTotal: Number(st.ac?.total) || 10,
+              acTouch: Number(st.ac?.touch) || 10,
+              acFlatFooted: Number(st.ac?.flatFooted) || 10,
+              saves: {
+                fort: Number(st.saves?.fort) || 0,
+                ref: Number(st.saves?.ref) || 0,
+                will: Number(st.saves?.will) || 0
+              },
+              speedLand: Number(st.speed?.land) || 30,
+              bab: Number(st.bab) || 0,
+              initBonus: Number(st.abilityMods?.dex) || 0,
+              attacks: Array.isArray(st.attacks) ? st.attacks.map(a => ({
+                name: a.name,
+                count: Number(a.count) || 1,
+                attackBonus: Number(a.attackBonus) || 0,
+                damageDice: a.damageDice || '1d4',
+                damageBonus: Number(a.damageBonus) || 0,
+                formattedAttack: a.formattedAttack || '+0',
+                formattedDamage: a.formattedDamage || '1d4'
+              })) : []
+            };
+          }).filter(Boolean);
+        } else {
+          character.companionSummary = [];
+        }
+      } catch (compSumErr) {
+        console.warn('companionSummary snapshot warning:', compSumErr);
+      }
+
+      // Update DM HP & Notes reconciliation from lightweight hubDb index before single serialization
+      let hubDb = null;
+      let hubIdx = -1;
+      let resolvedCharId = character._hubId || character.id || null;
+      try {
+        const hubRaw = localStorage.getItem('dnd35_hub_db');
+        if (hubRaw) {
+          hubDb = JSON.parse(hubRaw);
+          const urlParams = new URLSearchParams(window.location.search);
+          const requestedId = urlParams.get('id') || localStorage.getItem('dnd35_active_character_id');
+          if (!resolvedCharId) resolvedCharId = requestedId;
+          const charName = (character.name || '').trim().toLowerCase();
+          if (Array.isArray(hubDb.characters)) {
+            hubIdx = resolvedCharId ? hubDb.characters.findIndex(c => c.id === resolvedCharId) : -1;
+            if (hubIdx < 0 && charName) {
+              hubIdx = hubDb.characters.findIndex(c => (c.name || '').trim().toLowerCase() === charName);
+            }
+            if (hubIdx >= 0) {
+              if (character._hubId && hubDb.characters[hubIdx].id && character._hubId !== hubDb.characters[hubIdx].id) {
+                console.warn(`saveStateToStorage guard: character._hubId (${character._hubId}) !== summary.id (${hubDb.characters[hubIdx].id}). Aborting hub overwrite.`);
+                hubIdx = -1;
+              } else {
+                const hubChar = hubDb.characters[hubIdx];
+                if (!resolvedCharId && hubChar.id) resolvedCharId = hubChar.id;
+                const hubHpTs = Number(hubChar.lastHpUpdateTs) || 0;
+                const playerHpTs = Number(character.hp?._lastPlayerChangeTs) || 0;
+                const localHpTs = Math.max(playerHpTs, Number(character.hp?._lastDmUpdateTs) || 0);
+                if (localHpTs > hubHpTs) {
+                  hubChar.currentHp = character.hp?.current ?? hubChar.currentHp;
+                  hubChar.tempHp = character.hp?.temp ?? 0;
+                  hubChar.lastHpUpdateTs = localHpTs;
+                } else if (hubHpTs > 0 && hubChar.currentHp !== undefined) {
+                  character.hp.current = hubChar.currentHp;
+                  character.hp.temp = hubChar.tempHp || 0;
+                  character.hp._lastDmUpdateTs = hubHpTs;
+                }
+                const hubNotesTs = Number(hubChar._notesUpdatedAt || hubChar.fullData?._notesUpdatedAt || 0);
+                const charNotesTs = Number(character._notesUpdatedAt || 0);
+                if (hubNotesTs > charNotesTs && Array.isArray(hubChar.smartNotes)) {
+                  character.smartNotes = hubChar.smartNotes;
+                  character.notesList = hubChar.smartNotes;
+                  character.notes = hubChar.notes || '';
+                  character._notesUpdatedAt = hubNotesTs;
+                } else if (Array.isArray(character.smartNotes) || Array.isArray(character.notesList)) {
+                  const syncedNotes = character.smartNotes || character.notesList || [];
+                  hubChar.smartNotes = syncedNotes;
+                  hubChar.notesList = syncedNotes;
+                  hubChar.notes = character.notes || '';
+                  if (charNotesTs > 0) hubChar._notesUpdatedAt = charNotesTs;
+                }
+              }
+            }
+          }
+        }
+      } catch (preHubErr) {
+        console.warn('Hub pre-sync warning:', preHubErr);
+      }
+
+      // Single serialization reused for dnd35_character AND per-character dnd35_char_<id>
+      try {
+        const charJson = JSON.stringify(character);
+        localStorage.setItem('dnd35_character', charJson);
+        if (resolvedCharId) {
+          localStorage.setItem('dnd35_char_' + resolvedCharId, charJson);
+        }
       } catch (e) {
         console.warn('dnd35_character save warning:', e);
       }
 
-      // Sync character changes back to Hub Database (dnd35_hub_db)
+      // Persist lightweight summary index back to dnd35_hub_db (NO inline fullData)
       try {
-        const hubRaw = localStorage.getItem('dnd35_hub_db');
-        if (hubRaw) {
-          const hubDb = JSON.parse(hubRaw);
-          const urlParams = new URLSearchParams(window.location.search);
-          const requestedId = urlParams.get('id') || localStorage.getItem('dnd35_active_character_id');
-          const charId = character._hubId || character.id || requestedId;
-          const charName = (character.name || '').trim().toLowerCase();
-          if (Array.isArray(hubDb.characters)) {
-            let idx = charId ? hubDb.characters.findIndex(c => c.id === charId) : -1;
-            if (idx < 0 && charName) {
-              idx = hubDb.characters.findIndex(c => (c.name || '').trim().toLowerCase() === charName);
-            }
-            if (idx >= 0) {
-              if (character._hubId && hubDb.characters[idx].id && character._hubId !== hubDb.characters[idx].id) {
-                console.warn(`saveStateToStorage guard: character._hubId (${character._hubId}) !== summary.id (${hubDb.characters[idx].id}). Aborting hub overwrite.`);
-                return;
+        if (hubDb && hubIdx >= 0 && Array.isArray(hubDb.characters)) {
+          const hubChar = hubDb.characters[hubIdx];
+          const activeWep = (character.weapons || []).find(w => w.name === character.activeWeapon) || (character.weapons || [])[0] || {};
+          hubChar.name = character.name || hubChar.name;
+          hubChar.race = character.race || hubChar.race;
+          hubChar.classes = character.classes || (character.class ? (character.class + ' ' + (character.level || 1)) : hubChar.classes);
+          hubChar.level = Number(character.level) || hubChar.level;
+          hubChar.maxHp = character.hp?.max ?? hubChar.maxHp;
+          hubChar.ac = character.acBreakdown?.total ?? character.ac?.total ?? hubChar.ac;
+          hubChar.touchAc = character.acBreakdown?.touch ?? character.ac?.touch ?? hubChar.touchAc;
+          hubChar.flatFootedAc = character.acBreakdown?.flat ?? character.ac?.flatFooted ?? hubChar.flatFootedAc;
+          hubChar.mainWeapon = activeWep.name || hubChar.mainWeapon || 'Weapon';
+          hubChar.attackFormula = (activeWep.dice ? `${activeWep.dice}` : '') || hubChar.attackFormula || '+0';
+          hubChar.fortSave = character.evaluatedSaves?.fort ?? character.saves?.fort?.total ?? hubChar.fortSave;
+          hubChar.refSave = character.evaluatedSaves?.ref ?? character.saves?.ref?.total ?? hubChar.refSave;
+          hubChar.willSave = character.evaluatedSaves?.will ?? character.saves?.will?.total ?? hubChar.willSave;
+          hubChar.initBonus = (typeof getCharacterInitiative === 'function') ? getCharacterInitiative().total : (hubChar.initBonus ?? 0);
+          if (character.portrait || character.avatarUrl || character.portraitUrl) {
+            hubChar.portrait = character.portrait || character.avatarUrl || character.portraitUrl;
+            hubChar.avatarUrl = hubChar.portrait;
+            hubChar.portraitPosition = character.portraitPosition || '50% 50%';
+            hubChar.portraitFit = character.portraitFit || '125%';
+          }
+          // Migrate any legacy inline fullData entries into per-character keys and strip fullData from dnd35_hub_db
+          for (let i = 0; i < hubDb.characters.length; i++) {
+            const hc = hubDb.characters[i];
+            if (hc && hc.fullData) {
+              if (hc.id && hc !== hubChar && !localStorage.getItem('dnd35_char_' + hc.id)) {
+                try { localStorage.setItem('dnd35_char_' + hc.id, JSON.stringify(hc.fullData)); } catch (_) {}
               }
-              const hubChar = hubDb.characters[idx];
-              const hubHpTs = Number(hubChar.lastHpUpdateTs) || 0;
-              const playerHpTs = Number(character.hp?._lastPlayerChangeTs) || 0;
-              // A DM HP change received from another device (live broadcast / realtime) is newer than this
-              // device's Hub copy: write it through instead of reverting to the stale Hub value.
-              const localHpTs = Math.max(playerHpTs, Number(character.hp?._lastDmUpdateTs) || 0);
-
-              if (localHpTs > hubHpTs) {
-                hubChar.currentHp = character.hp?.current ?? hubChar.currentHp;
-                hubChar.tempHp = character.hp?.temp ?? 0;
-                hubChar.lastHpUpdateTs = localHpTs;
-              } else if (hubHpTs > 0 && hubChar.currentHp !== undefined) {
-                character.hp.current = hubChar.currentHp;
-                character.hp.temp = hubChar.tempHp || 0;
-                character.hp._lastDmUpdateTs = hubHpTs;
-              }
-              const activeWep = (character.weapons || []).find(w => w.name === character.activeWeapon) || (character.weapons || [])[0] || {};
-              hubChar.name = character.name || hubChar.name;
-              hubChar.race = character.race || hubChar.race;
-              hubChar.classes = character.classes || (character.class ? (character.class + ' ' + (character.level || 1)) : hubChar.classes);
-              hubChar.level = Number(character.level) || hubChar.level;
-              hubChar.maxHp = character.hp?.max ?? hubChar.maxHp;
-              hubChar.ac = character.acBreakdown?.total ?? character.ac?.total ?? hubChar.ac;
-              hubChar.touchAc = character.acBreakdown?.touch ?? character.ac?.touch ?? hubChar.touchAc;
-              hubChar.flatFootedAc = character.acBreakdown?.flat ?? character.ac?.flatFooted ?? hubChar.flatFootedAc;
-              hubChar.mainWeapon = activeWep.name || hubChar.mainWeapon || 'Weapon';
-              hubChar.attackFormula = (activeWep.dice ? `${activeWep.dice}` : '') || hubChar.attackFormula || '+0';
-              hubChar.fortSave = character.evaluatedSaves?.fort ?? character.saves?.fort?.total ?? hubChar.fortSave;
-              hubChar.refSave = character.evaluatedSaves?.ref ?? character.saves?.ref?.total ?? hubChar.refSave;
-              hubChar.willSave = character.evaluatedSaves?.will ?? character.saves?.will?.total ?? hubChar.willSave;
-              hubChar.initBonus = (typeof getCharacterInitiative === 'function') ? getCharacterInitiative().total : (hubChar.initBonus ?? 0);
-              if (character.portrait || character.avatarUrl || character.portraitUrl) {
-                hubChar.portrait = character.portrait || character.avatarUrl || character.portraitUrl;
-                hubChar.avatarUrl = hubChar.portrait;
-                hubChar.portraitPosition = character.portraitPosition || '50% 50%';
-                hubChar.portraitFit = character.portraitFit || '125%';
-              }
-              const hubNotesTs = Number(hubChar._notesUpdatedAt || hubChar.fullData?._notesUpdatedAt || 0);
-              const charNotesTs = Number(character._notesUpdatedAt || 0);
-              if (hubNotesTs > charNotesTs && Array.isArray(hubChar.smartNotes)) {
-                character.smartNotes = hubChar.smartNotes;
-                character.notesList = hubChar.smartNotes;
-                character.notes = hubChar.notes || '';
-                character._notesUpdatedAt = hubNotesTs;
-              } else if (Array.isArray(character.smartNotes) || Array.isArray(character.notesList)) {
-                const syncedNotes = character.smartNotes || character.notesList || [];
-                hubChar.smartNotes = syncedNotes;
-                hubChar.notesList = syncedNotes;
-                hubChar.notes = character.notes || '';
-                if (charNotesTs > 0) hubChar._notesUpdatedAt = charNotesTs;
-              }
-              hubChar.fullData = character;
-              localStorage.setItem('dnd35_hub_db', JSON.stringify(hubDb));
+              delete hc.fullData;
             }
           }
+          localStorage.setItem('dnd35_hub_db', JSON.stringify(hubDb));
         }
       } catch (hubErr) {
         console.warn('Hub auto-sync warning:', hubErr);
@@ -1235,7 +1336,7 @@
     }
 
     function flushPendingStorageSave() {
-      if (_storageSaveTimer) {
+      if (_storageSaveTimer || _storagePending) {
         _commitLocalStorageSave();
       }
       if (_cloudSaveTimer || _pendingCloudSync) {
@@ -1257,6 +1358,17 @@
       masterDb = character.customDb;
     }
 
+    function _scheduleDeferredLocalSave() {
+      if (_storageSaveTimer) clearTimeout(_storageSaveTimer);
+      _storageSaveTimer = setTimeout(() => {
+        if (window.Dice3D && window.Dice3D.isRolling && (Date.now() - _storageDeferStart) < 1500) {
+          _scheduleDeferredLocalSave();
+          return;
+        }
+        _commitLocalStorageSave();
+      }, 220);
+    }
+
     function saveStateToStorage(triggerCloudSync = true, immediate = false) {
       if (!character) return;
       if (Array.isArray(masterDb)) {
@@ -1270,52 +1382,14 @@
       if (triggerCloudSync || !character.lastModified) {
         character.lastModified = new Date().toISOString();
       }
-      // Phase P6 (#13): Persist lightweight derived companionSummary snapshot (HP stays live on companions[i].currentHp)
-      try {
-        const rawComps = Array.isArray(character.companions) && character.companions.length > 0
-          ? character.companions
-          : (character.companion && character.companion.baseMonsterId ? [character.companion] : []);
-        const derivedComps = window.CharStore?.getSheet?.()?.companions?.list;
-        if (rawComps.length > 0) {
-          character.companionSummary = rawComps.map(rc => {
-            const st = (Array.isArray(derivedComps) ? derivedComps.find(d => d && (d.id === rc.id || d.baseMonsterId === rc.baseMonsterId)) : null)
-              || (typeof RuleEngine !== 'undefined' && typeof RuleEngine.calculateCompanionStats === 'function' ? RuleEngine.calculateCompanionStats(character, rc) : null);
-            if (!st) return null;
-            return {
-              id: st.id || rc.id || `${rc.entityKind || rc.type || 'animal_companion'}:${rc.baseMonsterId}`,
-              baseMonsterId: rc.baseMonsterId,
-              name: st.customName || rc.name || st.baseName || 'Companion',
-              baseName: st.baseName || 'Creature',
-              entityKind: st.entityKind || st.type || rc.entityKind || rc.type || 'animal_companion',
-              size: st.size || 'Medium',
-              totalHd: Number(st.totalHd) || 1,
-              maxHp: Number(st.hp?.max) || 10,
-              ac: { total: Number(st.ac?.total) || 10, touch: Number(st.ac?.touch) || 10, flatFooted: Number(st.ac?.flatFooted) || 10 },
-              saves: { fort: Number(st.saves?.fort) || 0, ref: Number(st.saves?.ref) || 0, will: Number(st.saves?.will) || 0 },
-              speedLand: Number(st.speed?.land) || 30,
-              bab: Number(st.bab) || 0,
-              initBonus: Number(st.abilityMods?.dex) || 0,
-              attacks: Array.isArray(st.attacks) ? st.attacks.map(a => ({
-                name: a.name,
-                count: Number(a.count) || 1,
-                attackBonus: Number(a.attackBonus) || 0,
-                damageDice: a.damageDice || '1d4',
-                damageBonus: Number(a.damageBonus) || 0,
-                formattedAttack: a.formattedAttack || '+0',
-                formattedDamage: a.formattedDamage || '1d4'
-              })) : []
-            };
-          }).filter(Boolean);
-        } else {
-          character.companionSummary = [];
-        }
-      } catch (compSumErr) {
-        console.warn('companionSummary snapshot warning:', compSumErr);
-      }
       try { hpLiveAfterSave(triggerCloudSync); } catch (e) { console.warn('Live Hit Points send notice:', e); }
 
+      _storagePending = true;
       if (immediate) {
         _commitLocalStorageSave();
+      } else if (window.Dice3D && window.Dice3D.isRolling) {
+        if (!_storageDeferStart) _storageDeferStart = Date.now();
+        _scheduleDeferredLocalSave();
       } else {
         if (_storageSaveTimer) clearTimeout(_storageSaveTimer);
         _storageSaveTimer = setTimeout(_commitLocalStorageSave, 180);
@@ -1367,6 +1441,7 @@
             campaign_buff: handleIncomingCampaignBuffEvent,
             campaign_buff_ack: handleCampaignBuffAckEvent,
             campaign_buff_revoke: handleCampaignBuffRevokeEvent,
+            campaign_round: handleIncomingCampaignRoundEvent,
             roster_ping: handleCampaignRosterPing,
             roster_here: handleCampaignRosterHere
           }).then((ok) => {
@@ -1390,7 +1465,14 @@
         if (!topic || !character) return;
         if (!_hpLive.userTopic) {
           _hpLive.userTopic = topic;
-          window.SupabaseAuth.joinHpLive(topic, handleHpLiveEvent);
+          if (typeof window.SupabaseAuth.joinCampaignLive === 'function') {
+            window.SupabaseAuth.joinCampaignLive(topic, {
+              hp: handleHpLiveEvent,
+              campaign_round: handleIncomingCampaignRoundEvent
+            });
+          } else {
+            window.SupabaseAuth.joinHpLive(topic, handleHpLiveEvent);
+          }
         }
       }
       ensureCloudCharacterId();
@@ -1733,6 +1815,7 @@
       if (ev === 'campaign_buff') handleIncomingCampaignBuffEvent(p);
       else if (ev === 'campaign_buff_ack') handleCampaignBuffAckEvent(p, { isLocalBc: true });
       else if (ev === 'campaign_buff_revoke') handleCampaignBuffRevokeEvent(p);
+      else if (ev === 'campaign_round') handleIncomingCampaignRoundEvent(p, { isLocalBc: true });
       else if (ev === 'roster_ping') handleCampaignRosterPing(p);
       else if (ev === 'roster_here') handleCampaignRosterHere(p);
     }
@@ -2030,6 +2113,153 @@
         ts: Date.now()
       });
       _drainLocalPendingOffers();
+    }
+
+    const _seenRoundSyncIds = new Set();
+
+    function _isVerifiedDmRoundSender(fromCharId, meta = null) {
+      if (_isVerifiedDmSender(fromCharId)) return true;
+      const fid = String(fromCharId || '').trim();
+      if (!fid.startsWith('dm:')) return false;
+      const dmToken = fid.slice(3);
+      if (!dmToken) return false;
+      const curUid = (window.SupabaseAuth && typeof window.SupabaseAuth.isLocalMode === 'function' && !window.SupabaseAuth.isLocalMode())
+        ? String(window.SupabaseAuth.currentUser?.id || '').trim()
+        : '';
+      const hier = _resolveCampaignHierarchy();
+      if (!hier.effectiveCloudCampaignId && (dmToken === 'local' || (curUid && dmToken === curUid))) {
+        return true;
+      }
+      const isUserTopic = Boolean((meta && meta.isUserTopic) || (typeof meta === 'string' && meta.startsWith('hp:user:')));
+      return Boolean(isUserTopic && curUid && dmToken === curUid);
+    }
+
+    function sendSheetRoundReport(mode = 'player_sync') {
+      if (!character) return;
+      const myRealId = _getRealTargetCharId() || _getMyTargetCharId();
+      if (!myRealId) return;
+      const scopeId = _getCampaignScopeId();
+      const round = Math.max(1, Number(character.tactical?.round || character.encounterRound) || 1);
+      const epoch = Math.max(0, Number(character.tactical?.encounterEpoch) || 0);
+      const payload = {
+        v: 1,
+        campaignId: scopeId,
+        charId: myRealId,
+        charName: String(character.name || 'Hero').slice(0, 60),
+        round,
+        epoch,
+        mode,
+        ts: Date.now()
+      };
+      _postCampaignLiveEvent('round_report', payload);
+      if (_hpLive.userTopic && window.SupabaseAuth && typeof window.SupabaseAuth.sendCampaignEvent === 'function') {
+        window.SupabaseAuth.sendCampaignEvent(_hpLive.userTopic, 'round_report', payload);
+      }
+    }
+    if (typeof DnDUI !== 'undefined' && DnDUI) {
+      DnDUI.notifySheetRoundChange = sendSheetRoundReport;
+    }
+
+    function handleIncomingCampaignRoundEvent(evt, meta = null) {
+      if (!evt || !character || !evt.roundSyncId) return;
+      const syncId = String(evt.roundSyncId).trim();
+      if (!syncId || _seenRoundSyncIds.has(syncId)) return;
+
+      const myRealId = _getRealTargetCharId();
+      const myTargetId = _getMyTargetCharId();
+      const targetCid = evt.targetCharId ? String(evt.targetCharId).trim() : '';
+      const scopeId = _getCampaignScopeId();
+      if (targetCid) {
+        if (targetCid !== myRealId && targetCid !== myTargetId) return;
+      } else if (String(evt.campaignId || '') !== scopeId) {
+        return;
+      }
+      if (!_isVerifiedDmRoundSender(evt.fromCharId, meta)) return;
+
+      _seenRoundSyncIds.add(syncId);
+      if (_seenRoundSyncIds.size > 120) {
+        const firstKey = _seenRoundSyncIds.values().next().value;
+        if (firstKey) _seenRoundSyncIds.delete(firstKey);
+      }
+
+      if (typeof CharStore === 'undefined' || typeof CharStore.dispatch !== 'function') return;
+      if (!CharStore.getDoc()) {
+        CharStore._syncExternalCharacterRef(character);
+      }
+      const prevUndo = typeof CharStore.getHistoryCounts === 'function' ? CharStore.getHistoryCounts().undo : null;
+      let out = null;
+
+      if (evt.action === 'end_encounter') {
+        CharStore.dispatch({
+          type: 'combat/endEncounter',
+          payload: { epoch: Number(evt.epoch) || undefined },
+          meta: { label: 'DM End Encounter', cloudSync: true }
+        });
+        out = typeof CharStore.getLastOutcome === 'function' ? CharStore.getLastOutcome() : null;
+      } else if (evt.action === 'advance_to') {
+        const curRound = Math.max(1, Number(character.tactical?.round || character.encounterRound) || 1);
+        const targetRound = Math.max(1, Math.floor(Number(evt.targetRound) || curRound));
+        const rollFn = typeof rollDiceFormulaSimple === 'function' ? rollDiceFormulaSimple : null;
+        CharStore.dispatch({
+          type: 'combat/advanceRound',
+          payload: {
+            targetRound,
+            mode: evt.mode === 'snap' ? 'snap' : 'tick',
+            epoch: Number(evt.epoch) || undefined,
+            rollFn
+          },
+          meta: { label: `DM Round ${targetRound}`, cloudSync: true }
+        });
+        out = typeof CharStore.getLastOutcome === 'function' ? CharStore.getLastOutcome() : null;
+      } else {
+        return;
+      }
+
+      const finalRound = Math.max(1, Number(character.tactical?.round || character.encounterRound) || 1);
+      const finalEpoch = Math.max(0, Number(character.tactical?.encounterEpoch) || 0);
+      const nextUndo = typeof CharStore.getHistoryCounts === 'function' ? CharStore.getHistoryCounts().undo : null;
+
+      if (typeof updateActionEconomyUI === 'function') updateActionEconomyUI();
+      if (typeof updateRoundDisplays === 'function') updateRoundDisplays();
+      if (typeof renderAll === 'function') renderAll({ skipRecompute: true });
+      if (window.Sheet && window.Sheet.play && typeof window.Sheet.play.scheduleRender === 'function') {
+        window.Sheet.play.scheduleRender();
+      }
+
+      const didApplyAdvance = evt.action === 'advance_to' && out && (out.stepsApplied > 0 || out.status === 'round_snapped');
+      const didApplyEnd = evt.action === 'end_encounter' && out && out.status === 'encounter_ended';
+      if (didApplyAdvance || didApplyEnd) {
+        const undoLabel = didApplyEnd ? '🏁 DM: End Encounter' : `👑 DM: Round ${finalRound}`;
+        if (nextUndo !== null && prevUndo !== null && nextUndo > prevUndo && window.Sheet?.play?.armUndo) {
+          window.Sheet.play.armUndo(undoLabel, nextUndo);
+        }
+        if (typeof showDiceTopToast === 'function') {
+          showDiceTopToast({
+            icon: didApplyEnd ? '🏁' : '👑',
+            title: undoLabel,
+            breakdown: Array.isArray(out?.notes) && out.notes.length > 0
+              ? out.notes.slice(0, 3).map(n => UI.escapeHtml(String(n || ''))).join(' • ')
+              : (didApplyEnd ? 'Encounter reset to Round 1' : `Synced to Round ${finalRound}`),
+            total: `Rd ${finalRound}`
+          });
+        }
+      }
+
+      const ackPayload = {
+        v: 1,
+        campaignId: scopeId,
+        roundSyncId: syncId,
+        charId: myRealId || myTargetId,
+        charName: String(character.name || 'Hero').slice(0, 60),
+        round: finalRound,
+        epoch: finalEpoch,
+        status: (out && out.status) || 'ok',
+        ts: Date.now()
+      };
+      _postCampaignLiveEvent('round_ack', ackPayload);
+      if (_hpLive.userTopic && window.SupabaseAuth && typeof window.SupabaseAuth.sendCampaignEvent === 'function') {
+        window.SupabaseAuth.sendCampaignEvent(_hpLive.userTopic, 'round_ack', ackPayload);
+      }
     }
 
     function renderIncomingBuffQueue() {
@@ -2778,7 +3008,18 @@
       });
     }
 
-    function openSettingsModal() {
+    function openSettingsModal(opts = {}) {
+      const tab = typeof opts === 'string' ? opts : (opts?.tab || 'appearance');
+      const forceLegacy = Boolean(opts && typeof opts === 'object' && opts.forceLegacy);
+      const isCalmShell = Boolean(
+        window.Sheet?.shell &&
+        (typeof window.Sheet.shell.isCalmLayout === 'function' ? window.Sheet.shell.isCalmLayout() : window.Sheet.shell.isCalm?.())
+      );
+      if (!forceLegacy && isCalmShell && window.CalmModals && typeof window.CalmModals.openSettingsModal === 'function') {
+        window.CalmModals.openSettingsModal(tab);
+        verifySettingsGeminiApiKey(false);
+        return;
+      }
       if (typeof window.ensureModalsMounted === 'function') window.ensureModalsMounted();
       const modal = document.getElementById('settings-modal');
       if (!modal) return;
@@ -2834,15 +3075,29 @@
       if (window.RuleMaster && typeof RuleMaster.renderSourcesCatalog === 'function') {
         RuleMaster.renderSourcesCatalog();
       }
+      if (window.Sheet && window.Sheet.spine && typeof window.Sheet.spine.syncSettingsUi === 'function') {
+        window.Sheet.spine.syncSettingsUi();
+      }
     }
 
     function closeSettingsModal() {
+      if (window.CalmModals && typeof window.CalmModals.close === 'function') {
+        window.CalmModals.close(window.CalmModals.IDS?.SETTINGS || 'calm-modal-settings');
+      }
       const modal = document.getElementById('settings-modal');
       if (modal) modal.classList.add('hidden');
     }
 
     // Direct shortcut to open Settings directly scrolled and highlighted to Masa & Kural Tercihleri
     function openHouseRulesModal() {
+      const isCalmShell = Boolean(
+        window.Sheet?.shell &&
+        (typeof window.Sheet.shell.isCalmLayout === 'function' ? window.Sheet.shell.isCalmLayout() : window.Sheet.shell.isCalm?.())
+      );
+      if (isCalmShell && window.CalmModals && typeof window.CalmModals.openTableRulesModal === 'function') {
+        window.CalmModals.openTableRulesModal();
+        return;
+      }
       openSettingsModal();
       setTimeout(() => {
         const el = document.getElementById('section-house-rules');
@@ -2898,6 +3153,13 @@
     function updateActionEconomyUI() {
       if (!character.tactical) character.tactical = {};
       if (!character.tactical.spentActions) character.tactical.spentActions = {};
+
+      if (window.Sheet && window.Sheet.regions && window.Sheet.regions.owns('combat')) {
+        if (window.Sheet.play && typeof window.Sheet.play.scheduleRender === 'function') {
+          window.Sheet.play.scheduleRender({ dirty: ['turn'] });
+        }
+        return;
+      }
 
       const spent = character.tactical.spentActions;
       
@@ -3162,6 +3424,7 @@
 
     const ALL_SHEET_TABS = ['tab-combat', 'tab-spells', 'tab-core', 'tab-skills', 'tab-defense', 'tab-inventory', 'tab-database', 'tab-dice'];
     const _dirtyTabs = new Set(ALL_SHEET_TABS);
+    let _calmLastCombatSyncVer = -1;
 
     function renderTabIfNeeded(tabId, force = false) {
       if (!tabId) tabId = 'tab-combat';
@@ -3171,14 +3434,48 @@
       if (tabId === 'tab-skills') _dirtyTabs.delete('tab-core');
 
       switch (tabId) {
-        case 'tab-combat':
+        case 'tab-combat': {
+          if (window.Sheet && window.Sheet.play && typeof window.Sheet.play.syncOwnership === 'function') {
+            window.Sheet.play.syncOwnership();
+          }
+          const ownsCombat = !!(window.Sheet && window.Sheet.regions && window.Sheet.regions.owns('combat'));
+          if (ownsCombat) {
+            const docVer = (window.CharStore && typeof window.CharStore.getDocVersion === 'function')
+              ? window.CharStore.getDocVersion()
+              : -2;
+            if (docVer !== _calmLastCombatSyncVer) {
+              _calmLastCombatSyncVer = docVer;
+              try { if (typeof syncAutomatedCombatPins === 'function') syncAutomatedCombatPins(character); } catch (e) { console.error('syncAutomatedCombatPins error:', e); }
+              try { if (typeof ensureActiveModifiersPool === 'function') ensureActiveModifiersPool(); } catch (e) { console.error('ensureActiveModifiersPool error:', e); }
+              try {
+                if (window.DnDUI && typeof window.DnDUI.renderConditionWarningBanner === 'function') {
+                  window.DnDUI.renderConditionWarningBanner(character, 'combat-condition-warning-banner');
+                }
+              } catch (e) { console.error('renderConditionWarningBanner error:', e); }
+            }
+            if (window.Sheet.play && typeof window.Sheet.play.scheduleRender === 'function') {
+              window.Sheet.play.scheduleRender({ dirty: ['turn', 'offense', 'drawers', 'maneuvers', 'spells', 'items', 'skills'] });
+            }
+            break;
+          }
           try { renderWeapons(); } catch (e) { console.error('renderWeapons error:', e); }
           try { renderActiveModifiers(); } catch (e) { console.error('renderActiveModifiers error:', e); }
           try { renderActiveBuffs(); } catch (e) { console.error('renderActiveBuffs error:', e); }
           try { renderSpecialDefenses(); } catch (e) { console.error('renderSpecialDefenses error:', e); }
           try { renderCombatCockpit(); } catch (e) { console.error('renderCombatCockpit error:', e); }
           break;
-        case 'tab-spells':
+        }
+        case 'tab-spells': {
+          if (window.Sheet && window.Sheet.prep && typeof window.Sheet.prep.syncOwnership === 'function') {
+            window.Sheet.prep.syncOwnership();
+          }
+          const ownsSpells = !!(window.Sheet && window.Sheet.regions && window.Sheet.regions.owns('spells'));
+          if (ownsSpells) {
+            if (window.Sheet.prep && typeof window.Sheet.prep.scheduleRender === 'function') {
+              window.Sheet.prep.scheduleRender({ dirty: ['rhythm', 'summary', 'workspace', 'routines'] });
+            }
+            break;
+          }
           // Render ONLY the active magic discipline via autoSelectMagicDisciplineTab -> switchMagicDisciplineTab
           try {
             if (typeof getMagicDisciplineClassLevels === 'function' && typeof autoSelectMagicDisciplineTab === 'function') {
@@ -3196,6 +3493,7 @@
           } catch (e) { console.error('autoSelectMagicDisciplineTab error:', e); }
           try { if (typeof renderGrantedAtWillSpells === 'function') renderGrantedAtWillSpells(); } catch (e) { console.error('renderGrantedAtWillSpells error:', e); }
           break;
+        }
         case 'tab-core':
         case 'tab-skills':
           try { renderSkills(); } catch (e) { console.error('renderSkills error:', e); }
@@ -3265,8 +3563,8 @@
         },
         () => {
           if (!character) return;
-          if (typeof renderAbilities === 'function') renderAbilities();
-          if (typeof renderCombatSkillsCard === 'function') renderCombatSkillsCard();
+          if (!(window.Sheet && window.Sheet.regions && window.Sheet.regions.owns('abilities')) && typeof renderAbilities === 'function') renderAbilities();
+          if (!(window.Sheet && window.Sheet.regions && window.Sheet.regions.owns('combat')) && typeof renderCombatSkillsCard === 'function') renderCombatSkillsCard();
         }
       );
     }
@@ -3324,6 +3622,9 @@
 
       renderTabIfNeeded(tabId, false);
       if (!isRestoration && prevTab !== tabId) scrollMobileTabIntoView(tabId);
+      if (window.Sheet && window.Sheet.spine && typeof window.Sheet.spine.onTabChanged === 'function') {
+        window.Sheet.spine.onTabChanged(tabId);
+      }
     }
 
     function restoreActiveTabAndScroll() {
@@ -3433,10 +3734,18 @@
         }
       }
 
+      const _sheetOwns = (zone) => !!(window.Sheet && window.Sheet.regions && window.Sheet.regions.owns(zone));
+
       // 1. Core Hero HUD & Abilities (Always rendered immediately so top bar and stats stay live; skip redundant recompute!)
-      try { renderHUD({ skipRecompute: true }); } catch (e) { console.error('renderHUD error:', e); }
-      try { renderAbilities(); } catch (e) { console.error('renderAbilities error:', e); }
-      try { renderCharacterProfile(); } catch (e) { console.error('renderCharacterProfile error:', e); }
+      if (!_sheetOwns('hud')) {
+        try { renderHUD({ skipRecompute: true }); } catch (e) { console.error('renderHUD error:', e); }
+      }
+      if (!_sheetOwns('abilities')) {
+        try { renderAbilities(); } catch (e) { console.error('renderAbilities error:', e); }
+      }
+      if (!_sheetOwns('profile')) {
+        try { renderCharacterProfile(); } catch (e) { console.error('renderCharacterProfile error:', e); }
+      }
 
       // 2. Mark all 7 tabs dirty and render only the currently active tab (or all tabs if explicitly requested)
       ALL_SHEET_TABS.forEach(t => _dirtyTabs.add(t));
@@ -3450,6 +3759,13 @@
           if (savedTab && ALL_SHEET_TABS.includes(savedTab)) activeTab = savedTab;
         } catch (e) { reportError('char_hud:renderAll', e); }
         renderTabIfNeeded(activeTab, true);
+      }
+
+      if (window.Sheet && window.Sheet.bus && typeof window.Sheet.bus.emit === 'function') {
+        const derived = (window.CharStore && typeof window.CharStore.getSheet === 'function')
+          ? window.CharStore.getSheet()
+          : (window.CharStore && typeof window.CharStore.getState === 'function' ? window.CharStore.getState().sheet : null);
+        window.Sheet.bus.emit(['*'], { source: 'renderAll', derived });
       }
     }
 
@@ -4008,6 +4324,7 @@
         delete character.portrait;
         delete character.portraitPosition;
         delete character.portraitFit;
+        delete character.portraitScale;
       }
       const input = document.getElementById('profile-portrait-file-input');
       if (input) input.value = '';
@@ -4027,6 +4344,26 @@
       if (!character) character = {};
       if (!character.portraitPosition) character.portraitPosition = '50% 20%';
       if (!character.portraitFit) character.portraitFit = 'cover';
+      if (!Number.isFinite(Number(character.portraitScale))) character.portraitScale = 1;
+    }
+
+    function setPortraitScale(scale) {
+      initPortraitSettings();
+      const s = Math.max(1, Math.min(3, Math.round((Number(scale) || 1) * 100) / 100));
+      character.portraitScale = s;
+      saveStateToStorage(true);
+      renderCharacterProfile();
+    }
+
+    function setPortraitTransform(x, y, scale) {
+      initPortraitSettings();
+      const clampedX = Math.max(0, Math.min(100, Math.round(Number(x) || 0)));
+      const clampedY = Math.max(0, Math.min(100, Math.round(Number(y) || 0)));
+      const s = Math.max(1, Math.min(3, Math.round((Number(scale) || 1) * 100) / 100));
+      character.portraitPosition = `${clampedX}% ${clampedY}%`;
+      character.portraitScale = s;
+      saveStateToStorage(true);
+      renderCharacterProfile();
     }
 
     function setPortraitPositionPercent(x, y) {
@@ -4034,7 +4371,6 @@
       const clampedX = Math.max(0, Math.min(100, Math.round(x)));
       const clampedY = Math.max(0, Math.min(100, Math.round(y)));
       character.portraitPosition = `${clampedX}% ${clampedY}%`;
-      applyPortraitSettings();
       saveStateToStorage(true);
       renderCharacterProfile();
     }
@@ -4120,7 +4456,6 @@
     function setPortraitFitPreset(fit) {
       initPortraitSettings();
       character.portraitFit = fit;
-      applyPortraitSettings();
       saveStateToStorage(true);
       renderCharacterProfile();
     }
@@ -4187,6 +4522,9 @@
       if (topAvatarHeroDiv && hasPortrait) {
         topAvatarHeroDiv.style.backgroundPosition = position;
         topAvatarHeroDiv.style.backgroundSize = fit;
+      }
+      if (window.Sheet && window.Sheet.spine && typeof window.Sheet.spine.renderSpine === 'function') {
+        window.Sheet.spine.renderSpine();
       }
     }
 
@@ -4789,8 +5127,22 @@
       initModalTemplatesFromCharacter();
     }
 
-    function openProfileEditModal(focusSection = 'identity') {
-      openStatDistributionModal('identity');
+    function openProfileEditModal(focusSection = 'identity', opts = null) {
+      if (!(opts && opts.forceLegacy) && window.CalmModals && typeof window.CalmModals.isCalmActive === 'function' && window.CalmModals.isCalmActive()) {
+        if (['abilities', 'pointbuy', 'roll', 'manual'].includes(focusSection) && typeof window.CalmModals.openAbilityScoresModal === 'function') {
+          window.CalmModals.openAbilityScoresModal(focusSection);
+          return;
+        }
+        if (focusSection === 'portrait' && typeof window.CalmModals.openPortraitModal === 'function') {
+          window.CalmModals.openPortraitModal();
+          return;
+        }
+        if (typeof window.CalmModals.openRaceTemplateModal === 'function') {
+          window.CalmModals.openRaceTemplateModal(focusSection === 'template' ? 'templates' : 'races');
+          return;
+        }
+      }
+      openStatDistributionModal(focusSection === 'template' ? 'identity' : (focusSection || 'identity'));
       if (focusSection === 'template') {
         setTimeout(() => {
           const container = document.getElementById('template-custom-dropdown-container');
@@ -9116,6 +9468,41 @@
       rolledDice: [] // [ { id: 0, rolls: [d1, d2, d3, d4], droppedIndex: minIdx, total: 15, assignedTo: 'str' } ]
     };
 
+    function getActiveLevelAbilityIncreaseCount(statKey) {
+      if (!character || !statKey) return 0;
+      const target = String(statKey).toLowerCase().trim();
+      const prog = Array.isArray(character.levelProgression) ? character.levelProgression : [];
+      let count = 0;
+      prog.forEach(r => {
+        if (!r || r.active === false) return;
+        let inc = typeof getLevelStatIncrease === 'function' ? getLevelStatIncrease(r) : null;
+        if (inc) {
+          const mInc = String(inc).toLowerCase().trim().match(/^(str|dex|con|int|wis|cha)/);
+          inc = mInc ? mInc[1] : null;
+        }
+        if (!inc && r.statIncreased) {
+          const s = String(r.statIncreased).toLowerCase().trim();
+          const m = s.match(/^(str|dex|con|int|wis|cha)/);
+          if (m) inc = m[1];
+        }
+        if (!inc && Array.isArray(r.feats)) {
+          for (const f of r.feats) {
+            const fs = String(f || '').toLowerCase();
+            if (fs.includes('+1 stat') || fs.includes('stat:')) {
+              const m = fs.match(/\b(str|dex|con|int|wis|cha)/);
+              if (m) { inc = m[1]; break; }
+            }
+          }
+        }
+        if (inc && inc.toLowerCase() === target) count += 1;
+      });
+      return count;
+    }
+
+    function getCharacterRolledBaseAbility(statKey) {
+      return Math.max(1, getCharacterBaseAbility(statKey) - getActiveLevelAbilityIncreaseCount(statKey));
+    }
+
     function getCharacterBaseAbility(statKey) {
       if (!character) return 10;
       
@@ -9145,6 +9532,7 @@
 
     function openStatDistributionModal(initialMode = null) {
       if (!character) return;
+      if (typeof window.ensureModalsMounted === 'function') window.ensureModalsMounted();
       const modal = document.getElementById('stat-distribution-modal');
       populateProfileInputs();
 
@@ -9783,6 +10171,64 @@ function renderManualStatsPanel() {
       }
     }
 
+    function syncDivineIdentity() {
+      if (!character) return;
+      if (typeof syncClericDomainsToCharacterSpecialAbilities === 'function') {
+        syncClericDomainsToCharacterSpecialAbilities();
+      }
+      if (typeof resolveClericEnergyPolicy === 'function' && character.spellcasting) {
+        const policy = resolveClericEnergyPolicy(character);
+        if (policy.forcedMode) {
+          character.spellcasting.clericSpontaneousMode = policy.forcedMode;
+        }
+      }
+    }
+
+    function applyRaceToCharacter(newRace) {
+      if (!character || !newRace) return false;
+      const trimmed = String(newRace).trim();
+      if (!trimmed || trimmed.toLowerCase().includes('other')) return false;
+      const oldRace = character.race;
+      character.race = trimmed;
+
+      const raceObj = typeof resolveRaceEntry === 'function' ? resolveRaceEntry(trimmed, true) : null;
+      if (raceObj) {
+        if (!character.size || (oldRace && oldRace.toLowerCase() !== trimmed.toLowerCase())) {
+          if (raceObj.size) character.size = raceObj.size;
+        }
+        if (!character.baseSpeed || (oldRace && oldRace.toLowerCase() !== trimmed.toLowerCase())) {
+          if (raceObj.baseSpeed) character.baseSpeed = raceObj.baseSpeed;
+        }
+        if (!Array.isArray(character.specialAbilities)) character.specialAbilities = [];
+        if (oldRace && oldRace.toLowerCase() !== trimmed.toLowerCase()) {
+          character.specialAbilities = character.specialAbilities.filter(a => {
+            const src = typeof a === 'object' && a.source ? a.source.toLowerCase() : '';
+            return !src.includes('race') || src.includes(trimmed.toLowerCase());
+          });
+        }
+        if (Array.isArray(raceObj.traits)) {
+          raceObj.traits.forEach(t => {
+            const traitFullName = `${t.name} (${raceObj.name})`;
+            const alreadyExists = character.specialAbilities.some(a => {
+              const aName = (typeof a === 'string' ? a : (a.name || '')).toLowerCase();
+              return aName === traitFullName.toLowerCase() || aName === t.name.toLowerCase();
+            });
+            if (!alreadyExists) {
+              character.specialAbilities.push({
+                name: traitFullName,
+                source: `${raceObj.name} Race`,
+                benefit: t.desc || '',
+                action: 'Passive',
+                duration: 'Continuous',
+                active: true
+              });
+            }
+          });
+        }
+      }
+      return true;
+    }
+
     async function saveStatDistribution() {
       if (!character) return;
 
@@ -9809,55 +10255,7 @@ function renderManualStatsPanel() {
       if (newName) character.name = newName;
 
       const newRace = getVal('profile-edit-race');
-      if (newRace && !newRace.toLowerCase().includes('other')) {
-        const oldRace = character.race;
-        character.race = newRace;
-
-        // Auto-sync racial traits into character.specialAbilities
-        const raceObj = resolveRaceEntry(newRace, true);
-
-        if (raceObj) {
-          if (!character.size || (oldRace && oldRace.toLowerCase() !== newRace.toLowerCase())) {
-            if (raceObj.size) character.size = raceObj.size;
-          }
-          if (!character.baseSpeed || (oldRace && oldRace.toLowerCase() !== newRace.toLowerCase())) {
-            if (raceObj.baseSpeed) character.baseSpeed = raceObj.baseSpeed;
-          }
-
-          if (!Array.isArray(character.specialAbilities)) character.specialAbilities = [];
-
-          // Clean up any traits from an old race if race was changed
-          if (oldRace && oldRace.toLowerCase() !== newRace.toLowerCase()) {
-            character.specialAbilities = character.specialAbilities.filter(a => {
-              const src = typeof a === 'object' && a.source ? a.source.toLowerCase() : '';
-              return !src.includes('race') || src.includes(newRace.toLowerCase());
-            });
-          }
-
-          // Add new race traits (duplicate-safe)
-          if (Array.isArray(raceObj.traits)) {
-            raceObj.traits.forEach(t => {
-              const traitFullName = `${t.name} (${raceObj.name})`;
-              const alreadyExists = character.specialAbilities.some(a => {
-                const aName = (typeof a === 'string' ? a : (a.name || '')).toLowerCase();
-                return aName === traitFullName.toLowerCase() || aName === t.name.toLowerCase();
-              });
-              if (!alreadyExists) {
-                character.specialAbilities.push({
-                  name: traitFullName,
-                  source: `${raceObj.name} Race`,
-                  benefit: t.desc || '',
-                  action: 'Passive',
-                  duration: 'Continuous',
-                  active: true
-                });
-              }
-            });
-          }
-
-          // Racial ability modifiers are handled dynamically and automatically by RuleEngine.recalculateCharacter()
-        }
-      }
+      applyRaceToCharacter(newRace);
 
       // 1.5. Persist Selected Character Templates & Sync Template Special Abilities
       character.templates = Array.isArray(_modalSelectedTemplates) ? [..._modalSelectedTemplates] : [];
@@ -9872,15 +10270,7 @@ function renderManualStatsPanel() {
       if (newDeity !== undefined) character.deity = newDeity;
 
       // Sync Cleric Domains, War Domain Favored Weapon, and Spontaneous Channel (Cure/Inflict) when Alignment or Deity changes
-      if (typeof syncClericDomainsToCharacterSpecialAbilities === 'function') {
-        syncClericDomainsToCharacterSpecialAbilities();
-      }
-      if (typeof resolveClericEnergyPolicy === 'function' && character.spellcasting) {
-        const policy = resolveClericEnergyPolicy(character);
-        if (policy.forcedMode) {
-          character.spellcasting.clericSpontaneousMode = policy.forcedMode;
-        }
-      }
+      syncDivineIdentity();
 
       const newSize = document.getElementById('profile-edit-size')?.value;
       if (newSize) character.size = newSize;
@@ -10030,7 +10420,12 @@ function renderManualStatsPanel() {
       evaluated.absorbedTemp = mode === 'damage' ? Math.max(0, prevTemp - nextTemp) : 0;
 
       // Surgical <1ms HUD patch: HP changes never alter weapons, skills, spells, or inventory — do NOT re-dirty all tabs!
-      try { renderHUD({ skipRecompute: true }); } catch (e) { console.error('renderHUD error:', e); }
+      if (!(window.Sheet && window.Sheet.regions && window.Sheet.regions.owns('hud'))) {
+        try { renderHUD({ skipRecompute: true }); } catch (e) { console.error('renderHUD error:', e); }
+      }
+      if (window.Sheet && window.Sheet.bus && typeof window.Sheet.bus.emit === 'function') {
+        window.Sheet.bus.emit(['hp'], { source: 'hpAdjust' });
+      }
       return evaluated;
     }
 
@@ -10156,6 +10551,13 @@ function renderManualStatsPanel() {
     let currentPeriodicMode = 'damage';
 
     function openPeriodicHpModal(defaultMode = null) {
+      const modal = document.getElementById('periodic-hp-modal');
+      const isCalm = document.documentElement.getAttribute('data-sheet-shell') === 'calm';
+      if (modal) {
+        if (isCalm) modal.setAttribute('data-calm-modal', '1');
+        else modal.removeAttribute('data-calm-modal');
+      }
+
       if (defaultMode) {
         setPeriodicMode(defaultMode);
       } else {
@@ -10173,7 +10575,6 @@ function renderManualStatsPanel() {
       if (applyNowCheck) applyNowCheck.checked = false;
 
       renderPeriodicModalActiveList();
-      const modal = document.getElementById('periodic-hp-modal');
       if (modal) {
         modal.classList.remove('hidden');
         modal.style.display = 'flex';
@@ -10190,10 +10591,26 @@ function renderManualStatsPanel() {
 
     function setPeriodicMode(mode) {
       currentPeriodicMode = mode;
+      const isCalm = document.documentElement.getAttribute('data-sheet-shell') === 'calm';
       const btnDmg = document.getElementById('btn-periodic-mode-damage');
       const btnHeal = document.getElementById('btn-periodic-mode-heal');
       const lblAmt = document.getElementById('periodic-label-amount');
       const btnSave = document.getElementById('btn-save-periodic');
+
+      if (isCalm) {
+        const isDmg = mode === 'damage';
+        if (btnDmg) btnDmg.className = `calm-periodic-mode-btn is-damage${isDmg ? ' active' : ''}`;
+        if (btnHeal) btnHeal.className = `calm-periodic-mode-btn is-heal${!isDmg ? ' active' : ''}`;
+        if (lblAmt) {
+          lblAmt.textContent = isDmg ? 'Damage per Round (HP / 1d6+5) *' : 'Healing per Round (HP / 1d6+5) *';
+          lblAmt.className = `calm-periodic-amt-lbl ${isDmg ? 'is-damage' : 'is-heal'}`;
+        }
+        if (btnSave) {
+          btnSave.className = `calm-periodic-save-btn ${isDmg ? 'is-damage' : 'is-heal'}`;
+        }
+        renderPeriodicPresets();
+        return;
+      }
 
       if (mode === 'damage') {
         if (btnDmg) {
@@ -10231,14 +10648,24 @@ function renderManualStatsPanel() {
     function renderPeriodicPresets() {
       const container = document.getElementById('periodic-presets-container');
       if (!container) return;
+      const isCalm = document.documentElement.getAttribute('data-sheet-shell') === 'calm';
       const presets = PERIODIC_HP_PRESETS[currentPeriodicMode] || [];
       container.innerHTML = presets.map((p, idx) => {
         const isDmg = currentPeriodicMode === 'damage';
+        const durLabel = p.infinite ? '∞' : `${p.rounds}rd`;
+        const sign = isDmg ? '-' : '+';
+        if (isCalm) {
+          return `
+            <button type="button" data-action="hud:apply-periodic-preset" data-index="${idx}" class="calm-periodic-preset-btn ${isDmg ? 'is-damage' : 'is-heal'}">
+              <span>${p.icon}</span>
+              <span>${UI.escapeHtml(p.name)}</span>
+              <span class="calm-num" style="opacity:0.78">(${sign}${p.amount} / ${durLabel})</span>
+            </button>
+          `;
+        }
         const colorClass = isDmg 
           ? 'bg-rose-950/60 hover:bg-rose-900/80 text-rose-200 border-rose-700/50 hover:border-rose-500' 
           : 'bg-emerald-950/60 hover:bg-emerald-900/80 text-emerald-200 border-emerald-700/50 hover:border-emerald-500';
-        const durLabel = p.infinite ? '∞' : `${p.rounds}rd`;
-        const sign = isDmg ? '-' : '+';
         return `
           <button type="button" data-action="hud:apply-periodic-preset" data-index="${idx}" class="px-2 py-1 rounded text-[10px] font-bold border transition flex items-center gap-1 ${colorClass} cursor-pointer active:scale-95 shadow-sm">
             <span>${p.icon}</span>
@@ -10597,13 +11024,13 @@ function renderManualStatsPanel() {
         }
 
         if (profileBtn) profileBtn.classList.remove('hidden');
-        ensureWeaponSetsData();
-        applyWeaponSetsConfiguration();
-        if (typeof populateWeaponSetsEditorDropdowns === 'function') populateWeaponSetsEditorDropdowns();
-        if (typeof populateRangedWeaponAndAmmoUI === 'function') populateRangedWeaponAndAmmoUI();
-        if (typeof renderRangedModifiersGrid === 'function') renderRangedModifiersGrid();
-        if (typeof renderCombatPins === 'function') renderCombatPins('offense_ranged');
-        if (typeof renderSavedProfiles === 'function') renderSavedProfiles();
+        if (!(window.Sheet && window.Sheet.regions && window.Sheet.regions.owns('combat'))) {
+          ensureWeaponSetsData();
+          applyWeaponSetsConfiguration({ skipEnsure: true, patchOptions: { defense: false, offense: false, ranged: true } });
+          if (typeof populateRangedWeaponAndAmmoUI === 'function') populateRangedWeaponAndAmmoUI();
+          if (typeof renderCombatPins === 'function') renderCombatPins('offense_ranged');
+          if (typeof recalculateOffense === 'function') recalculateOffense();
+        }
       } else {
         // default: melee (Yakın)
         if (meleePanel) meleePanel.classList.remove('hidden');
@@ -10639,9 +11066,9 @@ function renderManualStatsPanel() {
 
         if (profileBtn) profileBtn.classList.remove('hidden');
         ensureWeaponSetsData();
-        applyWeaponSetsConfiguration();
-        if (typeof populateWeaponSetsEditorDropdowns === 'function') populateWeaponSetsEditorDropdowns();
+        applyWeaponSetsConfiguration({ skipEnsure: true, patchOptions: { defense: false, offense: true, ranged: false } });
       }
+      if (window.Sheet && window.Sheet.bus) window.Sheet.bus.emit(['combat']);
     }
 
     // ====================================================
@@ -10946,6 +11373,333 @@ function renderManualStatsPanel() {
       });
       window.Actions.register('hud:remove-periodic-effect', (el, data, event) => {
         removePeriodicHpEffect(data.effId || '');
+      });
+    }
+
+    if (typeof window !== 'undefined' && window.CalmModals && typeof window.CalmModals.registerBridge === 'function') {
+      window.CalmModals.registerBridge('hud', {
+        getBaseAbility: (statKey) => getCharacterBaseAbility(statKey),
+        getRolledBaseAbility: (statKey) => getCharacterRolledBaseAbility(statKey),
+        getLevelAbilityIncrease: (statKey) => getActiveLevelAbilityIncreaseCount(statKey),
+        getPointBuyCost: (score) => (typeof getPointBuyCost === 'function' ? getPointBuyCost(Number(score) || 10) : 0),
+        updateIdentityField: (field, value) => {
+          if (!character || !field) return;
+          if (field === 'age' || field === 'baseSpeed') {
+            const n = parseInt(value, 10);
+            if (!isNaN(n)) character[field] = n;
+          } else {
+            character[field] = value;
+          }
+          if (field === 'alignment' || field === 'deity') {
+            syncDivineIdentity();
+          }
+          saveStateToStorage(true);
+          renderAll();
+        },
+        setRolledBaseAbility: (statKey, targetRolledVal) => {
+          if (!character || !statKey) return;
+          const k = String(statKey).toLowerCase();
+          const rawStr = String(targetRolledVal ?? '').trim();
+          const parsed = Number(rawStr);
+          if (!rawStr || !Number.isFinite(parsed)) {
+            renderAll({ skipRecompute: true });
+            return;
+          }
+          const lvInc = getActiveLevelAbilityIncreaseCount(k);
+          const rolled = Math.max(1, Math.min(45, Math.round(parsed)));
+          const nextStored = Math.max(1, Math.min(45, rolled + lvInc));
+          const curStored = getCharacterBaseAbility(k);
+          if (nextStored === curStored) {
+            renderAll({ skipRecompute: true });
+            return;
+          }
+          const nextBase = {};
+          ['str', 'dex', 'con', 'int', 'wis', 'cha'].forEach(sk => {
+            nextBase[sk] = (sk === k) ? nextStored : getCharacterBaseAbility(sk);
+          });
+          let usedStore = false;
+          if (window.CharStore && typeof window.CharStore.dispatch === 'function') {
+            window.CharStore.dispatch({
+              type: 'progression/setAbilityScores',
+              payload: { baseAbilities: nextBase },
+              meta: { label: `Set Base ${k.toUpperCase()} (${rolled})` }
+            });
+            usedStore = true;
+          } else {
+            if (!character.baseAbilities) character.baseAbilities = {};
+            character.baseAbilities[k] = nextStored;
+          }
+          if (!usedStore) saveStateToStorage(true);
+          renderAll({ skipRecompute: usedStore });
+        },
+        adjustBaseAbility: (statKey, delta) => {
+          if (!character || !statKey) return;
+          const k = String(statKey).toLowerCase();
+          const curRolled = getCharacterRolledBaseAbility(k);
+          const lvInc = getActiveLevelAbilityIncreaseCount(k);
+          const nextRolled = Math.max(1, Math.min(45 - lvInc, curRolled + (Number(delta) || 0)));
+          const next = Math.max(1, Math.min(45, nextRolled + lvInc));
+          if (next === getCharacterBaseAbility(k)) return;
+          const nextBase = {};
+          ['str', 'dex', 'con', 'int', 'wis', 'cha'].forEach(sk => {
+            nextBase[sk] = (sk === k) ? next : getCharacterBaseAbility(sk);
+          });
+          let usedStore = false;
+          if (window.CharStore && typeof window.CharStore.dispatch === 'function') {
+            window.CharStore.dispatch({
+              type: 'progression/setAbilityScores',
+              payload: { baseAbilities: nextBase },
+              meta: { label: `Adjust Base ${k.toUpperCase()} (${nextRolled})` }
+            });
+            usedStore = true;
+          } else {
+            if (!character.baseAbilities) character.baseAbilities = {};
+            character.baseAbilities[k] = next;
+          }
+          if (!usedStore) saveStateToStorage(true);
+          renderAll({ skipRecompute: usedStore });
+        },
+        applySetting: (key, value) => {
+          if (!character) return;
+          if (!character.settings) character.settings = {};
+          character.settings[key] = value;
+          saveStateToStorage(true);
+          renderAll();
+        },
+        openProfileEditModal: (section) => openProfileEditModal(section || 'identity'),
+        openLegacyProfileModal: (section) => openProfileEditModal(section || 'identity', { forceLegacy: true }),
+        getAllRaces: () => (typeof getAllRacesForSpotlight === 'function' ? getAllRacesForSpotlight() : []),
+        resolveRace: (nameOrId) => (typeof resolveRaceEntry === 'function' ? resolveRaceEntry(nameOrId, true) : null),
+        getAllTemplates: () => (typeof getAllTemplatesForSpotlight === 'function' ? getAllTemplatesForSpotlight() : []),
+        resolveTemplate: (nameOrId) => (typeof resolveTemplateEntry === 'function' ? resolveTemplateEntry(nameOrId) : null),
+        getAllDeities: () => (typeof getAllDeitiesForSpotlight === 'function' ? getAllDeitiesForSpotlight() : []),
+        applyRace: (raceName) => {
+          if (!applyRaceToCharacter(raceName)) return false;
+          saveStateToStorage(true);
+          renderAll();
+          return true;
+        },
+        toggleTemplate: (templateId) => {
+          if (!character || !templateId) return false;
+          if (!Array.isArray(character.templates)) character.templates = [];
+          const tmpl = typeof resolveTemplateEntry === 'function' ? resolveTemplateEntry(templateId) : null;
+          const matchKeys = new Set([String(templateId).toLowerCase().trim()]);
+          if (tmpl?.id) matchKeys.add(String(tmpl.id).toLowerCase().trim());
+          if (tmpl?.name) matchKeys.add(String(tmpl.name).toLowerCase().trim());
+          let removed = false;
+          const next = character.templates.filter(item => {
+            if (!item) return false;
+            const rawId = typeof item === 'object' ? (item.id || '') : item;
+            const rawName = typeof item === 'object' ? (item.name || '') : '';
+            const hit = (rawId && matchKeys.has(String(rawId).toLowerCase().trim())) ||
+                        (rawName && matchKeys.has(String(rawName).toLowerCase().trim()));
+            if (hit) {
+              removed = true;
+              return false;
+            }
+            return true;
+          });
+          if (!removed) {
+            next.push(tmpl?.id || templateId);
+          }
+          character.templates = next;
+          if (typeof syncCharacterTemplateAbilities === 'function') syncCharacterTemplateAbilities();
+          saveStateToStorage(true);
+          renderAll();
+          return true;
+        },
+        setAllBaseAbilities: (nextBase, opts = {}) => {
+          if (!character || !nextBase) return false;
+          const preserveLv = Boolean(opts && opts.preserveLevelIncreases);
+          const clean = {};
+          ['str', 'dex', 'con', 'int', 'wis', 'cha'].forEach(sk => {
+            const v = Number(nextBase[sk]);
+            const lvInc = preserveLv ? getActiveLevelAbilityIncreaseCount(sk) : 0;
+            clean[sk] = Number.isFinite(v) ? Math.max(1, Math.min(45, Math.round(v) + lvInc)) : getCharacterBaseAbility(sk);
+          });
+          let usedStore = false;
+          if (window.CharStore && typeof window.CharStore.dispatch === 'function') {
+            window.CharStore.dispatch({
+              type: 'progression/setAbilityScores',
+              payload: { baseAbilities: clean },
+              meta: { label: 'Apply Base Ability Scores' }
+            });
+            usedStore = true;
+          } else {
+            character.baseAbilities = clean;
+          }
+          if (!usedStore) saveStateToStorage(true);
+          renderAll({ skipRecompute: usedStore });
+          return true;
+        },
+        getPortraitState: () => ({
+          portrait: character?.portrait || '',
+          fit: character?.portraitFit || 'cover',
+          position: character?.portraitPosition || '50% 20%',
+          scale: Math.max(1, Math.min(3, Number(character?.portraitScale) || 1))
+        }),
+        uploadPortraitFile: async (file) => {
+          if (!file) return;
+          await handlePortraitFileUpload({ target: { files: [file] } });
+        },
+        setPortraitUrl: (url) => {
+          if (!character) return false;
+          const clean = String(url || '').trim();
+          if (!clean) {
+            delete character.portrait;
+            delete character.portraitPosition;
+            delete character.portraitFit;
+            delete character.portraitScale;
+          } else {
+            const isSafeHttp = /^https?:\/\//i.test(clean);
+            const isSafeDataImg = /^data:image\/(png|jpeg|jpg|gif|webp|avif|svg\+xml);base64,[a-z0-9+/=\s]+$/i.test(clean);
+            const isSafeRelImg = /^(?!\/\/)[a-zA-Z0-9_./-]+\.(png|jpe?g|gif|webp|svg)(\?.*)?$/i.test(clean);
+            if (!isSafeHttp && !isSafeDataImg && !isSafeRelImg) {
+              if (typeof showToast === 'function') {
+                showToast('Portrait URL must be http(s), data:image, or a local image path.', 'error', { wrap: true });
+              }
+              return false;
+            }
+            character.portrait = clean;
+            initPortraitSettings();
+          }
+          renderCharacterProfile();
+          saveStateToStorage(true);
+          return true;
+        },
+        setPortraitFit: (fit) => { setPortraitFitPreset(fit); },
+        setPortraitPosition: (x, y) => { setPortraitPositionPercent(x, y); },
+        setPortraitScale: (scale) => { setPortraitScale(scale); },
+        setPortraitTransform: (x, y, scale) => { setPortraitTransform(x, y, scale); },
+        removePortrait: async () => { await removeCharacterPortrait(); },
+        getTableRulesState: () => ({
+          hpMethod: character?.settings?.hpMethod || 'avg',
+          featMode: (character?.settings?.featMode && String(character.settings.featMode).startsWith('Every 2 Levels'))
+            ? 'Every 2 Levels (1, 3, 5, 7, 9, 11, 13, 15, 17, 19)'
+            : (character?.settings?.featMode || 'Standard 3.5e (1, 3, 6, 9, 12, 15, 18)'),
+          babSaveSystem: character?.settings?.babSaveSystem || 'standard',
+          mergeSkills: character?.settings?.mergeSkills !== false,
+          clMode: character?.settings?.clMode === 'Character Level (DM Boon)'
+            ? 'Character Level (Homebrew)'
+            : (character?.settings?.clMode || 'Class Level'),
+          casterType: character?.settings?.casterType || 'spontaneous',
+          ignoreAsf: character?.settings?.ignoreAsf !== false,
+          noCritConfirm: character?.houseRules?.noCritConfirm ?? true,
+          maneuverCrit: character?.houseRules?.maneuverCrit ?? false,
+          critCapMin: Number(character?.houseRules?.critCapMin ?? 15),
+          keenImpCritStacking: character?.houseRules?.keenImpCritStacking || 'stack_diminishing',
+          precisionDamageRule: character?.houseRules?.precisionDamageRule || 'once_per_turn'
+        }),
+        applyTableRule: (namespace, key, value) => {
+          if (!character || !key) return false;
+          if (namespace === 'houseRules') {
+            if (!character.houseRules) character.houseRules = {};
+            if (key === 'critCapMin') {
+              onHouseRuleCritCapChange(value);
+            } else if (key === 'keenImpCritStacking') {
+              onHouseRuleKeenStackingChange(value);
+            } else if (key === 'precisionDamageRule') {
+              onHouseRulePrecisionChange(value);
+            } else {
+              character.houseRules[key] = Boolean(value);
+              saveStateToStorage(true);
+              if (typeof recalculateOffense === 'function') recalculateOffense();
+            }
+            renderAll();
+            return true;
+          }
+          if (!character.settings) character.settings = {};
+          if (key === 'mergeSkills') {
+            setHouseRuleSkillConsolidation(Boolean(value));
+            renderAll();
+            return true;
+          }
+          if (key === 'clMode' && typeof applyClModeSetting === 'function') {
+            applyClModeSetting(value);
+            renderAll();
+            return true;
+          }
+          if (key === 'casterType' && typeof applyCasterTypeSetting === 'function') {
+            applyCasterTypeSetting(value);
+            renderAll();
+            return true;
+          }
+          if (key === 'ignoreAsf' && typeof applyIgnoreAsfSetting === 'function') {
+            applyIgnoreAsfSetting(Boolean(value));
+            renderAll();
+            return true;
+          }
+          if (key === 'babSaveSystem' && typeof applyBabSaveSystemSetting === 'function') {
+            applyBabSaveSystemSetting(value);
+            return true;
+          }
+          if (key === 'featMode' && typeof applyFeatModeSetting === 'function') {
+            applyFeatModeSetting(value);
+            renderAll();
+            return true;
+          }
+          let val = value;
+          if (key === 'featMode' && String(val).startsWith('Every 2 Levels')) {
+            val = 'Every 2 Levels (1, 3, 5, 7, 9, 11, 13, 15, 17, 19)';
+          }
+          character.settings[key] = val;
+          if (key === 'casterType' && typeof updateCasterTypeUIState === 'function') {
+            updateCasterTypeUIState();
+          }
+          saveStateToStorage(true);
+          renderAll();
+          return true;
+        },
+        getSettingsState: () => ({
+          apiKey: (localStorage.getItem('gemini_api_key') || '').trim(),
+          apiState: _geminiVerifiedState || 'idle',
+          apiModel: _geminiVerifiedModel || '',
+          campaignName: (character?.campaignName || window._activeCampaignName || ''),
+          errorLog: (typeof readStoredErrorLog === 'function'
+            ? readStoredErrorLog().slice(-30).reverse()
+            : (typeof reportError === 'function' && Array.isArray(reportError._log)
+              ? reportError._log.slice(-30).reverse()
+              : (Array.isArray(window.RuleMaster?.errorLog) ? window.RuleMaster.errorLog.slice(0, 30) : []))),
+          sourcesCatalog: Array.isArray(window.RuleMaster?.sourcesCatalog) ? window.RuleMaster.sourcesCatalog : [],
+          splatbooks: Array.isArray(window.RuleMaster?.splatbooks) ? window.RuleMaster.splatbooks : []
+        }),
+        saveApiKey: async (rawKey) => {
+          const val = String(rawKey || '').trim();
+          if (!val) {
+            showToast('Please enter a valid Gemini API key.', 'error', { wrap: true });
+            return { ok: false, state: 'empty', model: '' };
+          }
+          localStorage.setItem('gemini_api_key', val);
+          if (window.RuleMaster) {
+            RuleMaster._cachedTaskModels = {};
+            RuleMaster._discoveredApiModels = null;
+            RuleMaster._cachedModels = null;
+            RuleMaster.updateApiKeyUi();
+          }
+          const ok = await verifySettingsGeminiApiKey(true);
+          if (ok) {
+            showToast('Your Google Gemini API Key has been saved and verified (🟢 Active)!', 'success', { wrap: true });
+          } else {
+            showToast('Key saved, but Google Gemini server could not verify it. Please check your key.', 'warning', { wrap: true });
+          }
+          return { ok, state: _geminiVerifiedState, model: _geminiVerifiedModel };
+        },
+        verifyApiKey: async () => {
+          await verifySettingsGeminiApiKey(true);
+          return { state: _geminiVerifiedState, model: _geminiVerifiedModel };
+        },
+        clearApiKey: async () => { await clearSettingsApiKey(); },
+        diagnoseApiKey: () => diagnoseSettingsApiKey(),
+        clearErrorLog: () => {
+          try { localStorage.removeItem('dnd_error_log'); } catch (err) { reportError('char_hud:clearErrorLog', err); }
+          if (typeof reportError === 'function') reportError._log = [];
+          if (window.RuleMaster && Array.isArray(window.RuleMaster.errorLog)) {
+            window.RuleMaster.errorLog = [];
+          }
+          if (typeof renderErrorLog === 'function') renderErrorLog();
+        },
+        openSettingsModal: (opts) => openSettingsModal(opts),
+        openLegacySettings: () => openSettingsModal({ forceLegacy: true })
       });
     }
 

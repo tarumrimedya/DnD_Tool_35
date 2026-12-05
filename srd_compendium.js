@@ -743,6 +743,48 @@
       return p;
     },
 
+    _masterDbIdxCache: new WeakMap(),
+
+    _getMasterDbIndex(masterDb) {
+      if (!Array.isArray(masterDb) || masterDb.length === 0) return null;
+      let cached = this._masterDbIdxCache.get(masterDb);
+      if (cached && cached.len === masterDb.length) return cached;
+      const byId = new Map();
+      const byNorm = new Map();
+      const addNorm = (k, m) => {
+        if (!k) return;
+        let arr = byNorm.get(k);
+        if (!arr) { arr = []; byNorm.set(k, arr); }
+        arr.push(m);
+      };
+      for (let i = 0; i < masterDb.length; i++) {
+        const m = masterDb[i];
+        if (!m || typeof m !== 'object') continue;
+        if (m.id) {
+          let idArr = byId.get(m.id);
+          if (!idArr) { idArr = []; byId.set(m.id, idArr); }
+          idArr.push(m);
+        }
+        if (m.name) {
+          const mn = normalizeNameKey(m.name);
+          addNorm(mn, m);
+          if (mn.includes(', ')) {
+            const parts = mn.split(', ');
+            if (parts[0] && parts[1]) addNorm(`${parts[1]} ${parts[0]}`, m);
+          }
+        }
+        if (Array.isArray(m.aliases)) {
+          for (let j = 0; j < m.aliases.length; j++) {
+            const ak = normalizeNameKey(m.aliases[j]);
+            if (ak) addNorm(ak, m);
+          }
+        }
+      }
+      cached = { len: masterDb.length, byId, byNorm };
+      this._masterDbIdxCache.set(masterDb, cached);
+      return cached;
+    },
+
     /**
      * Synchronous O(1) lookup by immutable ID (`wpn-longsword`, `feat-power-attack`, etc.).
      * Also checks dynamic `master_db` if not found in SRD.
@@ -752,20 +794,21 @@
       ensureNodeSyncLoaded();
       const key = String(id).trim();
       const masterDb = SrdCompendium.getMasterDb();
+      const dbIdx = this._getMasterDbIndex(masterDb);
+      const idMatches = dbIdx ? dbIdx.byId.get(key) : null;
 
       // 1. User-authored / homebrew / user-customized entries in character.customDb always win
-      for (let i = 0; i < masterDb.length; i++) {
-        const m = masterDb[i];
-        if (m && m.id === key && isUserCustomizedDbEntry(m)) return m;
+      if (idMatches) {
+        for (let i = 0; i < idMatches.length; i++) {
+          if (isUserCustomizedDbEntry(idMatches[i])) return idMatches[i];
+        }
       }
 
       // 2. Full SRD entry in memory (includes complete rulebook prose when chunk is loaded)
       if (_byId.has(key)) return _byId.get(key);
 
       // 3. Unmodified embedded `srd-snapshot` in character.customDb (0ms instant boot resolution)
-      for (let i = 0; i < masterDb.length; i++) {
-        if (masterDb[i] && masterDb[i].id === key) return masterDb[i];
-      }
+      if (idMatches && idMatches.length > 0) return idMatches[0];
       return null;
     },
 
@@ -801,33 +844,33 @@
       const tLow = typeFilter ? String(typeFilter).toLowerCase() : null;
       const isStrictType = Boolean(tLow && (tLow === 'race' || tLow === 'domain' || tLow === 'template' || tLow === 'class'));
       const masterDb = SrdCompendium.getMasterDb();
+      const dbIdx = this._getMasterDbIndex(masterDb);
+      const idCands = dbIdx ? dbIdx.byId.get(raw) : null;
+      const nameCands = dbIdx ? dbIdx.byNorm.get(nKey) : null;
 
-      const matchesDbEntry = (m, enforceType) => {
-        if (!m) return false;
-        if (m.id === raw) return true;
-        if (enforceType && tLow && String(m.type || '').toLowerCase() !== tLow) return false;
-        if (m.name && normalizeNameKey(m.name) === nKey) return true;
-        if (Array.isArray(m.aliases) && m.aliases.some((al) => normalizeNameKey(al) === nKey)) return true;
-        if (m.name) {
-          const mn = normalizeNameKey(m.name);
-          if (mn.includes(', ')) {
-            const [p1, p2] = mn.split(', ');
-            if (p1 && p2 && `${p2} ${p1}` === nKey) return true;
+      const pickMasterMatch = (requireCustom, enforceType) => {
+        if (idCands) {
+          for (let i = 0; i < idCands.length; i++) {
+            const m = idCands[i];
+            if (!requireCustom || isUserCustomizedDbEntry(m)) return m;
           }
         }
-        return false;
+        if (nameCands) {
+          for (let i = 0; i < nameCands.length; i++) {
+            const m = nameCands[i];
+            if (enforceType && tLow && String(m.type || '').toLowerCase() !== tLow) continue;
+            if (!requireCustom || isUserCustomizedDbEntry(m)) return m;
+          }
+        }
+        return null;
       };
 
       // 1. User-authored / homebrew / user-customized entries in character.customDb always win
-      for (let i = 0; i < masterDb.length; i++) {
-        const m = masterDb[i];
-        if (matchesDbEntry(m, true) && isUserCustomizedDbEntry(m)) return m;
-      }
+      const customStrict = pickMasterMatch(true, true);
+      if (customStrict) return customStrict;
       if (tLow && !isStrictType) {
-        for (let i = 0; i < masterDb.length; i++) {
-          const m = masterDb[i];
-          if (matchesDbEntry(m, false) && isUserCustomizedDbEntry(m)) return m;
-        }
+        const customLoose = pickMasterMatch(true, false);
+        if (customLoose) return customLoose;
       }
 
       // 2. Full SRD entry in memory
@@ -839,15 +882,11 @@
       if (!isStrictType && _byName.has(nKey)) return _byName.get(nKey);
 
       // 3. Unmodified embedded `srd-snapshot` in character.customDb (0ms instant boot resolution)
-      for (let i = 0; i < masterDb.length; i++) {
-        const m = masterDb[i];
-        if (matchesDbEntry(m, true)) return m;
-      }
+      const snapStrict = pickMasterMatch(false, true);
+      if (snapStrict) return snapStrict;
       if (tLow && !isStrictType) {
-        for (let i = 0; i < masterDb.length; i++) {
-          const m = masterDb[i];
-          if (matchesDbEntry(m, false)) return m;
-        }
+        const snapLoose = pickMasterMatch(false, false);
+        if (snapLoose) return snapLoose;
       }
       return null;
     },

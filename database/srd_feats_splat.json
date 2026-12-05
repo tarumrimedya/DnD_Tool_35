@@ -15834,7 +15834,16 @@
     "prereq": "Caster level 11th",
     "prerequisites": "Caster level 11th",
     "benefit": "Attach semi permanent spells to a creature and set activation conditions",
-    "effects": [],
+    "effects": [
+      {
+        "id": "ef-unlock-contingency",
+        "type": "effect",
+        "effectKind": "ruleSwitch",
+        "flag": "unlockContingency",
+        "label": "Contingency Subsystem",
+        "text": "Allows crafting and holding contingent spells (Complete Arcane p.77)"
+      }
+    ],
     "text": "Attach semi permanent spells to a creature and set activation conditions",
     "tags": [
       "feat",

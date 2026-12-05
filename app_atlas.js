@@ -425,13 +425,14 @@
       page: 'sheet',
       tab: 'tab-combat',
       category: 'Combat Cockpit',
-      label: 'Companion, Familiar, Special Mount & Wild Shape',
-      summary: 'Manage Animal Companions, Familiars, Paladin Mounts, Fiendish Servants, and Druid Wild Shape forms from Combat Cockpit.',
+      label: 'Companion Mini Sheet, Familiar, Special Mount & Wild Shape',
+      summary: 'Inspect Animal Companions, Familiars, Special Mounts, and Fiendish Servants in the Play Companion Mini Sheet drawer (AC, Speed, BAB, Init/Fort/Ref/Will, Abilities, Skills, Special Abilities, Feats & Tricks), roll checks and attacks, or manage Druid Wild Shape.',
       steps: [
-        'In Combat Cockpit, expand the Companion card to roll companion attacks, track HP, or manage Wild Shape.'
+        'In Play / Combat Cockpit, expand the Companion drawer to roll Attacks, Full Attack, Initiative, Saves, and Skills or inspect Abilities, Feats & Tricks.',
+        'Use the Companion modal or Wild Shape drawer to configure progression, gear, or alternate forms.'
       ],
-      keywords: ['companion', 'animal companion', 'familiar', 'mount', 'fiendish servant', 'pet', 'wild shape', 'wildshape', 'alternate form', 'druid form'],
-      aliases: ['add animal companion', 'how to wild shape', 'open familiar'],
+      keywords: ['companion', 'mini sheet', 'animal companion', 'familiar', 'mount', 'fiendish servant', 'pet', 'companion skills', 'companion feats', 'wild shape', 'wildshape', 'alternate form', 'druid form'],
+      aliases: ['add animal companion', 'companion stats', 'roll companion skill', 'how to wild shape', 'open familiar'],
       selectors: ['#btn-collapse-companion', '[data-action="combat:open-companion-modal"]', '[data-action="combat:open-wild-shape-modal"]']
     },
     {
@@ -457,14 +458,14 @@
       page: 'sheet',
       tab: 'tab-dice',
       category: 'Dice Tray',
-      label: '3D Dice Tray & Custom Roll Formulas',
-      summary: 'Roll polyhedral 3D dice pools (d4-d20), custom roll formulas (e.g. 8d6+4), save roll templates, and customize dice colors.',
+      label: 'Dice & Logs Dock + 3D Dice Tray & Custom Roll Formulas',
+      summary: 'Open or pin the Dice & Logs right dock (Logs & 3D Dice tabs), roll polyhedral dice pools (d4-d20) and custom formulas (e.g. 8d6+4), save roll templates, and customize dice speed or colors.',
       steps: [
-        'Open the Dice Tray tab.',
+        'Click Dice & Logs in the top bar (or open the 3D Dice dock tab) to toggle Logs and Dice.',
         'Click dice buttons to build a pool or enter a custom formula and click ROLL DICE.'
       ],
-      keywords: ['dice', 'dice tray', '3d dice', 'roll dice', 'custom roll', 'formula', 'd20', 'd6', 'dice color'],
-      aliases: ['how to roll dice', 'change dice color', 'custom dice formula'],
+      keywords: ['dice', 'dice tray', 'dice & logs', 'logs', '3d dice', 'roll dice', 'custom roll', 'formula', 'd20', 'd6', 'dice color', 'dice speed'],
+      aliases: ['how to roll dice', 'open logs', 'change dice color', 'custom dice formula'],
       selectors: ['#tab-btn-dice', '#dice-roll-pool-btn', '#dice-color-btn']
     },
 
@@ -476,14 +477,14 @@
       page: 'sheet',
       tab: 'tab-spells',
       category: 'Spells & Maneuvers',
-      label: 'Spells, Maneuvers & 9-Discipline Command Center',
-      summary: 'Manage Arcane, Divine, Spontaneous spells, Cleric Domains, Tome of Battle maneuvers, and 5 official 3.5e subsystems.',
+      label: 'Spells, Epic/Ritual Spells, Cleric Domains & 9-Discipline Command Center',
+      summary: 'Manage Arcane, Divine (domain capabilities declared via V3 class schemas), Spontaneous, and Epic Lv 10 / Ritual spells, Cleric Domains (shown only for domain-granting classes), Tome of Battle maneuvers, and 5 official 3.5e subsystems via the Calm 3-line picker modal.',
       steps: [
-        'Open the Spells & Maneuvers tab.',
-        'Use the top discipline bar to switch between Arcane, Divine, Martial, and other subsystems.'
+        'Open the Spells & Maneuvers tab (Prep lens).',
+        'Click + Learn or + Prep to open the Spell Picker (filter by class, My Selected Domains, or Epic Spells Lv 10), or type shorthand like "dragon breath, dmg 4d8" into Craft with Rule Master for instant V3 scribing.'
       ],
-      keywords: ['spells', 'spellbook', 'prepared spells', 'known spells', 'divine spells', 'arcane', 'cleric domain', 'domains'],
-      aliases: ['add a spell', 'prepare spells', 'manage spells', 'choose domain'],
+      keywords: ['spells', 'spellbook', 'prepared spells', 'known spells', 'divine spells', 'arcane', 'epic spells', 'ritual spells', 'level 10', 'cleric domain', 'domains', 'spell picker'],
+      aliases: ['add a spell', 'prepare spells', 'epic spell', 'ritual spell', 'manage spells', 'choose domain'],
       selectors: ['#tab-btn-spells', '#tab-spells']
     },
     {
@@ -506,14 +507,14 @@
       tab: 'tab-spells',
       category: 'Spells & Maneuvers',
       label: 'Tome of Battle Maneuvers & Stances',
-      summary: 'Learn martial maneuvers and stances, ready your encounter deck, and recover expended maneuvers.',
+      summary: 'Learn martial maneuvers and stances grouped by Level 1-9 and Stances with RAW quotas (IL, Known/Stances/Readied caps), ready your encounter deck, and recover expended maneuvers.',
       steps: [
-        'Open Spells & Maneuvers and select Martial Maneuvers.',
-        'Pick known maneuvers/stances, toggle Readied, or click Recover All.'
+        'Open Spells & Maneuvers (Prep lens) and expand Known Maneuvers & Stances to browse by level.',
+        'Click per-level + Learn, toggle Readied in the deck, or click Recover.'
       ],
-      keywords: ['maneuver', 'maneuvers', 'stance', 'stances', 'tome of battle', 'warblade', 'crusader', 'swordsage', 'martial'],
-      aliases: ['ready maneuvers', 'recover maneuvers', 'change stance'],
-      selectors: ['[data-action="maneuver:open-picker"]', '[data-action="maneuver:recover-all"]']
+      keywords: ['maneuver', 'maneuvers', 'stance', 'stances', 'tome of battle', 'warblade', 'crusader', 'swordsage', 'martial', 'known maneuvers', 'readied deck'],
+      aliases: ['ready maneuvers', 'recover maneuvers', 'change stance', 'learn maneuver by level'],
+      selectors: ['[data-action="spells:open-maneuver-picker"]', '[data-action="maneuver:open-picker"]', '[data-action="maneuver:recover-all"]']
     },
     {
       key: 'spells.subsystems',
@@ -546,7 +547,7 @@
       ],
       keywords: ['inventory', 'gear', 'equipment', 'body slots', 'silhouette', 'armor', 'ring', 'amulet', 'belt', 'cloak', 'companion gear', 'wilding clasp'],
       aliases: ['equip armor', 'equip magic item', 'where is inventory'],
-      selectors: ['#tab-btn-inventory', '#btn-body-view-silhouette', '#btn-body-view-list', '#btn-body-view-companion']
+      selectors: ['#tab-btn-inventory', '#btn-body-view-silhouette', '#btn-body-view-list', '#btn-body-view-companion', '[data-action="gear:entity-view"]', '[data-action="gear:currency-popover"]']
     },
     {
       key: 'inventory.add_item',
@@ -575,7 +576,7 @@
       ],
       keywords: ['encumbrance', 'carrying capacity', 'carry weight', 'total weight', 'weight', 'light load', 'medium load', 'heavy load', 'overloaded'],
       aliases: ['check encumbrance', 'carrying limit', 'how much can i carry', 'weight limit'],
-      selectors: ['#carrying-status-badge', '#inv-total-weight', '#inv-weight-bar']
+      selectors: ['#carrying-status-badge', '#inv-total-weight', '#inv-weight-bar', '[data-action="gear:encumbrance-info"]']
     },
 
     // =========================================================================
@@ -616,14 +617,14 @@
       page: 'sheet',
       tab: 'tab-database',
       category: 'Custom Rules & Homebrew',
-      label: 'Rule Crafter & Custom V3 Homebrew Entries',
-      summary: 'Create, edit, or parse custom 3.5e feats, spells, magic items, classes, buffs, and monsters using Pure V3 Rule Blocks or Craft with Rule Master.',
+      label: 'Rule Crafter & Deterministic V3 Text Scriber',
+      summary: 'Create, edit, or deterministically parse custom 3.5e feats, spells, shorthand damage expressions (e.g. "dragon breath, dmg 4d8"), magic items, classes, buffs, and monsters into Pure V3 Rule Blocks or Craft with Rule Master.',
       steps: [
-        'Open Settings -> Master DB / Rule Crafter (or type "craft: <name>" in Rule Master).',
-        'Click Rule Crafter for visual V3 blocks, or Search / Free Text (AI) to craft automatically.'
+        'Open Settings -> Master DB / Rule Crafter (or type shorthand / "craft: <name>" in Spotlight or Rule Master).',
+        'Click Rule Crafter for visual V3 blocks, or Craft with Rule Master to scribe deterministically (0 tokens) or query Gemini.'
       ],
-      keywords: ['rule crafter', 'homebrew', 'custom rule', 'custom feat', 'custom spell', 'custom item', 'create rule', 'v3 blocks', 'master db', 'parse text'],
-      aliases: ['how to make homebrew', 'open rule crafter', 'edit a feat', 'craft custom item'],
+      keywords: ['rule crafter', 'homebrew', 'custom rule', 'custom feat', 'custom spell', 'custom item', 'create rule', 'v3 blocks', 'master db', 'parse text', 'scribe', 'dmg'],
+      aliases: ['how to make homebrew', 'open rule crafter', 'edit a feat', 'craft custom item', 'parse rule text'],
       selectors: ['#btn-inline-open-rule-crafter', '#btn-inline-ai-search', '#btn-mdb-export']
     },
 

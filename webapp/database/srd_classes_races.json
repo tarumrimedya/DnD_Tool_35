@@ -1136,7 +1136,9 @@
         ]
       },
       "spellsKnown": {},
-      "knownSource": "fullList"
+      "knownSource": "fullList",
+      "domainsCount": 0,
+      "domainSlotsPerLevel": 0
     },
     "progression": {
       "mode": "base",
@@ -2551,7 +2553,9 @@
         ]
       },
       "spellsKnown": {},
-      "knownSource": "fullList"
+      "knownSource": "fullList",
+      "domainsCount": 0,
+      "domainSlotsPerLevel": 0
     },
     "spellcastingProgression": "none",
     "progression": {
@@ -3557,7 +3561,9 @@
         ]
       },
       "spellsKnown": {},
-      "knownSource": "fullList"
+      "knownSource": "fullList",
+      "domainsCount": 0,
+      "domainSlotsPerLevel": 0
     },
     "progression": {
       "mode": "base",
@@ -11064,7 +11070,9 @@
         ]
       },
       "spellsKnown": {},
-      "knownSource": "fullList"
+      "knownSource": "fullList",
+      "domainsCount": 0,
+      "domainSlotsPerLevel": 0
     },
     "progression": {
       "mode": "base",
@@ -13421,7 +13429,9 @@
         ]
       },
       "spellsKnown": {},
-      "knownSource": "fullList"
+      "knownSource": "fullList",
+      "domainsCount": 2,
+      "domainSlotsPerLevel": 1
     },
     "progression": {
       "mode": "base",
@@ -16312,7 +16322,9 @@
         ]
       },
       "spellsKnown": {},
-      "knownSource": "fullList"
+      "knownSource": "fullList",
+      "domainsCount": 0,
+      "domainSlotsPerLevel": 0
     },
     "progression": {
       "mode": "base",
@@ -32801,7 +32813,10 @@
     ],
     "subCategory": "Prestige",
     "role": "High Divine Caster (Divine Reach, Faith Healing & Spell Power)",
-    "grants": {}
+    "grants": {},
+    "spellcasting": {
+      "bonusDomains": 0
+    }
   },
   {
     "schemaVersion": 3,
@@ -47399,7 +47414,15 @@
       "base"
     ],
     "role": "Base Class",
-    "grants": {}
+    "grants": {},
+    "spellcasting": {
+      "type": "divine",
+      "ability": "cha",
+      "spontaneous": true,
+      "knownSource": "knownList",
+      "domainsCount": 0,
+      "domainSlotsPerLevel": 0
+    }
   },
   {
     "schemaVersion": 3,
@@ -51163,7 +51186,15 @@
       "prestige"
     ],
     "role": "Prestige Class",
-    "grants": {}
+    "grants": {},
+    "spellcasting": {
+      "type": "divine",
+      "ability": "wis",
+      "spontaneous": false,
+      "knownSource": "fullList",
+      "domainsCount": 0,
+      "domainSlotsPerLevel": 0
+    }
   },
   {
     "schemaVersion": 3,
@@ -52821,7 +52852,9 @@
         ]
       },
       "spellsKnown": {},
-      "knownSource": "fullList"
+      "knownSource": "fullList",
+      "domainsCount": 3,
+      "domainSlotsPerLevel": 1
     },
     "progression": {
       "mode": "base",

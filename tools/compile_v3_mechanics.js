@@ -1927,6 +1927,9 @@ function compileFeatPatches(featsCore, featsSplat) {
     'feat-martial-weapon-proficiency-all': {
       effects: [noteBlock('ef-mwprof', 'Martial Weapon Proficiency (All): No -4 nonproficiency penalty with martial weapons')]
     },
+    'feat-craft-contingent-spell': {
+      effects: [switchBlock('ef-unlock-contingency', 'unlockContingency', 'Contingency Subsystem', 'Allows crafting and holding contingent spells (Complete Arcane p.77)')]
+    },
     'feat-bullet-time': undefined
   };
 
@@ -2067,6 +2070,18 @@ function compileSpellPatches(spells) {
     ],
     'spl-faerie-fire': [
       switchBlock('ef-faerie-fire', 'negatesConcealment', 'Outlines subjects in pale glow, negating blur, displacement, invisibility, and concealment', 'Faerie Fire: Negates Blur/Displacement/Invisibility/Concealment')
+    ],
+    'spl-lesser-spell-matrix': [
+      switchBlock('ef-unlock-spell-matrix', 'unlockSpellMatrix', 'Spell Matrix Subsystem', 'Unlocks Spell Matrix storage and release subsystem (Spell Compendium p.199)')
+    ],
+    'spl-spell-matrix': [
+      switchBlock('ef-unlock-spell-matrix', 'unlockSpellMatrix', 'Spell Matrix Subsystem', 'Unlocks Spell Matrix storage and sequence subsystem (Spell Compendium p.199)')
+    ],
+    'spl-greater-spell-matrix': [
+      switchBlock('ef-unlock-spell-matrix', 'unlockSpellMatrix', 'Spell Matrix Subsystem', 'Unlocks Greater Spell Matrix storage, sequence, and auto-trigger subsystem (Spell Compendium p.200)')
+    ],
+    'spl-contingency': [
+      switchBlock('ef-unlock-contingency', 'unlockContingency', 'Contingency Subsystem', 'Unlocks Contingency triggered spell subsystem (PHB p.213)')
     ],
     'spl-shocking-grasp': [
       {

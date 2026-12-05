@@ -4,6 +4,10 @@
     // ====================================================
     // 🔮 SPELLCASTING COCKPIT
     // ====================================================
+    function _isCalmCombatOwned() {
+      return Boolean(typeof window !== 'undefined' && window.Sheet && window.Sheet.regions && window.Sheet.regions.owns('combat'));
+    }
+
     window.currentActiveCombatSpellCategory = 'offense_spell';
 
     function classifySpellRole(spell) {
@@ -69,12 +73,14 @@
     window.spellModifiersExpanded = false;
     window.meleeReorderModeActive = false;
     window.rangedReorderModeActive = false;
+    let _selectedCombatSpellInstanceId = '';
 
     function switchCombatSpellCategory(category) {
       if (!['offense_spell', 'spell_control', 'spell_support'].includes(category)) {
         category = 'offense_spell';
       }
       window.currentActiveCombatSpellCategory = category;
+      _selectedCombatSpellInstanceId = '';
 
       // Update Sub-Tab Buttons UI
       const tabs = [
@@ -117,6 +123,7 @@
       if (!isCurInCategory && categorySpells.length > 0) {
         window.currentSelectedCombatSpellName = categorySpells[0].name;
         window.currentSelectedCombatSpellSource = categorySpells[0]._spellSource;
+        _selectedCombatSpellInstanceId = categorySpells[0].instanceId || '';
       }
 
       populateCombatSpells();
@@ -516,6 +523,14 @@
     // Modal: Spell Slots Manager
     function openSpellSlotsModal(focusLvl, sourceKey) {
       if (sourceKey) window.currentSpellSlotsModalSource = sourceKey;
+      const isCalmShell = Boolean(
+        window.Sheet?.shell &&
+        (typeof window.Sheet.shell.isCalmLayout === 'function' ? window.Sheet.shell.isCalmLayout() : window.Sheet.shell.isCalm?.())
+      );
+      if (isCalmShell && window.CalmModals && typeof window.CalmModals.openSpellSlotsModal === 'function') {
+        window.CalmModals.openSpellSlotsModal(focusLvl, window.currentSpellSlotsModalSource);
+        return;
+      }
       renderSpellSlotsModalRows();
       const modal = document.getElementById('modal-spell-slots-manager');
       if (modal) {
@@ -544,6 +559,9 @@
     }
 
     function renderSpellSlotsModalRows() {
+      if (window.CalmModals && typeof window.CalmModals.refreshSpellSlotsModal === 'function') {
+        window.CalmModals.refreshSpellSlotsModal();
+      }
       const container = document.getElementById('modal-spell-slots-rows');
       if (!container) return;
 
@@ -1077,9 +1095,11 @@
         }
       }
 
-      if (!baseCl && typeof getCasterInfo === 'function') {
-        const cCl = Number(getCasterInfo()?.cl);
-        if (cCl > 0) baseCl = cCl;
+      if (!baseCl) {
+        const sCl = typeof getCasterInfo === 'function' ? (Number(getCasterInfo()?.cl) || 0) : 0;
+        const pCl = typeof getPreparedCasterInfo === 'function' ? (Number(getPreparedCasterInfo()?.cl) || 0) : 0;
+        const dCl = typeof getDivineCasterInfo === 'function' ? (Number(getDivineCasterInfo()?.cl) || 0) : 0;
+        baseCl = Math.max(sCl, pCl, dCl);
       }
 
       if (!baseCl) {
@@ -2162,14 +2182,24 @@
       }).join('');
     }
 
-    function selectCombatSpellDirect(spellName, sourceKey) {
+    function selectCombatSpellDirect(spellName, sourceKey, instanceId = '') {
       window.currentSelectedCombatSpellName = spellName;
       if (sourceKey) window.currentSelectedCombatSpellSource = sourceKey;
+      _selectedCombatSpellInstanceId = instanceId || '';
       hideSpellHoverTooltip();
       const select = document.getElementById('combat-active-spell-select');
       if (select) select.value = spellName;
-      renderCombatCategorySpells();
-      recalculateCombatSpell();
+      if (!_isCalmCombatOwned()) {
+        renderCombatCategorySpells();
+        recalculateCombatSpell();
+      } else {
+        if (window.Sheet && window.Sheet.bus && typeof window.Sheet.bus.emit === 'function') {
+          window.Sheet.bus.emit(['spells'], { source: 'combat:selectSpell' });
+        }
+        if (window.Sheet && window.Sheet.play && typeof window.Sheet.play.scheduleRender === 'function') {
+          window.Sheet.play.scheduleRender({ dirty: ['spells'] });
+        }
+      }
     }
 
     function populateCombatSpells() {
@@ -2210,6 +2240,7 @@
         select.value = categorySpells[0].name;
         window.currentSelectedCombatSpellName = categorySpells[0].name;
         window.currentSelectedCombatSpellSource = categorySpells[0]._spellSource;
+        _selectedCombatSpellInstanceId = categorySpells[0].instanceId || '';
       }
     }
 
@@ -2217,6 +2248,7 @@
       const select = document.getElementById('combat-active-spell-select');
       if (select && select.value) {
         window.currentSelectedCombatSpellName = select.value;
+        _selectedCombatSpellInstanceId = '';
       }
       renderCombatCategorySpells();
       recalculateCombatSpell();
@@ -2229,12 +2261,23 @@
 
       const selName = window.currentSelectedCombatSpellName || (document.getElementById('combat-active-spell-select')?.value);
       const selSrc = window.currentSelectedCombatSpellSource;
+      const selInst = _selectedCombatSpellInstanceId;
       if (selName) {
+        if (selInst) {
+          const exactInst = allSpells.find(s =>
+            s &&
+            s.instanceId === selInst &&
+            s.name === selName &&
+            (!selSrc || s._spellSource === selSrc || getSpellSlotSource(s) === selSrc)
+          );
+          if (exactInst) return exactInst;
+        }
         if (selSrc) {
-          const match = allSpells.find(s => s.name === selName && (s._spellSource === selSrc || getSpellSlotSource(s) === selSrc));
+          const match = allSpells.find(s => s.name === selName && (s._spellSource === selSrc || getSpellSlotSource(s) === selSrc) && !(s.isCast || s.cast))
+            || allSpells.find(s => s.name === selName && (s._spellSource === selSrc || getSpellSlotSource(s) === selSrc));
           if (match) return match;
         }
-        const found = allSpells.find(s => s.name === selName);
+        const found = allSpells.find(s => s.name === selName && !(s.isCast || s.cast)) || allSpells.find(s => s.name === selName);
         if (found) return found;
       }
       return categorySpells[0] || allSpells[0] || null;
@@ -2444,9 +2487,18 @@
             return;
           }
         }
-        renderSpellTacticalModifiers();
-        renderCombatCategorySpells();
-        recalculateCombatSpell();
+        if (!_isCalmCombatOwned()) {
+          renderSpellTacticalModifiers();
+          renderCombatCategorySpells();
+          recalculateCombatSpell();
+        } else {
+          if (window.Sheet && window.Sheet.bus && typeof window.Sheet.bus.emit === 'function') {
+            window.Sheet.bus.emit(['spells'], { source: 'combat:metamagicMod' });
+          }
+          if (window.Sheet && window.Sheet.play && typeof window.Sheet.play.scheduleRender === 'function') {
+            window.Sheet.play.scheduleRender({ dirty: ['spells'] });
+          }
+        }
         return;
       }
 
@@ -2475,8 +2527,17 @@
       }
 
       saveStateToStorage(false);
-      renderSpellTacticalModifiers();
-      recalculateCombatSpell();
+      if (!_isCalmCombatOwned()) {
+        renderSpellTacticalModifiers();
+        recalculateCombatSpell();
+      } else {
+        if (window.Sheet && window.Sheet.bus && typeof window.Sheet.bus.emit === 'function') {
+          window.Sheet.bus.emit(['spells'], { source: 'combat:spellMod' });
+        }
+        if (window.Sheet && window.Sheet.play && typeof window.Sheet.play.scheduleRender === 'function') {
+          window.Sheet.play.scheduleRender({ dirty: ['spells'] });
+        }
+      }
     }
 
     function adjustArmedHeightenLevel(modId, delta, event) {
@@ -3277,40 +3338,65 @@
         }
       }
 
-      // Detailed Breakdown Container
+      // Detailed Breakdown Container (compact 2-column grid, zero stretched gaps)
+      const slotLabelText = `${UI.escapeHtml(spell.name)} (Level ${castData.finalLvl} ${sourceLabels[castData.slotSource] || ''} Slot)`.replace(/\s+\)/g, ')');
       const breakdownContainer = document.getElementById('result-breakdown-container');
       if (breakdownContainer) {
         breakdownContainer.innerHTML = `
-          <div class="bg-slate-900/90 border border-slate-800 rounded-lg p-3 text-xs space-y-2 font-mono">
-            <div class="flex items-center justify-between text-slate-300 border-b border-slate-800/80 pb-1.5">
-              <span>🔮 Spell & Slot Level:</span>
-              <span class="font-bold text-white">${UI.escapeHtml(spell.name)} (Level ${castData.finalLvl} ${sourceLabels[castData.slotSource] || ''} Slot)</span>
-            </div>
+          <div class="bg-slate-900/90 border border-slate-800 rounded-lg p-3 text-xs font-mono" style="display:grid;grid-template-columns:max-content minmax(0,1fr);gap:6px 12px;align-items:baseline;">
+            <span class="text-slate-400">🔮 Spell &amp; Slot Level:</span>
+            <span class="font-bold text-white">${slotLabelText}</span>
             ${(castData.isSizeModifier && castData.targetWeaponName) ? `
-            <div class="flex items-center justify-between text-purple-300 border-b border-slate-800/80 pb-1.5">
-              <span>🔮 Target Weapon & Damage Dice:</span>
-              <span class="font-bold text-amber-300">${castData.targetWeaponName}: ${castData.oldDice} ➔ ${castData.newDice} (+${castData.sizeSteps} Size)</span>
-            </div>` : ''}
+              <span class="text-purple-300">🔮 Target Weapon:</span>
+              <span class="font-bold text-amber-300">${UI.escapeHtml(castData.targetWeaponName)}: ${UI.escapeHtml(castData.oldDice)} ➔ ${UI.escapeHtml(castData.newDice)} (+${castData.sizeSteps} Size)</span>` : ''}
             ${castData.hasDamageDice ? `
-            <div class="flex items-center justify-between text-amber-300 border-b border-slate-800/80 pb-1.5">
-              <span>⚡ Damage / Effect Dice:</span>
-              <span class="font-bold">${castData.calcNotice}</span>
-            </div>` : ''}
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] text-slate-300">
-              <div><span class="text-slate-500">Range:</span> <span class="text-slate-200 font-semibold">${castData.rangeText}</span></div>
-              <div><span class="text-slate-500">Target:</span> <span class="text-slate-200 font-semibold">${castData.targetText}</span></div>
-              <div><span class="text-slate-500">Duration:</span> <span class="text-slate-200 font-semibold">${UI.escapeHtml(castData.durationText)}</span></div>
-              <div><span class="text-slate-500">Components:</span> <span class="text-slate-200 font-semibold">${castData.componentsText}</span></div>
-            </div>
-            <div class="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800/80 pt-1.5 text-[11px]">
-              ${castData.hasAtk ? `<span class="text-amber-300">⚔️ Attack Roll: <strong>Atk: +${castData.totalAtk}</strong> (d20:${castData.d20Atk}+${castData.atkBonus})</span>` : '<span class="text-slate-500">⚔️ Attack Roll: None (Auto-Hit)</span>'}
-              ${castData.hasSr ? `<span class="text-purple-300">✨ Spell Resistance (SR): <strong>SR: ${castData.totalSr}</strong> (d20:${castData.d20Sr}+CL:${castData.totalSrBonus})</span>` : '<span class="text-slate-500">✨ Spell Resistance (SR): No</span>'}
-            </div>
+              <span class="text-amber-300">⚡ Damage / Effect:</span>
+              <span class="font-bold text-amber-200">${UI.escapeHtml(castData.calcNotice)}</span>` : ''}
+            <span class="text-slate-400">📏 Range:</span>
+            <span class="text-slate-200 font-semibold">${UI.escapeHtml(castData.rangeText)}</span>
+            <span class="text-slate-400">🎯 Target:</span>
+            <span class="text-slate-200 font-semibold">${UI.escapeHtml(castData.targetText)}</span>
+            <span class="text-slate-400">⏳ Duration:</span>
+            <span class="text-slate-200 font-semibold">${UI.escapeHtml(castData.durationText)}</span>
+            <span class="text-slate-400">🧩 Components:</span>
+            <span class="text-slate-200 font-semibold">${UI.escapeHtml(castData.componentsText)}</span>
+            <span class="text-amber-300">⚔️ Attack Roll:</span>
+            <span>${castData.hasAtk ? `<strong>${castData.totalAtk >= 0 ? '+' : ''}${castData.totalAtk}</strong> (d20:${castData.d20Atk}${castData.atkBonus >= 0 ? '+' : ''}${castData.atkBonus})` : '<span class="text-slate-500">None (Auto-Hit)</span>'}</span>
+            <span class="text-purple-300">✨ Spell Resistance:</span>
+            <span>${castData.hasSr ? `<strong>SR ${castData.totalSr}</strong> (d20:${castData.d20Sr}+CL:${castData.totalSrBonus})` : '<span class="text-slate-500">No</span>'}</span>
           </div>
         `;
       }
 
-      card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      if (window.Sheet && window.Sheet.results && typeof window.Sheet.results.publish === 'function') {
+        const metaRows = [
+          { label: 'Slot', value: `Level ${castData.finalLvl} ${sourceLabels[castData.slotSource] || 'Spell'}`.trim() },
+          castData.isSizeModifier && castData.targetWeaponName ? { label: 'Weapon', value: `${castData.targetWeaponName}: ${castData.oldDice} -> ${castData.newDice}` } : null,
+          castData.hasDamageDice ? { label: 'Effect', value: castData.calcNotice } : null,
+          { label: 'Range', value: castData.rangeText },
+          { label: 'Target', value: castData.targetText },
+          { label: 'Duration', value: castData.durationText },
+          castData.hasAtk ? { label: 'Attack', value: `${castData.totalAtk >= 0 ? '+' : ''}${castData.totalAtk} (d20:${castData.d20Atk})` } : null,
+          castData.hasSr ? { label: 'SR Check', value: `SR ${castData.totalSr} (d20:${castData.d20Sr}+${castData.totalSrBonus})` } : null
+        ].filter(Boolean);
+        const totalBadge = (castData.isSizeModifier && castData.targetWeaponName)
+          ? `${castData.newDice}`
+          : (castData.hasDamageDice ? `${castData.finalDmg} ${castData.dmgType}` : `L${castData.finalLvl} Cast`);
+        window.Sheet.results.publish({
+          kind: 'spell',
+          title: `${spell.name}`,
+          summary: `${totalBadge} • ${castData.durationText}`,
+          total: totalBadge,
+          isCrit: Boolean(castData.isAtkCrit),
+          formula: castData.hasDamageDice ? (castData.calcNotice || '') : `Level ${castData.finalLvl}`,
+          breakdown: metaRows.map(r => `${r.label}: ${r.value}`).join(' • '),
+          metaRows
+        });
+      }
+
+      if (!_isCalmCombatOwned()) {
+        card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
     }
 
     function closeSpellWeaponTargetModal() {
@@ -3318,9 +3404,9 @@
       if (modal) modal.classList.add('hidden');
     }
 
-    function confirmSpellCastOnWeapon(weaponName) {
+    function confirmSpellCastOnWeapon(weaponName, weaponId = null) {
       closeSpellWeaponTargetModal();
-      initiateCombatSpellCast(weaponName);
+      initiateCombatSpellCast(weaponName, weaponId || null);
     }
 
     function showSpellWeaponTargetModal(spell, cl, eligibleWeapons) {
@@ -3362,8 +3448,9 @@
           const isCurrentActive = character.activeWeapon === w.name;
 
           const escapedName = String(w.name || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+          const escapedId = String(w.id || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;');
           return `
-            <div data-action="combat:confirm-spell-on-weapon" data-weapon-name="${escapedName}" class="p-3 rounded-xl border border-slate-700 bg-slate-900/90 hover:border-purple-500 hover:bg-purple-950/40 transition cursor-pointer flex items-center justify-between group">
+            <div data-action="combat:confirm-spell-on-weapon" data-weapon-name="${escapedName}" data-weapon-id="${escapedId}" class="p-3 rounded-xl border border-slate-700 bg-slate-900/90 hover:border-purple-500 hover:bg-purple-950/40 transition cursor-pointer flex items-center justify-between group">
               <div class="space-y-0.5">
                 <div class="flex items-center gap-2">
                   <span class="font-bold text-white text-xs group-hover:text-purple-300 transition">${safeEscapeHtml(w.name)}</span>
@@ -3388,7 +3475,7 @@
       modal.classList.remove('hidden');
     }
 
-    function initiateCombatSpellCast(targetWeaponName = null) {
+    function initiateCombatSpellCast(targetWeaponName = null, targetWeaponId = null) {
       const spell = getSelectedCombatSpell();
       if (!spell) return;
 
@@ -3528,22 +3615,95 @@
               total: 'Blocked'
             });
           }
-          if (typeof renderSpellSlots === 'function') renderSpellSlots();
-          if (slotSource === 'prepared' && typeof renderPreparedSpells === 'function') renderPreparedSpells();
-          if (slotSource === 'divine' && typeof renderDivineSpells === 'function') renderDivineSpells();
-          renderSpellSlotsStrip();
-          renderCombatCategorySpells();
-          renderSpellTacticalModifiers();
-          recalculateCombatSpell();
+          const _isCalmClaimedFizzle = Boolean(typeof window !== 'undefined' && window.Sheet && window.Sheet.regions && typeof window.Sheet.regions.owns === 'function' && window.Sheet.regions.owns('combat'));
+          if (!_isCalmClaimedFizzle) {
+            if (typeof renderSpellSlots === 'function') renderSpellSlots();
+            if (slotSource === 'prepared' && typeof renderPreparedSpells === 'function') renderPreparedSpells();
+            if (slotSource === 'divine' && typeof renderDivineSpells === 'function') renderDivineSpells();
+            renderSpellSlotsStrip();
+            renderCombatCategorySpells();
+            renderSpellTacticalModifiers();
+            recalculateCombatSpell();
+          }
           return;
         }
       }
 
-      // Atomically consume slot + Metamagic Rod charge + Sudden Metamagic use + clear armedMetamagic (1-step Undo)
+      // Pre-build sizeModifier buff payload so slot deduction + buff application execute in 1 atomic Undo step
+      let isSizeModifier = false;
+      let targetWeaponObj = null;
+      let oldDice = '';
+      let newDice = '';
+      let calculatedSteps = 0;
+      let sizeBuffObj = null;
+      if (spell.sizeModifier?.targetType === 'weapon' && targetWeaponName) {
+        isSizeModifier = true;
+        const allBuffable = (typeof RuleEngine !== 'undefined' && typeof RuleEngine.getBuffableWeapons === 'function')
+          ? RuleEngine.getBuffableWeapons(character)
+          : (character.weapons || []);
+        targetWeaponObj = (targetWeaponId && allBuffable.find(w => w && w.id === targetWeaponId)) ||
+          allBuffable.find(w => w && w.name === targetWeaponName);
+        oldDice = targetWeaponObj?.weapon?.damageDice || targetWeaponObj?.dice || '1d8';
+        if (spell.sizeModifier.scaling?.type === 'per_caster_level') {
+          const clDiv = spell.sizeModifier.scaling.clDivisor || 4;
+          const maxSteps = spell.sizeModifier.scaling.maxSteps || 5;
+          calculatedSteps = Math.min(maxSteps, Math.floor(cl / clDiv));
+        } else if (spell.sizeModifier.scaling?.type === 'flat') {
+          calculatedSteps = spell.sizeModifier.scaling.steps || 1;
+        }
+        newDice = (typeof RuleEngine !== 'undefined' && typeof RuleEngine.stepDamageDice === 'function')
+          ? RuleEngine.stepDamageDice(oldDice, calculatedSteps)
+          : oldDice;
+        const resolvedWepId = targetWeaponId || (targetWeaponObj && targetWeaponObj.id) || null;
+        sizeBuffObj = {
+          schemaVersion: 3,
+          name: spell.name,
+          active: true,
+          source: 'Spell',
+          targetWeapon: targetWeaponName,
+          ...(resolvedWepId ? { targetWeaponId: resolvedWepId } : {}),
+          sizeSteps: calculatedSteps,
+          baseDice: oldDice,
+          effectiveDice: newDice,
+          cl: cl,
+          duration: `${cl} hours`,
+          description: `${targetWeaponName} damage dice increased by ${calculatedSteps} size step(s) (${oldDice} ➔ ${newDice}).`
+        };
+      } else if (spell.sizeModifier?.targetType === 'creature') {
+        isSizeModifier = true;
+        calculatedSteps = spell.sizeModifier.scaling?.steps || 1;
+        sizeBuffObj = {
+          schemaVersion: 3,
+          name: spell.name,
+          active: true,
+          source: 'Spell',
+          targetType: 'creature',
+          sizeSteps: calculatedSteps,
+          effects: JSON.parse(JSON.stringify(
+            (Array.isArray(spell.effects) && spell.effects.length > 0)
+              ? spell.effects
+              : ((typeof SrdCompendium !== 'undefined' && SrdCompendium.getById && spell.id ? SrdCompendium.getById(spell.id)?.effects : null) || [])
+          )),
+          cl: cl,
+          duration: `${cl} min`,
+          description: `Creature and its weapons increase by ${calculatedSteps} size category.`
+        };
+      }
+
+      // Atomically consume slot + Metamagic Rod charge + Sudden Metamagic use + sizeModifier buff + actionEconomy + clear armedMetamagic (1-step Undo)
       const sourceLabels = { spontaneous: 'Spont.', prepared: 'Prep.', divine: 'Divine' };
       const maxLvlCfg = Number(typeof RuleEngine !== 'undefined' && RuleEngine.rulesets?.dnd35?.metamagicRules?.maxSpellLevel) || 9;
       const undoBase = (typeof CharStore !== 'undefined' && typeof CharStore.getHistoryCounts === 'function') ? CharStore.getHistoryCounts().undo : null;
+      const castActType = (isQuicken || castActionText === 'Swift Action')
+        ? 'swift'
+        : (castActionText === 'Full-Round Action' ? 'full' : (castActionText || 'standard'));
+      const castActLabel = isQuicken
+        ? `${spell.name} (Quickened)`
+        : (castActionText === 'Full-Round Action' ? `${spell.name} (Metamagic)` : spell.name);
+      let castActionOutcome = null;
+      let usedStoreSpellCast = false;
       if (typeof CharStore !== 'undefined' && typeof CharStore.dispatch === 'function') {
+        usedStoreSpellCast = true;
         CharStore.dispatch({
           type: 'spells/castSpell',
           payload: {
@@ -3554,7 +3714,10 @@
             spellName: spell.name,
             spellLevel: finalLvl,
             isDomain: Boolean(spell.isDomainSpell),
-            useArmedMetamagic: true
+            useArmedMetamagic: true,
+            actionType: castActType,
+            actionLabel: castActLabel,
+            ...(sizeBuffObj ? { buffEntry: sizeBuffObj } : {})
           },
           meta: { label: `Cast Spell (${spell.name})` }
         });
@@ -3577,31 +3740,44 @@
           });
           return;
         }
+        castActionOutcome = castOut.actionOutcome || null;
+        if (typeof CharStore.getDoc === 'function') {
+          const latest = CharStore.getDoc();
+          if (latest) character = latest;
+        }
       }
 
-      if (typeof renderSpellSlots === 'function') renderSpellSlots();
-      if (slotSource === 'prepared' && typeof renderPreparedSpells === 'function') renderPreparedSpells();
-      if (slotSource === 'divine' && typeof renderDivineSpells === 'function') renderDivineSpells();
-      renderSpellSlotsStrip();
-      renderCombatCategorySpells();
-      renderSpellTacticalModifiers();
+      const _isCalmPlayClaimed = Boolean(typeof window !== 'undefined' && window.Sheet && window.Sheet.regions && typeof window.Sheet.regions.owns === 'function' && window.Sheet.regions.owns('combat'));
+      if (!_isCalmPlayClaimed) {
+        if (typeof renderSpellSlots === 'function') renderSpellSlots();
+        if (slotSource === 'prepared' && typeof renderPreparedSpells === 'function') renderPreparedSpells();
+        if (slotSource === 'divine' && typeof renderDivineSpells === 'function') renderDivineSpells();
+        renderSpellSlotsStrip();
+        renderCombatCategorySpells();
+        renderSpellTacticalModifiers();
+      }
 
-      // Consume Action Economy based on canonical resolved castAction
-      if (typeof consumeActionEconomy === 'function') {
-        if (isQuicken || castActionText === 'Swift Action') {
-          consumeActionEconomy('swift', `${spell.name}${isQuicken ? ' (Quickened)' : ''}`);
-        } else if (castActionText === 'Full-Round Action') {
-          consumeActionEconomy('full', `${spell.name} (Metamagic)`);
-        } else {
-          consumeActionEconomy(castActionText || 'standard', spell.name);
+      // Action economy was consumed atomically inside `spells/castSpell`; show overuse toast if already spent, or legacy fallback if no CharStore
+      if (usedStoreSpellCast) {
+        if (typeof updateActionEconomyUI === 'function' && !_isCalmPlayClaimed) updateActionEconomyUI();
+        if (castActionOutcome && castActionOutcome.alreadySpent && typeof showDiceTopToast === 'function') {
+          const roundNum = castActionOutcome.round || Number(character.encounterRound || character.tactical?.round) || 1;
+          showDiceTopToast({
+            icon: '⚠️',
+            title: 'Extra Action Used',
+            breakdown: `${castActionOutcome.spentLabel || 'Action'} was already spent in Round ${roundNum} • ${castActLabel}.`,
+            total: 'Extra Action'
+          }, { stack: true, toastId: 'action-economy-overuse-toast' });
         }
+      } else if (typeof consumeActionEconomy === 'function') {
+        consumeActionEconomy(castActType, castActLabel);
       }
 
       // 0A. Universal V2 Buff Spell Cast Flow (No fake d20 roll; opens Self/Ally/Energy/Weapon prompt or auto-applies Self buff)
       if (!targetWeaponName && typeof window.handleBuffSpellCast === 'function' && window.handleBuffSpellCast(spell, cl, `Level ${finalLvl} ${sourceLabels[slotSource] || 'Spell'} Slot`, '🔮', { undoToCount: undoBase })) {
         if (typeof renderAll === 'function') {
-          renderAll();
-        } else {
+          renderAll({ skipRecompute: true });
+        } else if (!_isCalmPlayClaimed) {
           if (typeof recalculateOffense === 'function') recalculateOffense();
           recalculateCombatSpell();
           renderSpellSlotsStrip();
@@ -3617,8 +3793,8 @@
         if ((effType === 'heal' || effType === 'temp_hp') && effFormula) {
           rollSpellOrManeuverFormula(effFormula, `${spell.name} (Level ${finalLvl} • -1 Slot)`, spell);
           if (typeof renderAll === 'function') {
-            renderAll();
-          } else {
+            renderAll({ skipRecompute: true });
+          } else if (!_isCalmPlayClaimed) {
             if (typeof recalculateOffense === 'function') recalculateOffense();
             recalculateCombatSpell();
             renderSpellSlotsStrip();
@@ -3755,82 +3931,18 @@
         return rangeStr;
       }
 
-      // Size modifier buff processing (Data-driven: weapon size or creature size scaling)
-      let isSizeModifier = false;
-      let targetWeaponObj = null;
-      let oldDice = '';
-      let newDice = '';
-      let calculatedSteps = 0;
-
-      if (spell.sizeModifier?.targetType === 'weapon' && targetWeaponName) {
-        isSizeModifier = true;
-        const allBuffable = (typeof RuleEngine !== 'undefined' && typeof RuleEngine.getBuffableWeapons === 'function')
-          ? RuleEngine.getBuffableWeapons(character)
-          : (character.weapons || []);
-        targetWeaponObj = allBuffable.find(w => w && w.name === targetWeaponName);
-        oldDice = targetWeaponObj?.weapon?.damageDice || targetWeaponObj?.dice || '1d8';
-
-        if (spell.sizeModifier.scaling?.type === 'per_caster_level') {
-          const clDiv = spell.sizeModifier.scaling.clDivisor || 4;
-          const maxSteps = spell.sizeModifier.scaling.maxSteps || 5;
-          calculatedSteps = Math.min(maxSteps, Math.floor(cl / clDiv));
-        } else if (spell.sizeModifier.scaling?.type === 'flat') {
-          calculatedSteps = spell.sizeModifier.scaling.steps || 1;
-        }
-
-        newDice = (typeof RuleEngine !== 'undefined' && typeof RuleEngine.stepDamageDice === 'function')
-          ? RuleEngine.stepDamageDice(oldDice, calculatedSteps)
-          : oldDice;
-
+      // Legacy non-CharStore fallback for sizeModifier buff persistence (CharStore path applied atomically above)
+      if (sizeBuffObj && (typeof CharStore === 'undefined' || typeof CharStore.dispatch !== 'function')) {
         if (!Array.isArray(character.buffs)) character.buffs = [];
-        const existingIdx = character.buffs.findIndex(b => b.name === spell.name && b.targetWeapon === targetWeaponName);
-        const buffObj = {
-          name: spell.name,
-          active: true,
-          source: 'Spell',
-          targetWeapon: targetWeaponName,
-          ...(targetWeaponObj && targetWeaponObj.id ? { targetWeaponId: targetWeaponObj.id } : {}),
-          sizeSteps: calculatedSteps,
-          baseDice: oldDice,
-          effectiveDice: newDice,
-          cl: cl,
-          duration: `${cl} hours`,
-          description: `${targetWeaponName} damage dice increased by ${calculatedSteps} size step(s) (${oldDice} ➔ ${newDice}).`
-        };
-
+        const existingIdx = character.buffs.findIndex(b => {
+          if (!b || b.name !== spell.name) return false;
+          if (sizeBuffObj.targetWeaponId && b.targetWeaponId) return b.targetWeaponId === sizeBuffObj.targetWeaponId;
+          return (b.targetWeapon || '') === (sizeBuffObj.targetWeapon || '');
+        });
         if (existingIdx !== -1) {
-          character.buffs[existingIdx] = buffObj;
+          character.buffs[existingIdx] = sizeBuffObj;
         } else {
-          character.buffs.push(buffObj);
-        }
-
-        saveStateToStorage(true);
-      } else if (spell.sizeModifier?.targetType === 'creature') {
-        isSizeModifier = true;
-        calculatedSteps = spell.sizeModifier.scaling?.steps || 1;
-        if (!Array.isArray(character.buffs)) character.buffs = [];
-        const existingIdx = character.buffs.findIndex(b => b.name === spell.name);
-        const buffObj = {
-          schemaVersion: 3,
-          name: spell.name,
-          active: true,
-          source: 'Spell',
-          targetType: 'creature',
-          sizeSteps: calculatedSteps,
-          // Size-typed ability / AC / attack effects come from the spell's own V3 record (SRD entry by id as fallback)
-          effects: JSON.parse(JSON.stringify(
-            (Array.isArray(spell.effects) && spell.effects.length > 0)
-              ? spell.effects
-              : ((typeof SrdCompendium !== 'undefined' && SrdCompendium.getById && spell.id ? SrdCompendium.getById(spell.id)?.effects : null) || [])
-          )),
-          cl: cl,
-          duration: `${cl} min`,
-          description: `Creature and its weapons increase by ${calculatedSteps} size category.`
-        };
-        if (existingIdx !== -1) {
-          character.buffs[existingIdx] = buffObj;
-        } else {
-          character.buffs.push(buffObj);
+          character.buffs.push(sizeBuffObj);
         }
         saveStateToStorage(true);
       }
@@ -3959,7 +4071,11 @@
     }
 
     function rollSpellResistanceCheck() {
-      const cl = Number(character.casterLevel) || (character.classes ? Object.values(character.classes)[0]?.level : 1) || 1;
+      const selSpell = typeof getSelectedCombatSpell === 'function' ? getSelectedCombatSpell() : null;
+      const clEval = typeof getEffectiveSpellCasterLevel === 'function'
+        ? getEffectiveSpellCasterLevel(selSpell)
+        : (Number(character.casterLevel) || Number(character.level) || 1);
+      const cl = Math.max(1, Number(clEval) || 1);
       const srBonusFromFeats = getDerivedSpellPenetrationBonus();
       const totalBonus = cl + srBonusFromFeats;
       const d20 = Math.floor(Math.random() * 20) + 1;
@@ -3969,12 +4085,6 @@
       const breakdownStr = srBonusFromFeats > 0 ? `d20:${d20} + CL:${cl} + Feat:${srBonusFromFeats} = ${totalCheck}` : `d20:${d20} + CL:${cl} = ${totalCheck}`;
 
       const onComplete = () => {
-        showDiceTopToast({
-          icon: '🔮',
-          title: 'Spell Resistance (SR) Check',
-          breakdown: breakdownStr,
-          total: `SR Check: ${totalCheck}`
-        });
         if (typeof addDiceHistoryEntry === 'function') {
           addDiceHistoryEntry({
             icon: '🔮',
@@ -3983,6 +4093,24 @@
             breakdown: breakdownStr,
             total: `${totalCheck}`,
             isCrit: d20 === 20
+          });
+        } else if (typeof showDiceTopToast === 'function') {
+          showDiceTopToast({
+            icon: '🔮',
+            title: 'Spell Resistance (SR) Check',
+            breakdown: breakdownStr,
+            total: `SR Check: ${totalCheck}`
+          });
+        }
+        if (window.Sheet && window.Sheet.results && typeof window.Sheet.results.publish === 'function') {
+          window.Sheet.results.publish({
+            kind: 'sr',
+            title: 'Spell Resistance (SR) Check',
+            summary: `SR ${totalCheck}`,
+            total: String(totalCheck),
+            isCrit: d20 === 20,
+            formula: formulaStr,
+            breakdown: breakdownStr
           });
         }
       };
@@ -3999,49 +4127,44 @@
     }
 
     function onWeaponChange() {
-      character.activeWeapon = document.getElementById('active-weapon-select').value;
-      const wep = (character.weapons || []).find(w => w.name === character.activeWeapon) || (typeof findWeaponEverywhere === 'function' ? findWeaponEverywhere(character.activeWeapon) : null);
-      const isDouble = typeof RuleEngine !== 'undefined' && RuleEngine.isDoubleWeapon ? RuleEngine.isDoubleWeapon(wep || character.activeWeapon) : false;
-      const isTwoHand = typeof RuleEngine !== 'undefined' ? RuleEngine.isTwoHandedWeapon(character.activeWeapon) : false;
-      const hasOversized = typeof RuleEngine !== 'undefined' ? RuleEngine.hasOversizedWeaponFeat(character) : false;
-
-      if (isTwoHand && !isDouble && !hasOversized) {
-        if (wep) wep.grip = '2-Hand';
-        const gripSelect = document.getElementById('active-grip-select');
-        if (gripSelect) gripSelect.value = '2-Hand';
-
-        // Rule 3: Clear off-hand slot when a two-handed weapon is selected in main hand
-        character.activeOffHand = 'None';
-        if (character.tactical?.weaponSets) {
-          character.tactical.weaponSets.set1.mainWeapon = character.activeWeapon;
-          character.tactical.weaponSets.set1.grip = '2-Hand';
-          character.tactical.weaponSets.set2.mainWeapon = 'None';
-          character.tactical.weaponSets.set2.grip = 'Off-Hand';
-          character.tactical.weaponSets.activeSets = [1];
-          character.tactical.weaponSets.activeSet = 1;
+      const selEl = document.getElementById('active-weapon-select');
+      const selectedName = selEl ? selEl.value : (character.activeWeapon || 'None');
+      let outcome = null;
+      if (typeof CharStore !== 'undefined' && typeof CharStore.dispatch === 'function') {
+        if (!CharStore.getDoc() && typeof character !== 'undefined') CharStore._syncExternalCharacterRef(character);
+        CharStore.dispatch({
+          type: 'combat/setWeaponSelection',
+          payload: { activeWeapon: selectedName },
+          label: 'Change Active Weapon',
+          meta: { label: 'Change Active Weapon', cloudSync: false }
+        });
+        outcome = typeof CharStore.getLastOutcome === 'function' ? CharStore.getLastOutcome() : null;
+        if (typeof CharStore.getDoc === 'function') {
+          const latest = CharStore.getDoc();
+          if (latest) character = latest;
         }
+      } else {
+        character.activeWeapon = selectedName;
+      }
+
+      const gripSelect = document.getElementById('active-grip-select');
+      if (outcome && outcome.autoClearOffHand) {
+        if (gripSelect) gripSelect.value = '2-Hand';
         syncWeaponSetToBodySlot('offHand', 'None');
         const offSelect = document.getElementById('active-offhand-select');
         if (offSelect) offSelect.value = 'None';
-
-        let twfMod = (character.tacticalRiders || []).find(m => m && m.name && (m.name.includes('TWF') || m.name.includes('Two-Weapon')));
-        if (twfMod) twfMod.active = false;
-
         if (typeof showToast === 'function') {
           showToast(`"${character.activeWeapon}" is a two-handed weapon. Off-hand slot cleared automatically.`, 'info');
         }
-      } else if (wep) {
-        if (wep.grip) {
-          const gripSelect = document.getElementById('active-grip-select');
-          if (gripSelect) gripSelect.value = wep.grip;
-        } else if (isTwoHand) {
-          const gripSelect = document.getElementById('active-grip-select');
-          if (gripSelect) gripSelect.value = '2-Hand';
-        }
+      } else if (outcome && outcome.grip && gripSelect) {
+        gripSelect.value = outcome.grip;
       }
       renderWeaponSetsUI();
-      recalculateOffense();
-      saveStateToStorage();
+      if (typeof patchCockpitDOM === 'function') {
+        patchCockpitDOM();
+      } else {
+        recalculateOffense();
+      }
     }
 
     // --- WEAPON SETS SYSTEM (CARD 1 MAIN HAND, CARD 2 OFF-HAND) ---
@@ -4417,11 +4540,12 @@
           character.activeOffHand = isTwfOn ? currentMainWep : 'None';
         } else if (mainIsTwoHand && !hasOversized) {
           // Rule 1, 2, 3: Two-handed weapon without oversized feat forces 2-Hand grip, empties Set 2, and limits to single weapon
+          const isMainSlotInactive = character.bodySlots?.mainHand?.active === false;
           character.tactical.weaponSets.set1.grip = '2-Hand';
           character.tactical.weaponSets.set2.mainWeapon = 'None';
           character.tactical.weaponSets.set2.grip = 'Off-Hand';
-          character.tactical.weaponSets.activeSets = [1];
-          character.tactical.weaponSets.activeSet = 1;
+          character.tactical.weaponSets.activeSets = isMainSlotInactive ? [] : [1];
+          character.tactical.weaponSets.activeSet = isMainSlotInactive ? 'none' : 1;
           character.activeOffHand = 'None';
         } else {
           let s2Wep = character.tactical.weaponSets.set2.mainWeapon;
@@ -4477,6 +4601,9 @@
       if (set.has(r)) set.delete(r); else set.add(r);
       renderWeaponSetsUI();
       if (typeof renderAttackActionButtons === 'function') renderAttackActionButtons();
+      if (window.Sheet && window.Sheet.play && typeof window.Sheet.play.scheduleRender === 'function') {
+        window.Sheet.play.scheduleRender({ dirty: ['offense'] });
+      }
     }
     function getRiderWeaponKey(wep, fallbackName, isOffHand) {
       const base = String((wep && (wep.id || wep.name)) || fallbackName || '').trim();
@@ -4651,14 +4778,18 @@
             });
 
             const activeDiceMods = activeRangedMods.filter(m => m.dice);
+            const activeModKeys = new Set(activeDiceMods.map(m => String(m?.name || '').toLowerCase().trim()).filter(Boolean));
             let extraDiceStr = '';
             if (activeDiceMods.length > 0) {
-              extraDiceStr = ' + ' + activeDiceMods.map(m => m.dice).join(' + ');
+              extraDiceStr = ' + ' + activeDiceMods.map(m => `${m.dice} (${m.name || 'Rider'})`).join(' + ');
             }
             const rolledExtra = [
               ...(Array.isArray(evalRes.extraDamageParts) ? evalRes.extraDamageParts : []),
               ...(Array.isArray(evalRes.activeSituationalDamageParts) ? evalRes.activeSituationalDamageParts : [])
-            ];
+            ].filter(ep => {
+              const srcLow = String(ep?.source || '').toLowerCase().trim();
+              return !(srcLow && activeModKeys.has(srcLow));
+            });
             if (rolledExtra.length > 0) {
               extraDiceStr += ' + ' + rolledExtra.map(ep => `${ep.dice} (${ep.source || ep.type || 'Extra'})`).join(' + ');
             }
@@ -4717,15 +4848,25 @@
           });
 
           const activeDiceMods = activeMods.map(m => ({ m, roll: getRiderRollBlock(m) })).filter(x => x.roll && x.roll.dice);
+          const activeModKeys = new Set(activeDiceMods.map(x => String(x.m?.name || '').toLowerCase().trim()).filter(Boolean));
+          const hasSneakMod = activeDiceMods.some(x => {
+            const n = String(x.m?.name || '').toLowerCase();
+            return n.includes('sneak') || n.includes('skirmish');
+          });
           let extraDiceStr = '';
           if (activeDiceMods.length > 0) {
-            extraDiceStr = ' + ' + activeDiceMods.map(x => x.roll.dice).join(' + ');
+            extraDiceStr = ' + ' + activeDiceMods.map(x => `${x.roll.dice}${x.m?.name ? ` (${x.m.name})` : ''}`).join(' + ');
           }
-          // Single-source engine pipeline: always-on extraDamageParts + toggled activeSituationalDamageParts
+          // Single-source engine pipeline: always-on extraDamageParts + toggled activeSituationalDamageParts (deduped against activeMods)
           const rolledExtra = [
             ...(Array.isArray(evalRes.extraDamageParts) ? evalRes.extraDamageParts : []),
             ...(Array.isArray(evalRes.activeSituationalDamageParts) ? evalRes.activeSituationalDamageParts : [])
-          ];
+          ].filter(ep => {
+            const srcLow = String(ep?.source || '').toLowerCase().trim();
+            if (srcLow && activeModKeys.has(srcLow)) return false;
+            if (hasSneakMod && ep?.entryId === 'cab-sneak-attack') return false;
+            return true;
+          });
           if (rolledExtra.length > 0) {
             extraDiceStr += ' + ' + rolledExtra.map(ep => `${ep.dice} (${ep.source || ep.type || 'Extra'})`).join(' + ');
           }
@@ -4968,11 +5109,11 @@
         if (typeof showDiceTopToast === 'function') {
           showDiceTopToast({ icon: '⚠️', title: 'No Charges Left', breakdown: `${ab.name} has no charges/uses remaining.`, total: '0 left' }, { stack: true });
         }
-        renderWeaponSetsUI();
+        if (!_isCalmCombatOwned()) renderWeaponSetsUI();
         return;
       }
       if (typeof updateActionEconomyUI === 'function') updateActionEconomyUI();
-      renderWeaponSetsUI();
+      if (!_isCalmCombatOwned()) renderWeaponSetsUI();
       const usesNote = ab.usesMax ? `${Math.max(0, (ab.usesLeft || 0) - 1)}/${ab.usesMax} left` : '';
       // Slotless attached-spell (SLA / Psi-like) cast flow: reuse existing touch attack & Save DC pipelines (zero slot accounting)
       let slaTouchNote = '';
@@ -5008,6 +5149,13 @@
           const healRolls = parsedHeal.diceGroups.map(g => `${g.notation}: [${g.rolls.join(', ')}]`).join(' • ');
           const healMod = parsedHeal.modifiers.reduce((a, b) => a + b, 0);
           healNote = `${healRolls}${healMod ? ` ${healMod >= 0 ? '+' : ''}${healMod}` : ''} Healing`;
+          if (healTotal > 0 && window.CharStore && typeof window.CharStore.dispatch === 'function') {
+            window.CharStore.dispatch({
+              type: 'hud/adjustHp',
+              payload: { mode: 'heal', amount: healTotal },
+              meta: { label: `${ab.name} Heal (+${healTotal})`, cloudSync: false }
+            });
+          }
         }
       }
       const fullBreakdown = [healNote, breakdown].filter(Boolean).join(' • ');
@@ -5015,11 +5163,20 @@
       const actionBadge = isAttachedSpell ? 'Cast' : 'Used';
       if (typeof addDiceHistoryEntry === 'function') {
         addDiceHistoryEntry(healTotal !== null
-          ? { title: `${icon} ${ab.name} (Healing)`, formula: ab.healFormula, total: healTotal, breakdown: fullBreakdown }
-          : { title: `${icon} ${ab.name}${isAttachedSpell ? ' (SLA)' : ''}`, formula: actionBadge, total: actionBadge, breakdown: fullBreakdown });
-      }
-      if (typeof showDiceTopToast === 'function') {
+          ? { icon, title: `${ab.name} (Healing)`, formula: ab.healFormula, total: healTotal, breakdown: fullBreakdown }
+          : { icon, title: `${ab.name}${isAttachedSpell ? ' (SLA)' : ''}`, formula: actionBadge, total: actionBadge, breakdown: fullBreakdown });
+      } else if (typeof showDiceTopToast === 'function') {
         showDiceTopToast({ icon, title: ab.name, breakdown: fullBreakdown, total: healTotal !== null ? `${healTotal} HP` : actionBadge }, { stack: true });
+      }
+      if (window.Sheet && window.Sheet.results && typeof window.Sheet.results.publish === 'function') {
+        window.Sheet.results.publish({
+          kind: healTotal !== null ? 'heal' : 'utility',
+          title: `${ab.name}${isAttachedSpell ? ' (SLA)' : ''}`,
+          summary: healTotal !== null ? `+${healTotal} HP` : actionBadge,
+          total: healTotal !== null ? `${healTotal} HP` : actionBadge,
+          formula: healTotal !== null ? ab.healFormula : actionBadge,
+          breakdown: fullBreakdown
+        });
       }
     }
 
@@ -5141,7 +5298,7 @@
             total: out.status === 'on_cooldown' ? `${out.roundsLeft || 1} left` : '0 left'
           }, { stack: true });
         }
-        renderWeaponSetsUI();
+        if (!_isCalmCombatOwned()) renderWeaponSetsUI();
         return;
       }
       if (typeof updateActionEconomyUI === 'function') updateActionEconomyUI();
@@ -5153,7 +5310,7 @@
           total: 'Extra Action'
         }, { stack: true, toastId: 'action-economy-overuse-toast' });
       }
-      renderWeaponSetsUI();
+      if (!_isCalmCombatOwned()) renderWeaponSetsUI();
 
       const dice3dList = [];
       parsedDmg.diceGroups.forEach(g => {
@@ -5183,24 +5340,36 @@
       if (atkD20 !== null) dice3dList.unshift({ type: 'd20', value: atkD20 });
       if (dice3dList.length > 6) dice3dList.length = 6;
 
+      const isSpecialCrit = atkD20 === 20;
       const onDone = () => {
         if (typeof addDiceHistoryEntry === 'function') {
           addDiceHistoryEntry({
-            title: `🔥 ${ab.name} (${dmgType})`,
+            icon: '🔥',
+            title: `${ab.name} (${dmgType})`,
             formula: dmgFormula,
             breakdown: fullBreakdown,
             total: parsedDmg.grandTotal,
-            isCrit: false,
+            isCrit: isSpecialCrit,
             critDamage: null,
             critInfo: [atkNote, dcNote, rechargeNote].filter(Boolean).join(' • ')
           });
-        }
-        if (typeof showDiceTopToast === 'function') {
+        } else if (typeof showDiceTopToast === 'function') {
           showDiceTopToast({
             icon: '🔥',
             title: `${ab.name} — ${dmgFormula} ${dmgType}`,
             breakdown: fullBreakdown,
             total: `${parsedDmg.grandTotal} ${dmgType}`
+          });
+        }
+        if (window.Sheet && window.Sheet.results && typeof window.Sheet.results.publish === 'function') {
+          window.Sheet.results.publish({
+            kind: 'special',
+            title: `${ab.name} (${dmgType})`,
+            summary: `${parsedDmg.grandTotal} ${dmgType}`,
+            total: String(parsedDmg.grandTotal),
+            isCrit: isSpecialCrit,
+            formula: dmgFormula,
+            breakdown: fullBreakdown
           });
         }
       };
@@ -5270,7 +5439,7 @@
         payload: { abilityKey },
         meta: { label: `Reset Cooldown: ${abilityKey}`, cloudSync: false }
       });
-      renderWeaponSetsUI();
+      if (!_isCalmCombatOwned()) renderWeaponSetsUI();
     }
     window.resetSpecialAttackCooldown = resetSpecialAttackCooldown;
 
@@ -5654,7 +5823,7 @@
     }
 
     function applyWeaponSetsConfiguration(options = {}) {
-      ensureWeaponSetsData();
+      if (!options.skipEnsure) ensureWeaponSetsData();
       const sets = character.tactical.weaponSets;
 
       if (!options.skipDispatch) {
@@ -5707,14 +5876,17 @@
       const offSelect = document.getElementById('active-offhand-select');
       if (offSelect) offSelect.value = character.activeOffHand;
 
-      if (typeof renderOffHandSelector === 'function') renderOffHandSelector();
+      if (!_isCalmCombatOwned() && typeof renderOffHandSelector === 'function') renderOffHandSelector();
       if (typeof patchCockpitDOM === 'function') {
-        patchCockpitDOM();
-      } else {
+        patchCockpitDOM(options.patchOptions || {});
+      } else if (!_isCalmCombatOwned()) {
         renderWeaponSetsUI();
         recalculateOffense();
         if (typeof renderOffenseModifiersGrid === 'function') renderOffenseModifiersGrid();
         renderHUD({ skipRecompute: true });
+      }
+      if (_isCalmCombatOwned() && window.Sheet && window.Sheet.bus && typeof window.Sheet.bus.emit === 'function') {
+        window.Sheet.bus.emit(['combat'], { source: 'combat:weaponSets' });
       }
     }
 
@@ -5735,18 +5907,32 @@
     }
 
     // Floating popover next to the Edit Sets button: below it when there is room, otherwise above; clamped to the viewport.
+    function _getVisibleWeaponSetsTrigger() {
+      const calmTrig = document.getElementById('calm-btn-edit-sets');
+      if (calmTrig && calmTrig.offsetParent !== null) return calmTrig;
+      return document.getElementById('btn-toggle-weapon-sets-edit');
+    }
+
     function positionWeaponSetsEditor() {
       const editor = document.getElementById('weapon-sets-editor');
-      const trigger = document.getElementById('btn-toggle-weapon-sets-edit');
+      const trigger = _getVisibleWeaponSetsTrigger();
       if (!editor || editor.classList.contains('hidden')) return;
       const gap = 6;
       const margin = 8;
       const vw = window.innerWidth;
       const vh = window.innerHeight;
-      const rect = trigger ? trigger.getBoundingClientRect() : { top: vh / 2, bottom: vh / 2, left: vw / 2, right: vw / 2 };
+      const triggerVisible = Boolean(trigger && trigger.offsetParent !== null);
+      const rect = triggerVisible ? trigger.getBoundingClientRect() : null;
       editor.style.maxHeight = '';
       const width = editor.offsetWidth;
       const natural = editor.scrollHeight;
+      if (!rect) {
+        const maxH = Math.max(160, vh - margin * 2);
+        editor.style.maxHeight = `${maxH}px`;
+        editor.style.top = `${Math.max(margin, Math.round(vh * 0.18))}px`;
+        editor.style.left = `${Math.max(margin, Math.round((vw - width) / 2))}px`;
+        return;
+      }
       const below = vh - rect.bottom - gap - margin;
       const above = rect.top - gap - margin;
       const placeBelow = below >= Math.min(natural, 320) || below >= above;
@@ -5769,7 +5955,8 @@
         if (!isOpen()) return;
         const ed = document.getElementById('weapon-sets-editor');
         const trigger = document.getElementById('btn-toggle-weapon-sets-edit');
-        if (ed.contains(ev.target) || (trigger && trigger.contains(ev.target))) return;
+        const calmTrigger = document.getElementById('calm-btn-edit-sets');
+        if (ed.contains(ev.target) || (trigger && trigger.contains(ev.target)) || (calmTrigger && calmTrigger.contains(ev.target))) return;
         toggleWeaponSetsEditor(false);
       }, true);
       document.addEventListener('keydown', (ev) => {
@@ -6639,49 +6826,7 @@
         });
       }
 
-      // Stances
-      if (characterHasManeuver(character, 'Punishing Stance')) {
-        qualifiedPool.push({
-          id: 'rider-punishing-stance',
-          schemaVersion: 3,
-          name: 'Punishing Stance',
-          source: 'Stance',
-          combatScope: 'melee',
-          riderType: 'Rider',
-          active: false,
-          notes: '+1d6 Damage, -2 AC',
-          effects: [{ type: 'roll', kind: 'Damage', dice: '1d6', dmgType: 'Slashing' }]
-        });
-      }
-
-      // Strike Maneuvers
-      if (characterHasManeuver(character, 'Mountain Hammer')) {
-        qualifiedPool.push({
-          id: 'rider-mountain-hammer',
-          schemaVersion: 3,
-          name: 'Mountain Hammer',
-          source: 'Maneuver',
-          combatScope: 'melee',
-          riderType: 'Rider',
-          active: false,
-          notes: 'Bypasses DR and Hardness',
-          effects: [{ type: 'roll', kind: 'Damage', dice: '2d6', dmgType: 'Slashing' }]
-        });
-      }
-      if (characterHasManeuver(character, 'Steel Wind')) {
-        qualifiedPool.push({
-          id: 'rider-steel-wind',
-          schemaVersion: 3,
-          name: 'Steel Wind',
-          source: 'Maneuver',
-          combatScope: 'melee',
-          riderType: 'Rider',
-          active: false,
-          notes: 'Attack 2 Adjacent Targets',
-          effects: []
-        });
-      }
-
+      // Stances & Strike Maneuvers live exclusively in Powers -> Maneuvers (Phase 2.4 deduplication)
       // Spells
       if (characterHasSpell(character, 'Blade of Blood')) {
         qualifiedPool.push({
@@ -6831,9 +6976,8 @@
         }
         if (n.includes('twf') || n.includes('two-weapon')) return true;
         if (n.includes('flurry')) return hasFlurryAbility(character);
-        if (n.includes('punishing stance')) return characterHasManeuver(character, 'Punishing Stance');
-        if (n.includes('mountain hammer')) return characterHasManeuver(character, 'Mountain Hammer');
-        if (n.includes('steel wind')) return characterHasManeuver(character, 'Steel Wind');
+        if (n.includes('punishing stance') || n.includes('mountain hammer') || n.includes('steel wind')) return false;
+        if (m.source === 'Stance' || m.source === 'Maneuver') return false;
         if (n.includes('blade of blood')) return characterHasSpell(character, 'Blade of Blood');
         if (n.includes('witchlight')) return characterHasItem(character, 'Witchlight');
         if (n.includes('boots of speed')) return characterHasItem(character, 'Boots of Speed');
@@ -6882,10 +7026,16 @@
         }
         const existing = character.tacticalRiders.find(m => m && m.name && m.name.toLowerCase() === def.name.toLowerCase());
         if (!existing) {
-          character.tacticalRiders.push({ ...def, effects: JSON.parse(JSON.stringify(def.effects || [])) });
+          const initialActive = def.source === 'Stance'
+            ? String(character.activeStance || '').toLowerCase().trim() === String(def.name || '').toLowerCase().trim()
+            : Boolean(def.active);
+          character.tacticalRiders.push({ ...def, active: initialActive, effects: JSON.parse(JSON.stringify(def.effects || [])) });
         } else {
           existing.schemaVersion = 3;
           if (def.id && !existing.id) existing.id = def.id;
+          if (def.source === 'Stance') {
+            existing.active = String(character.activeStance || '').toLowerCase().trim() === String(def.name || '').toLowerCase().trim();
+          }
           if (def.riderType && !existing.riderType) existing.riderType = def.riderType;
           if (def.combatScope && !existing.combatScope) existing.combatScope = def.combatScope;
           if (def.notes && !existing.notes) existing.notes = def.notes;
@@ -7325,8 +7475,9 @@
 
     function consumeEquippedAmmunition(count = 1) {
       if (window._combatOffenseMode !== 'ranged') return true;
+      const calmSel = document.getElementById('calm-ranged-ammo-select');
       const arrowSel = document.getElementById('combat-ranged-arrow-select');
-      const chosenName = arrowSel?.value || character.tactical?.selectedArrow || 'Standard Arrow';
+      const chosenName = (calmSel && calmSel.value) || (arrowSel && arrowSel.value) || character.tactical?.selectedArrow || 'Standard Arrow';
       const item = getAmmunitionItemByName(chosenName);
 
       if (!item) {
@@ -7348,11 +7499,22 @@
       const remaining = currentQty - toConsume;
       item.qty = remaining;
       item.count = remaining;
+      const storeDoc = (typeof CharStore !== 'undefined' && typeof CharStore.getDoc === 'function') ? CharStore.getDoc() : null;
+      if (storeDoc && storeDoc !== character) {
+        const poolMatch = [...(storeDoc.gearPool || []), ...(storeDoc.inventory || [])].find(g => g && ((item.id !== undefined && g.id === item.id) || (g.name && item.name && g.name.toLowerCase() === item.name.toLowerCase())));
+        if (poolMatch) {
+          poolMatch.qty = remaining;
+          poolMatch.count = remaining;
+        }
+      }
 
       saveStateToStorage(false);
       populateRangedWeaponAndAmmoUI();
       updateRangedArrowDescription();
       if (typeof renderGearPoolTable === 'function') renderGearPoolTable();
+      if (window.Sheet && window.Sheet.bus && typeof window.Sheet.bus.emit === 'function') {
+        window.Sheet.bus.emit(['combat', 'inventory'], { source: 'combat:ammo-consume' });
+      }
 
       if (remaining === 0) {
         if (typeof showToast === 'function') {
@@ -7472,19 +7634,53 @@
     function onRangedArrowChange() {
       const arrowSel = document.getElementById('combat-ranged-arrow-select');
       if (!arrowSel) return;
-      if (!character.tactical) character.tactical = {};
-      character.tactical.selectedArrow = arrowSel.value;
-      updateRangedArrowDescription();
-      recalculateOffense();
-      saveStateToStorage(false);
+      if (typeof CharStore !== 'undefined' && typeof CharStore.dispatch === 'function') {
+        if (!CharStore.getDoc() && typeof character !== 'undefined') CharStore._syncExternalCharacterRef(character);
+        CharStore.dispatch({
+          type: 'combat/setAmmoSelection',
+          payload: { selectedArrow: arrowSel.value },
+          label: 'Select Ammunition',
+          meta: { label: 'Select Ammunition', cloudSync: false }
+        });
+        if (typeof CharStore.getDoc === 'function') {
+          const latest = CharStore.getDoc();
+          if (latest) character = latest;
+        }
+      } else {
+        if (!character.tactical) character.tactical = {};
+        character.tactical.selectedArrow = arrowSel.value;
+        saveStateToStorage(false);
+      }
+      if (!_isCalmCombatOwned()) {
+        updateRangedArrowDescription();
+        recalculateOffense();
+      } else if (typeof CharStore === 'undefined') {
+        if (window.Sheet && window.Sheet.bus && typeof window.Sheet.bus.emit === 'function') {
+          window.Sheet.bus.emit(['combat'], { source: 'combat:ammo' });
+        }
+      }
     }
 
     function selectCombatAmmoPin(ammoName, explicitVal) {
       if (!character) return;
-      if (!character.tactical) character.tactical = {};
-
       const val = explicitVal || ammoName;
-      character.tactical.selectedArrow = val;
+      if (typeof CharStore !== 'undefined' && typeof CharStore.dispatch === 'function') {
+        if (!CharStore.getDoc() && typeof character !== 'undefined') CharStore._syncExternalCharacterRef(character);
+        CharStore.dispatch({
+          type: 'combat/setAmmoSelection',
+          payload: { selectedArrow: val },
+          label: `Equip Ammo: ${ammoName}`,
+          meta: { label: `Equip Ammo: ${ammoName}`, cloudSync: false }
+        });
+        if (typeof CharStore.getDoc === 'function') {
+          const latest = CharStore.getDoc();
+          if (latest) character = latest;
+        }
+      } else {
+        if (!character.tactical) character.tactical = {};
+        character.tactical.selectedArrow = val;
+        saveStateToStorage(false);
+      }
 
       const arrowSel = document.getElementById('combat-ranged-arrow-select');
       if (arrowSel) {
@@ -7493,9 +7689,10 @@
         }
       }
 
-      updateRangedArrowDescription();
-      recalculateOffense();
-      saveStateToStorage(false);
+      if (!_isCalmCombatOwned()) {
+        updateRangedArrowDescription();
+        recalculateOffense();
+      }
 
       showDiceTopToast({
         icon: '🏹',
@@ -7642,8 +7839,7 @@
           label: `Toggle Mode: ${modeId}`,
           meta: { label: `Toggle Mode: ${modeId}`, cloudSync: false }
         });
-        patchCockpitDOM();
-        renderRangedModifiersGrid();
+        patchCockpitDOM({ defense: true, offense: true, ranged: true });
         return;
       }
       if (modKey.startsWith('pin_')) {
@@ -7664,10 +7860,19 @@
       } else {
         character.tactical[modKey] = !character.tactical[modKey];
       }
-      renderRangedModifiersGrid();
-      recalculateOffense();
-      if (typeof renderWeaponSetsUI === 'function') {
-        try { renderWeaponSetsUI(); } catch (e) { reportError('char_combat:onRangedModifierToggle', e); }
+      if (!_isCalmCombatOwned()) {
+        renderRangedModifiersGrid();
+        recalculateOffense();
+        if (typeof renderWeaponSetsUI === 'function') {
+          try { renderWeaponSetsUI(); } catch (e) { reportError('char_combat:onRangedModifierToggle', e); }
+        }
+      } else {
+        if (window.Sheet && window.Sheet.bus && typeof window.Sheet.bus.emit === 'function') {
+          window.Sheet.bus.emit(['combat'], { source: 'combat:rangedMod' });
+        }
+        if (window.Sheet && window.Sheet.play && typeof window.Sheet.play.scheduleRender === 'function') {
+          window.Sheet.play.scheduleRender({ dirty: ['offense'] });
+        }
       }
       if (!usedStore) saveStateToStorage(false);
     }
@@ -7681,6 +7886,18 @@
     // rebuilding unrelated Spell/Consumable/Companion/Pin drawers or marking other tabs dirty.
     function patchCockpitDOM(options = {}) {
       if (!character) return;
+      if (window.Sheet && window.Sheet.regions && window.Sheet.regions.owns('combat')) {
+        if (window.DnDUI && typeof window.DnDUI.renderConditionWarningBanner === 'function') {
+          window.DnDUI.renderConditionWarningBanner(character, 'combat-condition-warning-banner');
+        }
+        const dirty = ['turn'];
+        if (options.offense !== false || options.ranged) dirty.push('offense');
+        if (options.defense !== false) dirty.push('drawers');
+        if (window.Sheet.play && typeof window.Sheet.play.scheduleRender === 'function') {
+          window.Sheet.play.scheduleRender({ dirty });
+        }
+        return;
+      }
       try { if (typeof renderHUD === 'function') renderHUD({ skipRecompute: true }); } catch (e) { console.error('renderHUD error:', e); }
 
       const bd = character.acBreakdown || {};
@@ -7746,6 +7963,9 @@
       if (options.ranged) {
         try { renderRangedModifiersGrid(); } catch (e) { console.error('renderRangedModifiersGrid error:', e); }
       }
+      if (window.Sheet && window.Sheet.play && typeof window.Sheet.play.scheduleRender === 'function') {
+        window.Sheet.play.scheduleRender();
+      }
     }
     window.patchCockpitDOM = patchCockpitDOM;
 
@@ -7762,11 +7982,27 @@
 
     function toggleDefensiveCastingModifier() {
       if (!character) return;
-      if (!character.tactical) character.tactical = {};
-      character.tactical.defensiveCastingActive = !character.tactical.defensiveCastingActive;
-      saveStateToStorage(false);
-      renderSpellTacticalModifiers();
-      if (typeof recalculateCombatSpell === 'function') recalculateCombatSpell();
+      if (typeof CharStore !== 'undefined' && typeof CharStore.dispatch === 'function') {
+        if (!CharStore.getDoc() && typeof character !== 'undefined') CharStore._syncExternalCharacterRef(character);
+        CharStore.dispatch({
+          type: 'combat/toggleTacticalMod',
+          payload: { key: 'defensiveCastingActive' },
+          label: 'Toggle Defensive Casting',
+          meta: { label: 'Toggle Defensive Casting', cloudSync: false }
+        });
+        if (typeof CharStore.getDoc === 'function') {
+          const latest = CharStore.getDoc();
+          if (latest) character = latest;
+        }
+      } else {
+        if (!character.tactical) character.tactical = {};
+        character.tactical.defensiveCastingActive = !character.tactical.defensiveCastingActive;
+        saveStateToStorage(false);
+      }
+      if (!_isCalmCombatOwned()) {
+        renderSpellTacticalModifiers();
+        if (typeof recalculateCombatSpell === 'function') recalculateCombatSpell();
+      }
     }
 
     function getMeleeDynamicModifiers() {
@@ -8341,7 +8577,9 @@
           extraDamageParts: Array.isArray(engineRangedEval?.extraDamageParts) ? engineRangedEval.extraDamageParts : [],
           activeSituationalDamageParts: Array.isArray(engineRangedEval?.activeSituationalDamageParts) ? engineRangedEval.activeSituationalDamageParts : [],
           situationalDamageParts: Array.isArray(engineRangedEval?.situationalDamageParts) ? engineRangedEval.situationalDamageParts : [],
-          critOnlyDamageParts: Array.isArray(engineRangedEval?.critOnlyDamageParts) ? engineRangedEval.critOnlyDamageParts : []
+          critOnlyDamageParts: Array.isArray(engineRangedEval?.critOnlyDamageParts) ? engineRangedEval.critOnlyDamageParts : [],
+          attackBonusItems: Array.isArray(engineRangedEval?.attackBonusItems) ? engineRangedEval.attackBonusItems : [],
+          damageBonusItems: Array.isArray(engineRangedEval?.damageBonusItems) ? engineRangedEval.damageBonusItems : []
         };
 
         const effRangedBab = Number(character.effectiveBab ?? character.bab) || 0;
@@ -8440,7 +8678,9 @@
         return chain;
       }
 
-      const wepName = character.activeWeapon || character.tactical?.weaponSets?.set1?.mainWeapon || 'Unarmed Strike';
+      const wepName = character.activeWeapon === 'None'
+        ? 'Unarmed Strike'
+        : (character.activeWeapon || character.tactical?.weaponSets?.set1?.mainWeapon || 'Unarmed Strike');
       const wep = (character.weapons || []).find(w => w && w.name === wepName) || findWeaponEverywhere(wepName) || { name: 'Unarmed Strike', dice: '1d3', critMin: 20, critMult: 2, dmgType: 'Bludgeoning', isLight: true };
       if (!wep) return [];
       if (typeof hydrateGearItemStats === 'function') hydrateGearItemStats(wep);
@@ -8828,7 +9068,9 @@
         return;
       }
 
-      const wepName = character.activeWeapon || character.tactical?.weaponSets?.set1?.mainWeapon || 'Unarmed Strike';
+      const wepName = character.activeWeapon === 'None'
+        ? 'Unarmed Strike'
+        : (character.activeWeapon || character.tactical?.weaponSets?.set1?.mainWeapon || 'Unarmed Strike');
       const wep = (character.weapons || []).find(w => w && w.name === wepName) || findWeaponEverywhere(wepName) || { name: 'Unarmed Strike', dice: '1d3', critMin: 20, critMult: 2, dmgType: 'Bludgeoning', isLight: true };
       if (!wep) return;
       if (typeof hydrateGearItemStats === 'function') hydrateGearItemStats(wep);
@@ -8974,6 +9216,23 @@
         patchCockpitDOM();
         return;
       }
+      if (modeRider.id === 'rider-punishing-stance' || modeRider.source === 'Stance') {
+        const nextStance = modeRider.active ? 'None' : modeRider.name;
+        CharStore.dispatch({
+          type: 'spells/selectStance',
+          payload: { name: nextStance },
+          label: modLbl,
+          meta: { label: modLbl, cloudSync: false }
+        });
+        if (nextStance && nextStance !== 'None' && typeof consumeActionEconomy === 'function') {
+          consumeActionEconomy('swift', `Stance: ${nextStance}`);
+        }
+        patchCockpitDOM();
+        if (typeof renderSpellsCockpit === 'function') renderSpellsCockpit();
+        if (typeof renderManeuvers === 'function') renderManeuvers();
+        if (window.Sheet && window.Sheet.bus) window.Sheet.bus.emit(['combat', 'defense']);
+        return;
+      }
       CharStore.dispatch({
         type: 'combat/toggleTacticalMod',
         payload: { globalIdx: idx },
@@ -8984,6 +9243,101 @@
     }
 
     // Single Iterative Attack Roll (Handles Main Hand, Off-Hand, and Flurry individually)
+    /**
+     * Pre-rolls all extra dice (tactical riders + engine extra/situational/crit-only parts)
+     * once per strike so 3D dice tray animation and damage breakdown match 1:1.
+     */
+    function preRollAttackExtras(atkEval, activeMods, planIdx, isCrit, mult, maneuverCrit, precisionRule) {
+      const activeList = Array.isArray(activeMods) ? activeMods : [];
+      const activeModKeys = new Set(activeList.map(m => String(m?.name || '').toLowerCase().trim()).filter(Boolean));
+      const hasSneakRider = activeList.some(m => {
+        const n = String(m?.name || '').toLowerCase();
+        return n.includes('sneak') || n.includes('skirmish');
+      });
+
+      let extraDiceSum = 0;
+      const extraDetails = [];
+      const extraDice3D = [];
+      const extraBreakdownItems = [];
+
+      activeList.forEach(mod => {
+        const rollBlk = getRiderRollBlock(mod);
+        if (!rollBlk || !rollBlk.dice) return;
+        const isPrecision = (mod.name || '').toLowerCase().includes('sneak')
+          || (mod.name || '').toLowerCase().includes('skirmish')
+          || (rollBlk.dmgType || '').toLowerCase().includes('precision')
+          || (mod.tags && mod.tags.includes('precision'));
+        if (isPrecision && precisionRule === 'once_per_turn' && planIdx > 0) return;
+
+        const mMatch = String(rollBlk.dice).match(/(\d+)d(\d+)/i);
+        if (!mMatch) return;
+        let mCount = parseInt(mMatch[1], 10) || 1;
+        const mSides = parseInt(mMatch[2], 10) || 6;
+        if (mod.source === 'Maneuver' && maneuverCrit && isCrit) mCount *= Math.max(1, Number(mult) || 1);
+
+        const rolls = [];
+        let mSum = 0;
+        for (let c = 0; c < mCount; c++) {
+          const r = Math.floor(Math.random() * mSides) + 1;
+          rolls.push(r);
+          mSum += r;
+          extraDice3D.push({ type: 'd' + mSides, value: r });
+        }
+        extraDiceSum += mSum;
+        const lbl = `${mod.name}${isPrecision && precisionRule === 'once_per_turn' ? ' (First Hit)' : ''}`;
+        extraDetails.push(`${mod.name}: +${mSum} ${rollBlk.dmgType || ''}${isPrecision && precisionRule === 'once_per_turn' ? ' (First Hit)' : ''}`.trim());
+        extraBreakdownItems.push({
+          label: lbl,
+          formula: `${mCount}d${mSides}`,
+          rolls,
+          total: mSum,
+          dmgType: rollBlk.dmgType || ''
+        });
+      });
+
+      const engineExtraParts = [
+        ...(Array.isArray(atkEval?.extraDamageParts) ? atkEval.extraDamageParts : []),
+        ...(Array.isArray(atkEval?.activeSituationalDamageParts) ? atkEval.activeSituationalDamageParts : []),
+        ...(isCrit && Array.isArray(atkEval?.critOnlyDamageParts) ? atkEval.critOnlyDamageParts : [])
+      ];
+      engineExtraParts.forEach(ep => {
+        if (!ep || !ep.dice) return;
+        const srcLow = String(ep.source || '').toLowerCase().trim();
+        const epIsPrecision = Boolean(ep.isPrecision || ep.entryId === 'cab-sneak-attack' || /precision|sneak|skirmish|sudden/i.test(`${ep.source || ''} ${ep.type || ''} ${ep.condition || ''}`));
+        if ((srcLow && activeModKeys.has(srcLow)) || (ep.entryId === 'cab-sneak-attack' && hasSneakRider)) return;
+        if (epIsPrecision && precisionRule === 'once_per_turn' && planIdx > 0) return;
+
+        const eMatch = String(ep.dice).match(/(\d+)d(\d+)/i);
+        if (!eMatch) return;
+        const multFactor = (isCrit && ep.multiplyOnCrit && !ep.onCritOnly) ? Math.max(1, Number(mult) || 1) : 1;
+        const count = (parseInt(eMatch[1], 10) || 1) * multFactor;
+        const sides = parseInt(eMatch[2], 10) || 6;
+        const flatPart = (Number(ep.bonus) || 0) * multFactor;
+        const rolls = [];
+        let eSum = flatPart;
+        for (let k = 0; k < count; k++) {
+          const r = Math.floor(Math.random() * sides) + 1;
+          rolls.push(r);
+          eSum += r;
+          extraDice3D.push({ type: 'd' + sides, value: r });
+        }
+        extraDiceSum += eSum;
+        const critTag = ep.onCritOnly ? ' [Crit]' : '';
+        const lbl = ep.condition ? `${ep.source || 'Rider'} (${ep.condition})${critTag}` : `${ep.source || 'Element'}${critTag}`;
+        extraDetails.push(`${lbl}: +${eSum} ${ep.type || ''}`.trim());
+        extraBreakdownItems.push({
+          label: lbl,
+          formula: `${count}d${sides}${flatPart > 0 ? `+${flatPart}` : (flatPart < 0 ? `${flatPart}` : '')}`,
+          rolls,
+          flatBonus: flatPart,
+          total: eSum,
+          dmgType: ep.type || ''
+        });
+      });
+
+      return { extraDiceSum, extraDetails, extraDice3D, extraBreakdownItems };
+    }
+
     function rollAttackChainItemByIndex(targetIdx) {
       if (character.tactical?.totalDefense) {
         showDiceTopToast({
@@ -9003,6 +9357,7 @@
       const chain = computeCombatAttackChain(character);
       const item = chain[targetIdx] || chain[0];
       if (!item) return;
+      if (item.weapon && item.weapon.isShieldBash) markShieldBashed();
 
       if (typeof consumeActionEconomy === 'function') {
         consumeActionEconomy('standard', item.weapon?.name || item.label || 'Single Attack');
@@ -9038,6 +9393,11 @@
         diceToRoll3D.push({ type: 'd' + diceSides, value: r });
       }
 
+      const activeMods = (character.tacticalRiders || []).filter(m => m.active);
+      const precisionRule = character.houseRules?.precisionDamageRule || 'once_per_turn';
+      const preRolledExtras = preRollAttackExtras(evalResult, activeMods, 0, isCrit, mult, maneuverCrit, precisionRule);
+      preRolledExtras.extraDice3D.forEach(d => diceToRoll3D.push(d));
+
       const attackPlans = [{
         idx: targetIdx + 1,
         label: `${item.label} (${item.handLabel})`,
@@ -9050,12 +9410,14 @@
         isCrit,
         mult,
         chargeMult,
+        baseDiceFormula: `${diceCount * totalDiceMult}d${diceSides}`,
+        weaponRolls,
         weaponRollSum,
         flatDmg: (evalResult.chargeFlatDamage || evalResult.netFlatDamage) * mult,
+        evalResult,
+        preRolledExtras,
         breakdown: []
       }];
-
-      const activeMods = (character.tacticalRiders || []).filter(m => m.active);
 
       const strikeManeuversUsed = [];
       let bladeOfBloodUsed = false;
@@ -9070,7 +9432,7 @@
 
       if (window.Dice3D && typeof Dice3D.roll === 'function') {
         try {
-          Dice3D.roll(diceToRoll3D.slice(0, 6), onRollComplete);
+          Dice3D.roll(diceToRoll3D.slice(0, 12), onRollComplete);
         } catch (err) {
           onRollComplete();
         }
@@ -9118,6 +9480,7 @@
 
       const { noCritConfirm, maneuverCrit } = getCombatHouseRules(character);
       const activeMods = (character.tacticalRiders || []).filter(m => m.active);
+      const precisionRule = character.houseRules?.precisionDamageRule || 'once_per_turn';
 
       const diceToRoll3D = [];
       const attackPlans = [];
@@ -9150,6 +9513,9 @@
           diceToRoll3D.push({ type: 'd' + diceSides, value: r });
         }
 
+        const preRolledExtras = preRollAttackExtras(evalResult, activeMods, idx, isCrit, mult, maneuverCrit, precisionRule);
+        preRolledExtras.extraDice3D.forEach(d => diceToRoll3D.push(d));
+
         attackPlans.push({
           idx: idx + 1,
           label: `${item.label} (${item.handLabel})`,
@@ -9162,8 +9528,12 @@
           isCrit,
           mult,
           chargeMult,
+          baseDiceFormula: `${diceCount * totalDiceMult}d${diceSides}`,
+          weaponRolls,
           weaponRollSum,
           flatDmg: (evalResult.chargeFlatDamage || evalResult.netFlatDamage) * mult,
+          evalResult,
+          preRolledExtras,
           breakdown: []
         });
       });
@@ -9174,7 +9544,7 @@
 
       if (window.Dice3D && typeof Dice3D.roll === 'function') {
         try {
-          Dice3D.roll(diceToRoll3D.slice(0, 10), onRollComplete);
+          Dice3D.roll(diceToRoll3D.slice(0, 14), onRollComplete);
         } catch (err) {
           onRollComplete();
         }
@@ -9183,79 +9553,107 @@
       }
     }
 
-    function renderAttackResults(attackPlans, evalResult, activeMods, maneuverCrit) {
+    function renderAttackResults(attackPlans, evalResult, activeMods, maneuverCrit, opts = {}) {
       const card = document.getElementById('attack-results-card');
-      if (!card) return;
-      card.classList.remove('hidden');
+      const summaryGrid = document.getElementById('result-summary-grid');
+      if (card) {
+        card.classList.remove('hidden');
+        const iconEl = document.getElementById('result-card-icon');
+        if (iconEl) iconEl.textContent = opts.icon || '⚔️';
+        const titleEl = document.getElementById('result-card-title');
+        if (titleEl) titleEl.textContent = opts.title || 'Attack Resolution';
+        const subEl = document.getElementById('result-card-subtitle');
+        if (subEl) subEl.textContent = 'Result card stays open until dismissed.';
+        const grandLabel = document.getElementById('result-grand-total-label');
+        if (grandLabel) grandLabel.textContent = opts.grandLabel || 'Total Potential Damage:';
+        if (summaryGrid) summaryGrid.innerHTML = '';
+      }
 
-      const iconEl = document.getElementById('result-card-icon');
-      if (iconEl) iconEl.textContent = '⚔️';
-      const titleEl = document.getElementById('result-card-title');
-      if (titleEl) titleEl.textContent = 'Attack Resolution';
-      const subEl = document.getElementById('result-card-subtitle');
-      if (subEl) subEl.textContent = 'Result card stays open until dismissed.';
-      const grandLabel = document.getElementById('result-grand-total-label');
-      if (grandLabel) grandLabel.textContent = 'Total Potential Damage:';
+      const activeList = Array.isArray(activeMods) ? activeMods : [];
+      const activeModKeys = new Set(activeList.map(m => String(m?.name || '').toLowerCase().trim()).filter(Boolean));
+      const hasSneakRider = activeList.some(m => {
+        const n = String(m?.name || '').toLowerCase();
+        return n.includes('sneak') || n.includes('skirmish');
+      });
+      const precisionRule = character.houseRules?.precisionDamageRule || 'once_per_turn';
 
       let grandTotalDmg = 0;
-      const summaryGrid = document.getElementById('result-summary-grid');
-      if (summaryGrid) summaryGrid.innerHTML = '';
+      const strikeSummaries = [];
 
-      attackPlans.forEach(atk => {
-        let extraDiceSum = 0;
-        const extraDetails = [];
-
-        activeMods.forEach(mod => {
-          const rollBlk = getRiderRollBlock(mod);
-          if (rollBlk.dice) {
-            const isPrecision = (mod.name || '').toLowerCase().includes('sneak') || (mod.name || '').toLowerCase().includes('skirmish') || (rollBlk.dmgType || '').toLowerCase().includes('precision') || (mod.tags && mod.tags.includes('precision'));
-            const precisionRule = character.houseRules?.precisionDamageRule || 'once_per_turn';
-            if (isPrecision && precisionRule === 'once_per_turn' && atk.idx > 1) {
-              return;
-            }
-
-            const mMatch = rollBlk.dice.match(/(\d+)d(\d+)/i);
-            if (mMatch) {
-              let mCount = parseInt(mMatch[1]) || 1;
-              const mSides = parseInt(mMatch[2]) || 6;
-              if (mod.source === 'Maneuver' && maneuverCrit && atk.isCrit) mCount *= atk.mult;
-
-              let mSum = 0;
-              for (let c = 0; c < mCount; c++) {
-                mSum += Math.floor(Math.random() * mSides) + 1;
-              }
-              extraDiceSum += mSum;
-              extraDetails.push(`${mod.name}: +${mSum} ${rollBlk.dmgType}${isPrecision && precisionRule === 'once_per_turn' ? ' (First Hit)' : ''}`);
-            }
-          }
-        });
-
-        // Engine-derived Weapon Extra, Toggled Situational Riders & Critical-Only Riders (e.g. Flaming Burst, conditional onCritOnly)
-        const engineExtraParts = [
-          ...(Array.isArray(atk.evalResult?.extraDamageParts) ? atk.evalResult.extraDamageParts : []),
-          ...(Array.isArray(atk.evalResult?.activeSituationalDamageParts) ? atk.evalResult.activeSituationalDamageParts : []),
-          ...(atk.isCrit && Array.isArray(atk.evalResult?.critOnlyDamageParts) ? atk.evalResult.critOnlyDamageParts : [])
-        ];
-        engineExtraParts.forEach(ep => {
-          if (!ep || !ep.dice) return;
-          const eMatch = String(ep.dice).match(/(\d+)d(\d+)/i);
-          if (eMatch) {
-            const multFactor = (atk.isCrit && ep.multiplyOnCrit && !ep.onCritOnly) ? Math.max(1, Number(atk.mult) || 1) : 1;
-            const count = (parseInt(eMatch[1], 10) || 1) * multFactor;
-            const sides = parseInt(eMatch[2], 10) || 6;
-            let eSum = (Number(ep.bonus) || 0) * multFactor;
-            for (let k = 0; k < count; k++) {
-              eSum += Math.floor(Math.random() * sides) + 1;
-            }
-            extraDiceSum += eSum;
-            const critTag = ep.onCritOnly ? ' [Crit]' : '';
-            const lbl = ep.condition ? `${ep.source || 'Rider'} (${ep.condition})${critTag}` : `${ep.source || 'Element'}${critTag}`;
-            extraDetails.push(`${lbl}: +${eSum} ${ep.type || ''}`.trim());
-          }
-        });
+      attackPlans.forEach((atk, planIdx) => {
+        const atkEval = atk.evalResult || evalResult || null;
+        const pre = atk.preRolledExtras || preRollAttackExtras(atkEval, activeList, planIdx, Boolean(atk.isCrit), Number(atk.mult) || 1, maneuverCrit, precisionRule);
+        const extraDiceSum = pre.extraDiceSum;
+        const extraDetails = pre.extraDetails;
+        const extraBreakdownItems = pre.extraBreakdownItems || [];
 
         const totalAttackDmg = atk.weaponRollSum + atk.flatDmg + extraDiceSum;
         grandTotalDmg += totalAttackDmg;
+
+        // Build structured itemized attack & damage breakdown for collapsible Latest Resolution rows
+        const atkParts = [{ label: 'd20', value: atk.d20 }];
+        const appliedAtk = Array.isArray(atkEval?.attackBonusItems)
+          ? atkEval.attackBonusItems.filter(it => it && it.applied !== false && Number(it.val))
+          : [];
+        if (appliedAtk.length > 0) {
+          let sumApplied = 0;
+          appliedAtk.forEach(it => {
+            const v = Number(it.val) || 0;
+            sumApplied += v;
+            atkParts.push({ label: it.source || it.type || 'Bonus', value: v });
+          });
+          const iterDelta = (Number(atk.bonus) || 0) - sumApplied;
+          if (iterDelta !== 0) {
+            atkParts.push({ label: 'Iterative / Mode', value: iterDelta });
+          }
+        } else if (Number(atk.bonus)) {
+          atkParts.push({ label: 'Attack Bonus', value: Number(atk.bonus) || 0 });
+        }
+
+        const dmgMult = Math.max(1, Number(atk.mult) || 1);
+        const dmgParts = [{
+          label: `Base ${atk.baseDiceFormula || atkEval?.baseDice || 'Dice'}`,
+          rolls: Array.isArray(atk.weaponRolls) ? atk.weaponRolls : [],
+          value: atk.weaponRollSum,
+          dmgType: atkEval?.damageType || ''
+        }];
+        const appliedDmg = Array.isArray(atkEval?.damageBonusItems)
+          ? atkEval.damageBonusItems.filter(it => it && it.applied !== false && Number(it.val))
+          : [];
+        if (appliedDmg.length > 0) {
+          let sumFlat = 0;
+          appliedDmg.forEach(it => {
+            const v = (Number(it.val) || 0) * dmgMult;
+            sumFlat += v;
+            dmgParts.push({ label: (it.source || it.type || 'Bonus') + (dmgMult > 1 ? ` ×${dmgMult}` : ''), value: v });
+          });
+          const flatDiff = (Number(atk.flatDmg) || 0) - sumFlat;
+          if (flatDiff !== 0) dmgParts.push({ label: 'Tactical / Other', value: flatDiff });
+        } else if (Number(atk.flatDmg)) {
+          dmgParts.push({ label: 'Flat Modifiers', value: Number(atk.flatDmg) || 0 });
+        }
+        extraBreakdownItems.forEach(eb => {
+          dmgParts.push({
+            label: `${eb.label} ${eb.formula}`,
+            rolls: eb.rolls || [],
+            value: eb.total,
+            dmgType: eb.dmgType || ''
+          });
+        });
+
+        strikeSummaries.push({
+          idx: atk.idx,
+          label: atk.label || `Strike ${atk.idx}`,
+          d20: atk.d20,
+          totalAtk: atk.totalAtk,
+          isCrit: Boolean(atk.isCrit),
+          isThreat: Boolean(atk.isThreat),
+          damage: totalAttackDmg,
+          weaponDmg: atk.weaponRollSum + atk.flatDmg,
+          extraDetails: extraDetails.slice(),
+          attackParts: atkParts,
+          dmgBreakdownParts: dmgParts
+        });
 
         if (summaryGrid) {
           const div = document.createElement('div');
@@ -9293,19 +9691,41 @@
         }
       });
 
-      const grandTotalEl = document.getElementById('result-grand-total-damage');
-      if (grandTotalEl) grandTotalEl.textContent = grandTotalDmg + ' HP';
-      card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      if (card) {
+        const grandTotalEl = document.getElementById('result-grand-total-damage');
+        if (grandTotalEl) grandTotalEl.textContent = grandTotalDmg + ' HP';
+        if (!_isCalmCombatOwned()) {
+          card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+      }
+
+      const rollTitle = opts.rollTitle || (attackPlans.length === 1 ? (attackPlans[0].label || 'Attack Roll') : 'Full Attack Resolution');
+      const rollFormula = attackPlans.map(a => `${a.idx}. Atk: ${a.totalAtk}`).join(' | ');
+      const rollBreakdown = strikeSummaries.map(s => `${s.idx}. Atk ${s.totalAtk >= 0 ? '+' : ''}${s.totalAtk} (d20:${s.d20}${s.isCrit ? ' CRIT' : ''}) -> ${s.damage} Dmg${s.extraDetails.length ? ` [${s.extraDetails.join(', ')}]` : ''}`).join(' • ');
+      const anyCrit = attackPlans.some(a => a.isCrit);
 
       // Add to dice history and trigger top toast notification
       addDiceHistoryEntry({
-        icon: '⚔️',
-        title: 'Full Attack Resolution',
-        formula: attackPlans.map(a => `${a.idx}. Atk: ${a.totalAtk}`).join(' | '),
-        breakdown: attackPlans.map(a => `${a.idx}. Atk: ${a.totalAtk} (d20:${a.d20}${a.isCrit ? ' ⚡' : ''})`).join(' • '),
+        icon: opts.icon || '⚔️',
+        title: rollTitle,
+        formula: rollFormula,
+        breakdown: rollBreakdown,
         total: `${grandTotalDmg} Damage`,
-        isCrit: attackPlans.some(a => a.isCrit)
+        isCrit: anyCrit
       });
+
+      if (window.Sheet && window.Sheet.results && typeof window.Sheet.results.publish === 'function') {
+        window.Sheet.results.publish({
+          kind: opts.kind || 'attack',
+          title: rollTitle,
+          summary: `${grandTotalDmg} HP Damage`,
+          total: `${grandTotalDmg} Dmg`,
+          isCrit: anyCrit,
+          formula: rollFormula,
+          breakdown: rollBreakdown,
+          strikes: strikeSummaries
+        });
+      }
     }
 
     function dismissAttackResult() {
@@ -10686,6 +11106,9 @@
       try { renderCombatCategorySpells(); } catch (e) { console.error('renderCombatCategorySpells error:', e); }
       try { if (typeof renderSpellTacticalModifiers === 'function') renderSpellTacticalModifiers(); } catch (e) { console.error('renderSpellTacticalModifiers error:', e); }
       try { recalculateCombatSpell(); } catch (e) { console.error('recalculateCombatSpell error:', e); }
+      if (window.Sheet && window.Sheet.play && typeof window.Sheet.play.scheduleRender === 'function') {
+        window.Sheet.play.scheduleRender();
+      }
     }
 
     // --- OFF-HAND & TWF SELECTOR ---
@@ -10784,14 +11207,33 @@
     }
 
     // --- TACTICAL DEFENSE CONTROLS ---
+    function syncCalmStepperInputs(kind, val) {
+      if (typeof document === 'undefined') return;
+      const numVal = Number(val) || 0;
+      document.querySelectorAll('#calm-play-root .calm-pa-stepper').forEach(wrap => {
+        const inp = wrap.querySelector(`.calm-step-input[data-step-kind="${kind}"]`);
+        if (!inp) return;
+        inp.value = String(numVal);
+        wrap.classList.toggle('active', numVal > 0);
+        const minusBtn = wrap.querySelector('[data-delta="-1"]');
+        if (minusBtn) minusBtn.disabled = numVal <= 0;
+        const plusBtn = wrap.querySelector('[data-delta="1"]');
+        const maxV = inp.max !== '' ? Number(inp.max) : NaN;
+        if (plusBtn && Number.isFinite(maxV)) plusBtn.disabled = numVal >= maxV;
+      });
+    }
+
     function adjustCombatExpertise(delta) {
       CharStore.dispatch({
         type: 'combat/adjustCombatExpertise',
         payload: { delta },
         label: 'Adjust Combat Expertise',
-        meta: { label: 'Adjust Combat Expertise', cloudSync: false }
+        meta: { label: 'Adjust Combat Expertise', cloudSync: false, debouncePersist: true }
       });
-      patchCockpitDOM();
+      syncCalmStepperInputs('combatExpertise', character.tactical?.combatExpertise);
+      if (!window.Sheet?.regions?.owns?.('combat')) {
+        patchCockpitDOM();
+      }
     }
 
     function onToggleFightingDefensively() {
@@ -10820,13 +11262,15 @@
         type: 'combat/adjustPowerAttack',
         payload: { delta },
         label: 'Adjust Power Attack',
-        meta: { label: 'Adjust Power Attack', cloudSync: false }
+        meta: { label: 'Adjust Power Attack', cloudSync: false, debouncePersist: true }
       });
+      const paVal = Number(character.tactical?.powerAttack) || 0;
       const input = document.getElementById('power-attack-val');
-      if (input) input.value = Number(character.tactical?.powerAttack) || 0;
+      if (input) input.value = paVal;
+      syncCalmStepperInputs('powerAttack', paVal);
       if (wasTotalDefense && !character.tactical?.totalDefense) {
         patchCockpitDOM();
-      } else {
+      } else if (!window.Sheet?.regions?.owns?.('combat')) {
         patchCockpitDOM({ defense: false });
       }
     }
@@ -10869,53 +11313,125 @@
     }
 
     function rollAttackOfOpportunity() {
-      const wepName = character.activeWeapon || character.tactical?.weaponSets?.set1?.mainWeapon || 'Unarmed Strike';
-      const wep = (character.weapons || []).find(w => w && w.name === wepName) || findWeaponEverywhere(wepName) || { name: 'Unarmed Strike', dice: '1d3', critMin: 20, critMult: 2, dmgType: 'Bludgeoning', isLight: true };
+      const ruleFlags = (typeof RuleEngine !== 'undefined' && typeof RuleEngine.evaluateRuleFlags === 'function')
+        ? (RuleEngine.evaluateRuleFlags(character) || {})
+        : {};
+      const dexMod = (typeof RuleEngine !== 'undefined' && typeof RuleEngine.getAbilityMod === 'function')
+        ? RuleEngine.getAbilityMod(character.abilities?.dex ?? 10)
+        : 0;
+      const maxAoO = ruleFlags.allowFlatFootedAoO ? Math.max(1, 1 + Math.max(0, dexMod)) : 1;
+      const usedAoO = Number(character.tactical?.aooUsed) || 0;
+      if (usedAoO >= maxAoO) {
+        if (typeof showDiceTopToast === 'function') {
+          showDiceTopToast({
+            icon: '⚠️',
+            title: 'AoO Limit Reached',
+            breakdown: `0/${maxAoO} Attacks of Opportunity remaining this round. Advance round to refresh.`,
+            total: `0/${maxAoO}`
+          });
+        }
+        return;
+      }
+
+      const mainWepId = character.tactical?.weaponSets?.set1?.mainWeaponId || character.activeWeaponId || '';
+      const wepName = character.activeWeapon === 'None'
+        ? 'Unarmed Strike'
+        : (character.activeWeapon || character.tactical?.weaponSets?.set1?.mainWeapon || 'Unarmed Strike');
+      const allWeps = Array.isArray(character.weapons) ? character.weapons : [];
+      const wep = (mainWepId && allWeps.find(w => w && w.id === mainWepId)) ||
+        allWeps.find(w => w && w.name === wepName) ||
+        findWeaponEverywhere(wepName) ||
+        { name: 'Unarmed Strike', dice: '1d3', critMin: 20, critMult: 2, dmgType: 'Bludgeoning', isLight: true, category: 'Unarmed' };
       if (!wep) return;
-      const d20 = Math.floor(Math.random() * 20) + 1;
-      const evalResult = RuleEngine.evaluateWeaponAttack(character, wep, { grip: '1-Hand' });
+      if (wep.isShieldBash) markShieldBashed();
+
+      if (typeof CharStore !== 'undefined' && typeof CharStore.dispatch === 'function') {
+        CharStore.dispatch({
+          type: 'combat/spendAoO',
+          payload: {},
+          meta: { label: 'Attack of Opportunity', cloudSync: false }
+        });
+      }
+
+      const tacticalOpts = (typeof RuleEngine !== 'undefined' && typeof RuleEngine.tacticalOptionsFromDoc === 'function')
+        ? RuleEngine.tacticalOptionsFromDoc(character)
+        : {
+          powerAttack: Number(character.tactical?.powerAttack) || 0,
+          flanking: Boolean(character.tactical?.flanking)
+        };
+      const riderWepKey = typeof getRiderWeaponKey === 'function' ? getRiderWeaponKey(wep, wep.name, false) : wep.name;
+      const evalResult = RuleEngine.evaluateWeaponAttack(character, wep, {
+        ...tacticalOpts,
+        grip: character.tactical?.weaponSets?.set1?.grip || '1-Hand',
+        activeStance: character.activeStance || 'None',
+        activeRiders: typeof getSessionActiveRiders === 'function' ? getSessionActiveRiders(riderWepKey) : []
+      });
+
+      const { noCritConfirm, maneuverCrit } = typeof getCombatHouseRules === 'function'
+        ? getCombatHouseRules(character)
+        : { noCritConfirm: false, maneuverCrit: false };
+      const activeMods = (character.tacticalRiders || []).filter(m => m && m.active);
+      const precisionRule = character.houseRules?.precisionDamageRule || 'once_per_turn';
       const firstAtk = evalResult.iteratives?.[0] || 0;
-      const totalAtk = d20 + firstAtk;
+      const d20 = Math.floor(Math.random() * 20) + 1;
+      const isThreat = d20 >= (Number(evalResult.critMin) || 20);
+      const isCrit = isThreat && noCritConfirm;
+      const mult = isCrit ? (Number(evalResult.critMult) || 2) : 1;
 
       // Damage roll
       let diceSides = 6;
       let diceCount = 1;
-      const match = evalResult.baseDice.match(/(\d+)d(\d+)/i);
+      const match = String(evalResult.baseDice || wep.dice || '1d6').match(/(\d+)d(\d+)/i);
       if (match) {
         diceCount = parseInt(match[1]) || 1;
         diceSides = parseInt(match[2]) || 6;
       }
       let dmgRollSum = 0;
       const rolls = [];
-      for (let i = 0; i < diceCount; i++) {
+      for (let i = 0; i < diceCount * mult; i++) {
         const r = Math.floor(Math.random() * diceSides) + 1;
         rolls.push(r);
         dmgRollSum += r;
       }
-      const totalDmg = dmgRollSum + evalResult.netFlatDamage;
+      const flatDmg = (Number(evalResult.netFlatDamage) || 0) * mult;
+      const preRolledExtras = preRollAttackExtras(evalResult, activeMods, 0, isCrit, mult, maneuverCrit, precisionRule);
+      const attackPlans = [{
+        idx: 1,
+        label: `AoO: ${wep.name}`,
+        hand: 'main',
+        badgeColor: 'amber',
+        d20,
+        bonus: firstAtk,
+        totalAtk: d20 + firstAtk,
+        isThreat,
+        isCrit,
+        mult,
+        chargeMult: 1,
+        baseDiceFormula: `${diceCount * mult}d${diceSides}`,
+        weaponRolls: rolls,
+        weaponRollSum: dmgRollSum,
+        flatDmg,
+        evalResult,
+        preRolledExtras,
+        breakdown: []
+      }];
 
       const diceList = [{ type: 'd20', value: d20 }];
       rolls.forEach(r => diceList.push({ type: 'd' + diceSides, value: r }));
+      preRolledExtras.extraDice3D.forEach(d => diceList.push(d));
 
       const finalizeAoO = () => {
-        showDiceTopToast({
-          icon: '⚔️',
+        renderAttackResults(attackPlans, evalResult, activeMods, maneuverCrit, {
           title: `Attack of Opportunity (AoO): ${wep.name}`,
-          breakdown: `Atk: ${totalAtk} (d20:${d20}) • Damage: ${totalDmg} (${evalResult.baseDice}[${rolls.join('+')}]+${evalResult.netFlatDamage})`,
-          total: `${totalDmg} HP Damage`
-        });
-        addDiceHistoryEntry({
-          icon: '⚔️',
-          title: `Attack of Opportunity: ${wep.name}`,
-          formula: `d20+${firstAtk} & ${evalResult.baseDice}+${evalResult.netFlatDamage}`,
-          breakdown: `Atk: ${totalAtk} (d20:${d20}) • Dmg: ${totalDmg}`,
-          total: `${totalDmg} Damage`
+          rollTitle: `Attack of Opportunity: ${wep.name}`,
+          kind: 'aoo',
+          icon: '⚡'
         });
       };
 
       if (window.Dice3D && typeof Dice3D.roll === 'function') {
         try {
-          Dice3D.roll(diceList, finalizeAoO);
+          Dice3D.roll(diceList.slice(0, 12), finalizeAoO);
         } catch (e) { finalizeAoO(); }
       } else {
         finalizeAoO();
@@ -11067,19 +11583,26 @@
       const formulaSign = bonus >= 0 ? `+${bonus}` : `${bonus}`;
 
       const finalizeSkill = () => {
-        showDiceTopToast({
-          icon: '🎯',
-          title: `${skillName} Check`,
-          breakdown: `Roll: d20 (${d20}) ${signStr} = ${total}`,
-          total: `${total}`
-        });
+        const breakdownStr = `d20 (${d20}) ${signStr} = ${total}`;
         addDiceHistoryEntry({
           icon: '🎯',
-          title: `${skillName} Roll`,
+          title: `${skillName} Check`,
           formula: `d20${formulaSign}`,
-          breakdown: `d20 (${d20}) ${signStr} = ${total}`,
-          total: `${total}`
+          breakdown: breakdownStr,
+          total: `${total}`,
+          isCrit: d20 === 20
         });
+        if (window.Sheet && window.Sheet.results && typeof window.Sheet.results.publish === 'function') {
+          window.Sheet.results.publish({
+            kind: 'skill',
+            title: `${skillName} Check`,
+            summary: `${total}`,
+            total: String(total),
+            isCrit: d20 === 20,
+            formula: `d20${formulaSign}`,
+            breakdown: breakdownStr
+          });
+        }
       };
 
       if (window.Dice3D && typeof Dice3D.roll === 'function') {
@@ -11439,6 +11962,10 @@
     }
 
     function openWildShapeModal() {
+      if (window.CalmModals && window.CalmModals.isCalmActive()) {
+        window.CalmModals.openWildShapeModal();
+        return;
+      }
       let modal = document.getElementById('wild-shape-picker-modal');
       if (!modal) {
         modal = document.createElement('div');
@@ -11594,14 +12121,46 @@
       const af = getCombatActiveFormView();
       if (!af || !af.active || !Array.isArray(af.naturalAttacks) || !af.naturalAttacks[atkIdx]) return;
       const atk = af.naturalAttacks[atkIdx];
+      const atkBonus = Number(atk.attackBonus) || 0;
       const d20 = Math.floor(Math.random() * 20) + 1;
-      const totalAtk = d20 + (Number(atk.attackBonus) || 0);
+      const totalAtk = d20 + atkBonus;
       const dmgRes = (typeof RuleEngine !== 'undefined' && typeof RuleEngine.rollDiceFormula === 'function')
         ? RuleEngine.rollDiceFormula(atk.damageFormula || '1d4')
         : { total: Math.max(1, Number(atk.damageBonus) || 1) };
-      const msg = `🐾 ${af.name} — ${atk.name}: Attack ${totalAtk} (d20:${d20} ${atk.attackBonus >= 0 ? '+' : ''}${atk.attackBonus}) | Damage: ${dmgRes.total} (${atk.damageFormula} ${atk.dmgType || ''})`;
-      if (typeof showToast === 'function') showToast(msg, 'info');
-      if (typeof appendToCombatLog === 'function') appendToCombatLog(msg);
+      const msg = `${af.name} — ${atk.name}: Atk ${totalAtk >= 0 ? '+' : ''}${totalAtk} (d20:${d20} ${atkBonus >= 0 ? '+' : ''}${atkBonus}) • Dmg ${dmgRes.total} (${atk.damageFormula || '1d4'} ${atk.dmgType || ''})`.trim();
+      const finishWildRoll = () => {
+        if (typeof addDiceHistoryEntry === 'function') {
+          addDiceHistoryEntry({
+            icon: '🐾',
+            title: `${af.name}: ${atk.name}`,
+            formula: `1d20${atkBonus >= 0 ? '+' : ''}${atkBonus} & ${atk.damageFormula || '1d4'}`,
+            breakdown: msg,
+            total: `${dmgRes.total} Dmg`,
+            isCrit: d20 === 20
+          });
+        } else if (typeof showToast === 'function') {
+          showToast(msg, 'info');
+        }
+        if (typeof appendToCombatLog === 'function') appendToCombatLog(msg);
+        if (window.Sheet && window.Sheet.results && typeof window.Sheet.results.publish === 'function') {
+          window.Sheet.results.publish({
+            kind: 'attack',
+            title: `${af.name} — ${atk.name}`,
+            summary: `Atk ${totalAtk >= 0 ? '+' : ''}${totalAtk} • ${dmgRes.total} Dmg`,
+            total: `${dmgRes.total} Dmg`,
+            isCrit: d20 === 20,
+            formula: `1d20${atkBonus >= 0 ? '+' : ''}${atkBonus} & ${atk.damageFormula || '1d4'}`,
+            breakdown: msg
+          });
+        }
+      };
+      if (window.Dice3D && typeof Dice3D.roll === 'function') {
+        try {
+          Dice3D.roll([{ type: 'd20', value: d20 }], finishWildRoll);
+        } catch (e) { finishWildRoll(); }
+      } else {
+        finishWildRoll();
+      }
     }
 
     function renderCockpitCompanionCard() {
@@ -11823,13 +12382,15 @@
       if (!character || !activeComp) return;
       const stats = getActiveCombatCompanionStats();
       const maxHp = stats ? stats.hp.max : 20;
+      let dispatched = false;
       if (window.CharStore && typeof window.CharStore.dispatch === 'function') {
         if (!window.CharStore.getDoc()) window.CharStore._syncExternalCharacterRef(character);
         window.CharStore.dispatch({
           type: 'companion/adjustHp',
           payload: { compId: activeComp.id, delta, maxHp },
-          meta: { label: `Companion HP (${delta >= 0 ? '+' : ''}${delta})` }
+          meta: { label: `Companion HP (${delta >= 0 ? '+' : ''}${delta})`, cloudSync: false }
         });
+        dispatched = true;
       } else {
         const cur = activeComp.currentHp !== undefined ? activeComp.currentHp : maxHp;
         activeComp.currentHp = Math.max(0, Math.min(maxHp, cur + delta));
@@ -11837,13 +12398,17 @@
       const out = window.CharStore?.getLastOutcome?.();
       const next = out?.currentHp ?? activeComp.currentHp ?? maxHp;
 
-      saveStateToStorage(false);
-      renderCockpitCompanionCard();
-      if (typeof renderCoreFeatsAndSpecialAbilities === 'function') {
-        renderCoreFeatsAndSpecialAbilities();
-      }
-      if (typeof renderCompanionGearView === 'function') {
-        renderCompanionGearView();
+      if (!dispatched) saveStateToStorage(false);
+      if (!_isCalmCombatOwned()) {
+        renderCockpitCompanionCard();
+        if (typeof renderCoreFeatsAndSpecialAbilities === 'function') {
+          renderCoreFeatsAndSpecialAbilities();
+        }
+        if (typeof renderCompanionGearView === 'function') {
+          renderCompanionGearView();
+        }
+      } else if (window.Sheet && window.Sheet.bus && typeof window.Sheet.bus.emit === 'function') {
+        window.Sheet.bus.emit(['hp', 'combat'], { source: 'combat:companionHp' });
       }
 
       showDiceTopToast({
@@ -12329,36 +12894,37 @@
       };
       const t = toneMap[styleOpts.tone] || toneMap.indigo;
       const iconHtml = styleOpts.icon ? `<span class="text-lg shrink-0">${styleOpts.icon}</span>` : '';
-      const subHtml = styleOpts.subtitle ? `<p class="text-[10px] ${t.sub} font-mono truncate">${UI.escapeHtml(styleOpts.subtitle)}</p>` : '';
+      const subHtml = styleOpts.subtitle ? `<p class="calm-modal-sub text-[10px] ${t.sub} font-mono truncate">${UI.escapeHtml(styleOpts.subtitle)}</p>` : '';
       const submitLabel = UI.escapeHtml(styleOpts.submitLabel || 'Save');
 
       const overlay = document.createElement('div');
       overlay.id = modalId;
       overlay.setAttribute('role', 'dialog');
       overlay.setAttribute('aria-modal', 'true');
+      overlay.setAttribute('data-calm-modal', '1');
       overlay.className = 'fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 overflow-y-auto';
       overlay.style.zIndex = '9995';
       overlay.style.background = 'rgba(2, 6, 23, 0.85)';
       overlay.style.backdropFilter = 'blur(6px)';
       overlay.innerHTML = `
-        <div class="bg-dndCard border ${t.border} rounded-2xl shadow-2xl w-full overflow-hidden my-auto flex flex-col" style="max-width: 30rem; max-height: 90vh;">
-          <div class="px-4 py-3 bg-slate-950 border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">
+        <div class="calm-modal-card bg-dndCard border ${t.border} rounded-2xl shadow-2xl w-full overflow-hidden my-auto flex flex-col" style="max-width: 30rem; max-height: 90vh;">
+          <div class="calm-modal-head px-4 py-3 bg-slate-950 border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">
             <div class="flex items-center gap-2.5 min-w-0">
               ${iconHtml}
               <div class="min-w-0">
-                <h3 class="text-sm font-extrabold text-white truncate">${titleHtml}</h3>
+                <h3 class="calm-modal-title text-sm font-extrabold text-white truncate">${titleHtml}</h3>
                 ${subHtml}
               </div>
             </div>
-            <button type="button" data-e6-close="1" class="text-slate-400 hover:text-white bg-slate-800 hover:bg-slate-700 px-2 py-1 rounded-lg text-xs font-bold transition cursor-pointer shrink-0" aria-label="Close">✕</button>
+            <button type="button" data-e6-close="1" class="calm-modal-close text-slate-400 hover:text-white bg-slate-800 hover:bg-slate-700 px-2 py-1 rounded-lg text-xs font-bold transition cursor-pointer shrink-0" aria-label="Close">✕</button>
           </div>
           <form id="${UI.escapeAttr(modalId)}-form" class="flex flex-col flex-1 overflow-y-auto">
-            <div class="p-4 space-y-3 text-xs text-slate-200">
+            <div class="calm-modal-body p-4 space-y-3 text-xs text-slate-200">
               ${bodyHtml}
             </div>
-            <div class="px-4 py-3 bg-slate-950 border-t border-slate-800 flex items-center justify-end gap-2 shrink-0">
-              <button type="button" data-e6-close="1" class="ui-btn-sm bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700">Cancel</button>
-              <button type="submit" class="ui-btn-sm ${t.btn} shadow">${submitLabel}</button>
+            <div class="calm-modal-foot px-4 py-3 bg-slate-950 border-t border-slate-800 flex items-center justify-end gap-2 shrink-0">
+              <button type="button" data-e6-close="1" class="calm-modal-btn-secondary ui-btn-sm bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700">Cancel</button>
+              <button type="submit" class="calm-modal-btn-primary ui-btn-sm ${t.btn} shadow">${submitLabel}</button>
             </div>
           </form>
         </div>
@@ -12463,41 +13029,122 @@
       const weapons = (typeof RuleEngine !== 'undefined' && typeof RuleEngine.getBuffableWeapons === 'function')
         ? RuleEngine.getBuffableWeapons(character)
         : (Array.isArray(character?.weapons) ? character.weapons.filter(w => w && w.name) : []);
-      const spellOptions = charSpells.map(s => `<option value="${UI.escapeAttr(s.name)}">${UI.escapeHtml(s.name)} (Lvl ${s.level} ${s.discipline})</option>`).join('');
+      const ownedMeta = (typeof RuleEngine !== 'undefined' && typeof RuleEngine.getOwnedMetamagicFeats === 'function')
+        ? RuleEngine.getOwnedMetamagicFeats(character)
+        : [];
       const weaponOptions = weapons.map(w => `<option value="${UI.escapeAttr(w.name)}">${UI.escapeHtml(w.name)}</option>`).join('');
+
+      const inspectSpellMeta = (spellName) => {
+        const clean = String(spellName || '').trim();
+        const db = clean && typeof RuleEngine !== 'undefined' && RuleEngine.getMasterDbEntry
+          ? (RuleEngine.getMasterDbEntry({ name: clean }, 'Spell') || RuleEngine.getMasterDbEntry({ name: clean }, 'Power'))
+          : null;
+        const spec = db && typeof RuleEngine !== 'undefined' && RuleEngine.resolveSpellBuffSpec
+          ? RuleEngine.resolveSpellBuffSpec(db, character, Math.max(1, Number(character?.level) || 1))
+          : null;
+        const effects = Array.isArray(db?.effects) ? db.effects : [];
+        const choices = Array.isArray(db?.choices) ? db.choices : [];
+        const needsWeapon = Boolean(
+          (spec && spec.targetScope === 'weapon') ||
+          effects.some(ef => ef && (
+            String(ef.recipient || '').toLowerCase() === 'weapon' ||
+            String(ef.swapScope || '').toLowerCase() === 'weapon' ||
+            /\bweapon\b/i.test(String(ef.target || '')) ||
+            (Array.isArray(ef.targets) && ef.targets.some(t => /\bweapon\b/i.test(String(t))))
+          ))
+        );
+        const needsEnergy = Boolean(
+          (spec && spec.needsEnergyChoice) ||
+          effects.some(ef => ef && (ef.element === '@Choice' || ef.dmgType === '@Choice' || ef.energy === '@Choice')) ||
+          choices.some(c => c && /energy|element/i.test(String(c.id || c.name || c.prompt || '')))
+        );
+        return { db, spec, needsWeapon, needsEnergy };
+      };
+
       const preName = String(preset.spellName || '').trim();
-      const preDisc = String(preset.discipline || 'spontaneous');
-      const preLvl = (preset.slotLevel !== undefined && preset.slotLevel !== null && preset.slotLevel !== '') ? String(preset.slotLevel) : '';
+      const defaultDisc = charSpells.length > 0
+        ? charSpells[0].discipline
+        : ((character?.spellcasting?.preparedSpells?.length || character?.spellcasting?.spellbook?.length)
+          ? 'prepared'
+          : (character?.spellcasting?.divineSpells?.length ? 'divine' : 'spontaneous'));
+      const matchedPre = preName ? charSpells.find(s => s.name.toLowerCase() === preName.toLowerCase()) : null;
+      const initialSelectVal = matchedPre
+        ? matchedPre.name
+        : (preName ? '__custom__' : (charSpells.length > 0 ? charSpells[0].name : '__custom__'));
+      const initialSpellName = initialSelectVal === '__custom__' ? preName : initialSelectVal;
+      const initialCharHit = initialSelectVal === '__custom__' ? null : charSpells.find(s => s.name === initialSelectVal);
+      const preDisc = String(preset.discipline || initialCharHit?.discipline || defaultDisc || 'spontaneous');
+      const preLvl = (preset.slotLevel !== undefined && preset.slotLevel !== null && preset.slotLevel !== '')
+        ? String(preset.slotLevel)
+        : (initialCharHit ? String(initialCharHit.level) : '');
+
+      const discLabel = d => (d === 'prepared' ? 'Prepared' : (d === 'divine' ? 'Divine' : 'Spontaneous'));
+      const spellSelectOptions = charSpells.map(s => {
+        const isSel = initialSelectVal === s.name;
+        const selAttr = isSel ? ' selected' : '';
+        return `<option value="${UI.escapeAttr(s.name)}" data-disc="${UI.escapeAttr(s.discipline)}" data-level="${UI.escapeAttr(s.level)}"${selAttr}>${UI.escapeHtml(s.name)} (Lv ${UI.escapeHtml(s.level)} · ${UI.escapeHtml(discLabel(s.discipline))})</option>`;
+      }).join('');
+      const initialCaps = initialSelectVal === '__custom__'
+        ? { needsWeapon: weapons.length > 0, needsEnergy: true }
+        : inspectSpellMeta(initialSpellName);
+
+      const mmHiddenInit = preDisc === 'noSlot' || initialSelectVal === '__custom__';
+      const metamagicSectionHtml = ownedMeta.length > 0 ? `
+        <div id="e6-routine-mm-wrap" class="${mmHiddenInit ? 'hidden ' : ''}space-y-1.5 pt-1">
+          <label class="block text-[10px] font-black uppercase tracking-wider text-slate-400">Metamagic</label>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            ${ownedMeta.map(f => {
+              const adj = f.variableSlot ? 'Var Slot' : `+${f.slotAdj} Slot`;
+              return `
+                <label class="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg bg-slate-950/80 border border-slate-800 hover:border-amber-500 cursor-pointer transition">
+                  <span class="flex items-center gap-2 min-w-0">
+                    <input type="checkbox" name="mmFeat" value="${UI.escapeAttr(f.featId)}" class="rounded" style="accent-color: #f59e0b;" />
+                    <span class="text-[11px] font-semibold text-slate-200 truncate">${UI.escapeHtml(f.name)}</span>
+                  </span>
+                  <span class="text-[10px] font-mono text-slate-400 shrink-0">(${UI.escapeHtml(adj)})</span>
+                </label>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      ` : '';
+
       const body = `
         <div>
-          <label class="block text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1">Spell Name</label>
-          <input name="spellName" list="e6-routine-spell-list" required value="${UI.escapeAttr(preName)}" placeholder="Primal Senses, Greater Mighty Wallop, Mage Armor..." class="ui-input-md w-full px-2.5 bg-slate-950 border border-slate-700 text-slate-100 focus:outline-none focus:border-amber-500" />
-          <datalist id="e6-routine-spell-list">${spellOptions}</datalist>
+          <label class="block text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1">Spell / Daily Buff</label>
+          <select name="spellPick" id="e6-routine-spell-pick" class="ui-input-md w-full px-2.5 bg-slate-950 border border-slate-700 text-slate-100 focus:outline-none focus:border-amber-500">
+            ${spellSelectOptions}
+            <option value="__custom__"${initialSelectVal === '__custom__' ? ' selected' : ''}>Other / Item / Wand Buff...</option>
+          </select>
+          ${charSpells.length === 0 ? '<p class="text-[11px] text-slate-400 mt-1">No spells found on sheet yet — add spells in Prep first or enter an item/wand buff below.</p>' : ''}
+          <div id="e6-routine-custom-wrap" class="${initialSelectVal === '__custom__' ? 'mt-2' : 'hidden mt-2'}">
+            <input name="customSpellName" id="e6-routine-custom-name" value="${UI.escapeAttr(initialSelectVal === '__custom__' ? preName : '')}" placeholder="Enter item or wand buff name..." class="ui-input-md w-full px-2.5 bg-slate-950 border border-slate-700 text-slate-100 focus:outline-none focus:border-amber-500" />
+          </div>
         </div>
         <div class="grid grid-cols-2 gap-3">
           <div>
             <label class="block text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1">Slot Discipline</label>
-            <select name="discipline" class="ui-input-md w-full px-2.5 bg-slate-950 border border-slate-700 text-slate-100 focus:outline-none focus:border-amber-500">
-              <option value="spontaneous"${preDisc === 'spontaneous' ? ' selected' : ''}>Spontaneous Slot</option>
+            <select name="discipline" id="e6-routine-disc" class="ui-input-md w-full px-2.5 bg-slate-950 border border-slate-700 text-slate-100 focus:outline-none focus:border-amber-500">
               <option value="prepared"${preDisc === 'prepared' ? ' selected' : ''}>Prepared Slot</option>
+              <option value="spontaneous"${preDisc === 'spontaneous' ? ' selected' : ''}>Spontaneous Slot</option>
               <option value="divine"${preDisc === 'divine' ? ' selected' : ''}>Divine Slot</option>
               <option value="noSlot"${preDisc === 'noSlot' ? ' selected' : ''}>No Slot (Wand / Item / Free)</option>
             </select>
           </div>
           <div>
             <label class="block text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1">Slot Level (Auto if blank)</label>
-            <input name="slotLevel" type="number" min="0" max="9" value="${UI.escapeAttr(preLvl)}" placeholder="Auto" class="ui-input-md w-full px-2.5 bg-slate-950 border border-slate-700 text-slate-100 font-mono focus:outline-none focus:border-amber-500" />
+            <input name="slotLevel" id="e6-routine-slot-lvl" type="number" min="0" max="9" value="${UI.escapeAttr(preLvl)}" placeholder="Auto" class="ui-input-md w-full px-2.5 bg-slate-950 border border-slate-700 text-slate-100 font-mono focus:outline-none focus:border-amber-500" />
           </div>
         </div>
-        <div class="grid grid-cols-2 gap-3">
-          <div>
+        <div id="e6-routine-opt-row" class="${(initialCaps.needsWeapon || initialCaps.needsEnergy) ? 'grid grid-cols-1 sm:grid-cols-2 gap-3' : 'hidden grid grid-cols-1 sm:grid-cols-2 gap-3'}">
+          <div id="e6-routine-weapon-wrap" class="${initialCaps.needsWeapon ? '' : 'hidden'}">
             <label class="block text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1">Target Weapon (Optional)</label>
             <select name="targetWeapon" class="ui-input-md w-full px-2.5 bg-slate-950 border border-slate-700 text-slate-100 focus:outline-none focus:border-amber-500">
               <option value="">None / Self</option>
               ${weaponOptions}
             </select>
           </div>
-          <div>
+          <div id="e6-routine-energy-wrap" class="${initialCaps.needsEnergy ? '' : 'hidden'}">
             <label class="block text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1">Energy Choice (Optional)</label>
             <select name="chosenEnergy" class="ui-input-md w-full px-2.5 bg-slate-950 border border-slate-700 text-slate-100 focus:outline-none focus:border-amber-500">
               <option value="">None</option>
@@ -12509,30 +13156,52 @@
             </select>
           </div>
         </div>
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
-          <label class="flex items-center gap-2 px-2.5 py-2 rounded-lg bg-slate-950/80 border border-slate-800 hover:border-amber-500 cursor-pointer transition">
-            <input type="checkbox" name="extendSpell" value="1" class="rounded" style="accent-color: #f59e0b;" />
-            <span class="text-[11px] font-semibold text-slate-200">Extend Spell (×2, +1 Slot)</span>
-          </label>
-          <label class="flex items-center gap-2 px-2.5 py-2 rounded-lg bg-slate-950/80 border border-slate-800 hover:border-amber-500 cursor-pointer transition">
-            <input type="checkbox" name="autoCast" value="1" checked class="rounded" style="accent-color: #f59e0b;" />
-            <span class="text-[11px] font-semibold text-slate-200">Auto-Cast after Long Rest</span>
-          </label>
-        </div>
+        ${metamagicSectionHtml}
+        <label class="flex items-center gap-2 px-2.5 py-2 rounded-lg bg-slate-950/80 border border-slate-800 hover:border-amber-500 cursor-pointer transition">
+          <input type="checkbox" name="autoCast" value="1" checked class="rounded" style="accent-color: #f59e0b;" />
+          <span class="text-[11px] font-semibold text-slate-200">Auto-Cast after Long Rest</span>
+        </label>
       `;
       openE6SimpleModal('modal-e6-routine', 'Add Morning Buff Routine', body, (fd) => {
-        const spellName = String(fd.get('spellName') || '').trim();
+        const picked = String(fd.get('spellPick') || '').trim();
+        const spellName = (picked === '__custom__' || !picked)
+          ? String(fd.get('customSpellName') || '').trim()
+          : picked;
+        if (!spellName) {
+          showToast('Please select a spell or enter a custom buff name.', 'amber');
+          return true;
+        }
         const dbHit = (typeof RuleEngine !== 'undefined' && RuleEngine.getMasterDbEntry)
           ? RuleEngine.getMasterDbEntry({ name: spellName }, 'Spell')
           : null;
         const charHit = charSpells.find(s => s.name.toLowerCase() === spellName.toLowerCase()) || null;
-        const isExtended = fd.get('extendSpell') === '1';
+        const chosenDisc = String(fd.get('discipline') || 'spontaneous');
+        const mmFeatIds = (chosenDisc === 'noSlot' || picked === '__custom__')
+          ? []
+          : fd.getAll('mmFeat').map(x => String(x || '').trim()).filter(Boolean);
+        const metamagic = mmFeatIds.map(featId => ({ featId }));
         const derivedLvl = charHit ? Number(charHit.level) : (dbHit && Number.isFinite(Number(dbHit.level)) ? Number(dbHit.level) : null);
         const rawSlotLvl = String(fd.get('slotLevel') || '').trim();
         const typedLvl = rawSlotLvl !== '' ? Math.max(0, Number(rawSlotLvl) || 0) : null;
         const baseLvl = (derivedLvl !== null)
           ? (typedLvl !== null ? Math.max(derivedLvl, typedLvl) : derivedLvl)
           : (typedLvl !== null ? typedLvl : 1);
+        let effectiveSlotLevel = baseLvl;
+        if (metamagic.length > 0 && typeof RuleEngine !== 'undefined' && typeof RuleEngine.resolveMetamagic === 'function') {
+          const mmRes = RuleEngine.resolveMetamagic(
+            { level: baseLvl, name: spellName, id: (charHit && charHit.id) || (dbHit && dbHit.id) || '' },
+            character,
+            { metamagicOverride: metamagic }
+          );
+          if (mmRes && Number.isFinite(Number(mmRes.effectiveSlotLevel))) {
+            effectiveSlotLevel = Number(mmRes.effectiveSlotLevel);
+          }
+        }
+        const wepWrap = document.getElementById('e6-routine-weapon-wrap');
+        const enWrap = document.getElementById('e6-routine-energy-wrap');
+        const targetWeapon = (wepWrap && !wepWrap.classList.contains('hidden')) ? (String(fd.get('targetWeapon') || '') || null) : null;
+        const chosenEnergy = (enWrap && !enWrap.classList.contains('hidden')) ? (String(fd.get('chosenEnergy') || '') || null) : null;
+
         CharStore.dispatch({
           type: 'spells/addRoutine',
           payload: {
@@ -12540,10 +13209,10 @@
             spellName: (dbHit && dbHit.name) || spellName,
             discipline: String(fd.get('discipline') || 'spontaneous'),
             slotLevel: baseLvl,
-            effectiveSlotLevel: isExtended ? Math.min(9, baseLvl + 1) : baseLvl,
-            metamagic: isExtended ? ['extend'] : [],
-            targetWeapon: String(fd.get('targetWeapon') || '') || null,
-            chosenEnergy: String(fd.get('chosenEnergy') || '') || null,
+            effectiveSlotLevel,
+            metamagic,
+            targetWeapon,
+            chosenEnergy,
             consumeSlot: String(fd.get('discipline')) !== 'noSlot',
             autoCastOnLongRest: fd.get('autoCast') === '1',
             enabled: true
@@ -12552,6 +13221,50 @@
         });
         renderAll({ skipRecompute: true });
       }, null, { tone: 'amber', icon: '☀️', subtitle: 'Auto-Cast Daily Buffs After Long Rest', submitLabel: 'Save Routine' });
+
+      const modalEl = document.getElementById('modal-e6-routine');
+      const pickEl = modalEl ? modalEl.querySelector('#e6-routine-spell-pick') : null;
+      const discSelectEl = modalEl ? modalEl.querySelector('#e6-routine-disc') : null;
+      const syncMmVisibility = () => {
+        const mmWrap = modalEl ? modalEl.querySelector('#e6-routine-mm-wrap') : null;
+        if (!mmWrap) return;
+        const isNoSlot = (discSelectEl && discSelectEl.value === 'noSlot') || (pickEl && pickEl.value === '__custom__');
+        mmWrap.classList.toggle('hidden', Boolean(isNoSlot));
+      };
+      if (discSelectEl) {
+        discSelectEl.addEventListener('change', syncMmVisibility);
+      }
+      if (pickEl) {
+        pickEl.addEventListener('change', () => {
+          const val = String(pickEl.value || '');
+          const isCustom = val === '__custom__';
+          const customWrap = modalEl.querySelector('#e6-routine-custom-wrap');
+          const discEl = discSelectEl;
+          const lvlEl = modalEl.querySelector('#e6-routine-slot-lvl');
+          const optRow = modalEl.querySelector('#e6-routine-opt-row');
+          const wepWrap = modalEl.querySelector('#e6-routine-weapon-wrap');
+          const enWrap = modalEl.querySelector('#e6-routine-energy-wrap');
+          if (customWrap) customWrap.classList.toggle('hidden', !isCustom);
+          if (isCustom) {
+            if (discEl) discEl.value = 'noSlot';
+            if (lvlEl) lvlEl.value = '';
+            if (wepWrap) wepWrap.classList.toggle('hidden', weapons.length === 0);
+            if (enWrap) enWrap.classList.remove('hidden');
+            if (optRow) optRow.classList.remove('hidden');
+          } else {
+            const match = charSpells.find(s => s.name === val);
+            if (match) {
+              if (discEl) discEl.value = match.discipline;
+              if (lvlEl) lvlEl.value = String(match.level);
+            }
+            const caps = inspectSpellMeta(val);
+            if (wepWrap) wepWrap.classList.toggle('hidden', !caps.needsWeapon);
+            if (enWrap) enWrap.classList.toggle('hidden', !caps.needsEnergy);
+            if (optRow) optRow.classList.toggle('hidden', !caps.needsWeapon && !caps.needsEnergy);
+          }
+          syncMmVisibility();
+        });
+      }
     }
 
     function getSavedSpellPreset(spellId) {
@@ -12901,7 +13614,7 @@
           type: 'combat/advanceRound',
           payload: { tickRolls },
           label: 'Next Round',
-          meta: { label: 'Next Round', cloudSync: false }
+          meta: { label: 'Next Round', cloudSync: true }
         });
         const outcome = CharStore.getLastOutcome ? CharStore.getLastOutcome() : null;
         if (outcome && Array.isArray(outcome.notes)) {
@@ -12911,6 +13624,9 @@
         if (typeof updateActionEconomyUI === 'function') updateActionEconomyUI();
         if (typeof updateRoundDisplays === 'function') updateRoundDisplays();
         renderAll({ skipRecompute: true });
+        if (typeof window !== 'undefined' && window.DnDUI && typeof window.DnDUI.notifySheetRoundChange === 'function') {
+          window.DnDUI.notifySheetRoundChange('player_advance');
+        }
       } else {
         if (!character.tactical) character.tactical = {};
         character.tactical.round = (character.tactical.round || 1) + 1;
@@ -13001,8 +13717,8 @@
           const summary = buildProfileSummary(pa, fl, ch, hg, activeMods);
           previewEl.innerHTML = `
             <div><b class="text-white">Type:</b> ⚔️ Melee Combat</div>
-            <div><b class="text-white">Weapon:</b> ${character.activeWeapon || 'Unarmed Strike'} (${document.getElementById('active-grip-select')?.value || '1-Hand'})</div>
-            <div><b class="text-white">Modifiers:</b> ${summary}</div>
+            <div><b class="text-white">Weapon:</b> ${UI.escapeHtml(character.activeWeapon || 'Unarmed Strike')} (${UI.escapeHtml(document.getElementById('active-grip-select')?.value || '1-Hand')})</div>
+            <div><b class="text-white">Modifiers:</b> ${UI.escapeHtml(summary)}</div>
           `;
         } else {
           const t = character.tactical || {};
@@ -13017,8 +13733,8 @@
           const summary = rangedParts.join(', ') || 'Base Shot';
           previewEl.innerHTML = `
             <div><b class="text-white">Type:</b> 🏹 Ranged Combat</div>
-            <div><b class="text-white">Weapon:</b> ${character.activeWeapon || 'Ranged Weapon'}</div>
-            <div><b class="text-white">Modifiers:</b> ${summary}</div>
+            <div><b class="text-white">Weapon:</b> ${UI.escapeHtml(character.activeWeapon || 'Ranged Weapon')}</div>
+            <div><b class="text-white">Modifiers:</b> ${UI.escapeHtml(summary)}</div>
           `;
         }
       }
@@ -13065,8 +13781,10 @@
         newProf.summary = buildProfileSummary(pa, fl, ch, hg, activeMods);
       } else {
         const t = character.tactical || {};
+        const pbsActive = Boolean(t.pointBlankShot ?? t.pointBlank);
         const rangedMods = {
-          pointBlank: !!t.pointBlank,
+          pointBlankShot: pbsActive,
+          pointBlank: pbsActive,
           rapidShot: !!t.rapidShot,
           manyshot: !!t.manyshot,
           preciseShot: !!t.preciseShot,
@@ -13076,7 +13794,7 @@
         newProf.rangedMods = rangedMods;
         newProf.tacticalRiders = activeMods.map(m => m.name);
         const rangedParts = [];
-        if (t.pointBlank) rangedParts.push('Point Blank (+1/+1)');
+        if (pbsActive) rangedParts.push('Point Blank (+1/+1)');
         if (t.rapidShot) rangedParts.push('Rapid Shot');
         if (t.manyshot) rangedParts.push('Manyshot');
         if (t.preciseShot) rangedParts.push('Precise Shot');
@@ -13088,7 +13806,10 @@
       character.tactical.savedProfiles.push(newProf);
       saveStateToStorage(true);
       closeSaveProfileModal();
-      renderSavedProfiles();
+      if (!_isCalmCombatOwned()) renderSavedProfiles();
+      if (window.Sheet && window.Sheet.play && typeof window.Sheet.play.scheduleRender === 'function') {
+        window.Sheet.play.scheduleRender({ dirty: ['offense'] });
+      }
 
       showDiceTopToast({
         icon: '💾',
@@ -13120,18 +13841,57 @@
         const paInput = document.getElementById('power-attack-val');
         if (paInput) paInput.value = Number(character.tactical?.powerAttack) || 0;
 
+        if (!character.tactical) character.tactical = {};
+        if (prof.flanking !== undefined) {
+          CharStore.dispatch({
+            type: 'combat/toggleTacticalMod',
+            payload: { key: 'flanking', value: Boolean(prof.flanking) },
+            meta: { label: 'Profile: Flanking', cloudSync: false }
+          });
+        }
+        if (prof.charge !== undefined) {
+          CharStore.dispatch({
+            type: 'combat/toggleTacticalMod',
+            payload: { key: 'charge', value: Boolean(prof.charge) },
+            meta: { label: 'Profile: Charge', cloudSync: false }
+          });
+        }
+        if (prof.higherGround !== undefined) {
+          CharStore.dispatch({
+            type: 'combat/toggleTacticalMod',
+            payload: { key: 'higherGround', value: Boolean(prof.higherGround) },
+            meta: { label: 'Profile: Higher Ground', cloudSync: false }
+          });
+        }
+
         (character.tacticalRiders || []).forEach(m => {
           m.active = (prof.tacticalRiders || []).includes(m.name);
         });
 
-        recalculateOffense();
-        renderOffenseModifiersGrid();
+        if (!_isCalmCombatOwned()) {
+          recalculateOffense();
+          renderOffenseModifiersGrid();
+        }
       } else {
         if (!character.tactical) character.tactical = {};
         const rm = prof.rangedMods || {};
-        character.tactical.pointBlank = !!rm.pointBlank;
-        character.tactical.rapidShot = !!rm.rapidShot;
-        character.tactical.manyshot = !!rm.manyshot;
+        const pbsVal = Boolean(rm.pointBlankShot ?? rm.pointBlank);
+        CharStore.dispatch({
+          type: 'combat/toggleTacticalMod',
+          payload: { key: 'pointBlankShot', value: pbsVal },
+          meta: { label: 'Profile: Point Blank Shot', cloudSync: false }
+        });
+        CharStore.dispatch({
+          type: 'combat/toggleTacticalMod',
+          payload: { key: 'rapidShot', value: Boolean(rm.rapidShot) },
+          meta: { label: 'Profile: Rapid Shot', cloudSync: false }
+        });
+        CharStore.dispatch({
+          type: 'combat/toggleTacticalMod',
+          payload: { key: 'manyshot', value: Boolean(rm.manyshot) },
+          meta: { label: 'Profile: Manyshot', cloudSync: false }
+        });
+        character.tactical.pointBlank = pbsVal;
         character.tactical.preciseShot = !!rm.preciseShot;
         character.tactical.farShot = !!rm.farShot;
 
@@ -13139,11 +13899,22 @@
           m.active = (prof.tacticalRiders || []).includes(m.name);
         });
 
-        if (typeof renderRangedModifiersGrid === 'function') renderRangedModifiersGrid();
-        recalculateOffense();
+        if (!_isCalmCombatOwned()) {
+          if (typeof renderRangedModifiersGrid === 'function') renderRangedModifiersGrid();
+          recalculateOffense();
+        }
       }
 
-      renderSavedProfiles();
+      if (!_isCalmCombatOwned()) {
+        renderSavedProfiles();
+      } else {
+        if (window.Sheet && window.Sheet.bus && typeof window.Sheet.bus.emit === 'function') {
+          window.Sheet.bus.emit(['combat'], { source: 'combat:applyProfile' });
+        }
+        if (window.Sheet && window.Sheet.play && typeof window.Sheet.play.scheduleRender === 'function') {
+          window.Sheet.play.scheduleRender({ dirty: ['offense'] });
+        }
+      }
 
       showDiceTopToast({
         icon: isRanged ? '🏹' : '⚔️',
@@ -13161,7 +13932,10 @@
       if (!character.tactical?.savedProfiles) return;
       character.tactical.savedProfiles = character.tactical.savedProfiles.filter(p => p.id !== profId);
       saveStateToStorage(true);
-      renderSavedProfiles();
+      if (!_isCalmCombatOwned()) renderSavedProfiles();
+      if (window.Sheet && window.Sheet.play && typeof window.Sheet.play.scheduleRender === 'function') {
+        window.Sheet.play.scheduleRender({ dirty: ['offense'] });
+      }
       showDiceTopToast({
         icon: '🗑️',
         title: 'Profile Deleted',
@@ -14158,7 +14932,7 @@
       const toastId = options.toastId || entry.toastId || (replaceId || 'dice-top-toast');
       toast.id = toastId;
       toast._createdAt = Date.now();
-      toast.className = `dice-toast-item pointer-events-auto transform -translate-y-8 opacity-0 transition-all duration-150 ease-out bg-slate-900/95 rounded-2xl px-4 py-3 sm:px-5 sm:py-3.5 backdrop-blur-md flex items-center gap-3 sm:gap-4 text-white sm:max-w-md w-full select-none ${hasActions ? 'cursor-default' : 'cursor-pointer'} shadow-xl`;
+      toast.className = `dice-toast-item pointer-events-auto transform -translate-y-8 opacity-0 transition-all duration-150 ease-out bg-slate-900/95 rounded-2xl px-4 py-3 sm:px-5 sm:py-3.5 flex items-center gap-3 sm:gap-4 text-white sm:max-w-md w-full select-none ${hasActions ? 'cursor-default' : 'cursor-pointer'} shadow-xl`;
       toast.style.maxWidth = '94vw';
       toast.style.border = `2px solid ${palette.border}`;
       toast.style.boxShadow = palette.glow;
@@ -14392,13 +15166,34 @@
       if (window.diceRollHistory.length > 100) {
         window.diceRollHistory = window.diceRollHistory.slice(0, 100);
       }
-      try {
-        localStorage.setItem('dnd_dice_history', JSON.stringify(window.diceRollHistory));
-      } catch (e) { reportError('char_combat:addDiceHistoryEntry', e); }
+      _scheduleDiceHistoryPersist();
 
       updateLastResultCard(record);
-      renderDiceHistory();
+      _prependDiceHistoryRow(record);
       showDiceTopToast(record);
+    }
+
+    let _diceHistorySaveTimer = null;
+    let _diceHistoryFlushBound = false;
+    function _flushDiceHistoryPersist() {
+      if (_diceHistorySaveTimer) {
+        clearTimeout(_diceHistorySaveTimer);
+        _diceHistorySaveTimer = null;
+      } else {
+        return;
+      }
+      try {
+        localStorage.setItem('dnd_dice_history', JSON.stringify(window.diceRollHistory || []));
+      } catch (e) { reportError('char_combat:addDiceHistoryEntry', e); }
+    }
+    function _scheduleDiceHistoryPersist() {
+      if (_diceHistorySaveTimer) clearTimeout(_diceHistorySaveTimer);
+      _diceHistorySaveTimer = setTimeout(_flushDiceHistoryPersist, 300);
+    }
+    if (typeof window !== 'undefined' && !_diceHistoryFlushBound) {
+      _diceHistoryFlushBound = true;
+      window.addEventListener('beforeunload', _flushDiceHistoryPersist);
+      window.addEventListener('pagehide', _flushDiceHistoryPersist);
     }
 
     async function clearDiceHistory() {
@@ -14460,6 +15255,58 @@
       }
     }
 
+    function _buildDiceHistoryRowHtml(item) {
+      const critClass = item.isCrit ? 'border-rose-500/70 bg-rose-950/20' : 'border-slate-800 bg-slate-900/60 hover:bg-slate-900';
+      const critBadge = item.isCrit
+        ? `<span class="badge bg-rose-600 text-white font-black text-[10px] animate-pulse">⚡ CRITICAL ${item.critDamage ? '(' + item.critDamage + ' Dmg)' : ''}</span>`
+        : '';
+
+      return `
+        <div data-dice-history-row="1" class="p-2.5 sm:p-3 rounded-xl border ${critClass} flex flex-wrap items-center justify-between gap-2.5 transition">
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="text-xs font-bold text-white">${UI.escapeHtml(item.title)}</span>
+              <span class="text-[10px] text-slate-400 font-mono">${item.timestamp}</span>
+              ${critBadge}
+            </div>
+            <div class="text-[11px] text-slate-300 font-mono mt-0.5 break-words">
+              ${item.formula ? `<span class="text-amber-400 font-bold">${item.formula}</span> ➔ ` : ''}${item.breakdown}
+            </div>
+          </div>
+          <div class="flex items-center gap-2.5 shrink-0">
+            <div class="text-right">
+              <div class="text-lg md:text-xl font-black ${item.isCrit ? 'text-rose-400' : 'text-amber-400'} font-mono leading-none">
+                ${item.total}
+              </div>
+            </div>
+            ${item.formula ? `
+              <button type="button" data-action="combat:reroll-formula" data-formula="${escapeFormulaHtml(item.formula)}"
+                      title="Reroll this formula"
+                      class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 hover:border-slate-500 text-xs transition active:scale-95 cursor-pointer">
+                🔄
+              </button>
+            ` : ''}
+          </div>
+        </div>
+      `;
+    }
+
+    function _prependDiceHistoryRow(record) {
+      const listEl = document.getElementById('dice-history-list');
+      const countEl = document.getElementById('dice-history-count');
+      if (!listEl) return;
+      const list = window.diceRollHistory || [];
+      if (countEl) countEl.textContent = `${list.length} Rolls`;
+      if (!listEl.querySelector('[data-dice-history-row="1"]')) {
+        renderDiceHistory();
+        return;
+      }
+      listEl.insertAdjacentHTML('afterbegin', _buildDiceHistoryRowHtml(record));
+      while (listEl.children.length > 100) {
+        listEl.lastElementChild.remove();
+      }
+    }
+
     function renderDiceHistory() {
       const listEl = document.getElementById('dice-history-list');
       const countEl = document.getElementById('dice-history-count');
@@ -14481,41 +15328,7 @@
         return;
       }
 
-      listEl.innerHTML = list.map(item => {
-        const critClass = item.isCrit ? 'border-rose-500/70 bg-rose-950/20' : 'border-slate-800 bg-slate-900/60 hover:bg-slate-900';
-        const critBadge = item.isCrit
-          ? `<span class="badge bg-rose-600 text-white font-black text-[10px] animate-pulse">⚡ CRITICAL ${item.critDamage ? '(' + item.critDamage + ' Dmg)' : ''}</span>`
-          : '';
-
-        return `
-          <div class="p-2.5 sm:p-3 rounded-xl border ${critClass} flex flex-wrap items-center justify-between gap-2.5 transition">
-            <div class="min-w-0 flex-1">
-              <div class="flex items-center gap-2 flex-wrap">
-                <span class="text-xs font-bold text-white">${UI.escapeHtml(item.title)}</span>
-                <span class="text-[10px] text-slate-400 font-mono">${item.timestamp}</span>
-                ${critBadge}
-              </div>
-              <div class="text-[11px] text-slate-300 font-mono mt-0.5 break-words">
-                ${item.formula ? `<span class="text-amber-400 font-bold">${item.formula}</span> ➔ ` : ''}${item.breakdown}
-              </div>
-            </div>
-            <div class="flex items-center gap-2.5 shrink-0">
-              <div class="text-right">
-                <div class="text-lg md:text-xl font-black ${item.isCrit ? 'text-rose-400' : 'text-amber-400'} font-mono leading-none">
-                  ${item.total}
-                </div>
-              </div>
-              ${item.formula ? `
-                <button type="button" data-action="combat:reroll-formula" data-formula="${escapeFormulaHtml(item.formula)}"
-                        title="Reroll this formula"
-                        class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 hover:border-slate-500 text-xs transition active:scale-95 cursor-pointer">
-                  🔄
-                </button>
-              ` : ''}
-            </div>
-          </div>
-        `;
-      }).join('');
+      listEl.innerHTML = list.map(_buildDiceHistoryRowHtml).join('');
     }
 
     function handleDieClick(sides) {
@@ -14563,17 +15376,54 @@
       window.activeDicePool = { 4: 0, 6: 0, 8: 0, 10: 0, 12: 0, 20: 0, 100: 0 };
       const modEl = document.getElementById('dice-pool-mod');
       if (modEl) modEl.value = 0;
+      const customInp = document.getElementById('dice-custom-formula-input');
+      if (customInp) customInp.value = '';
       updateDicePoolDisplay();
     }
 
     // ====================================================
     // 🎨 DICE COLOR & BUTTON COORDINATION SYSTEM
     // ====================================================
+    function closeDiceMaterialMenu() {
+      const menu = document.getElementById('calm-dice-material-menu');
+      const btn = document.getElementById('calm-dice-material-btn');
+      if (menu) menu.setAttribute('hidden', '');
+      if (btn) btn.setAttribute('aria-expanded', 'false');
+    }
+
+    let _diceMenuDismissBound = false;
+    function bindDiceMaterialDismiss() {
+      if (_diceMenuDismissBound || typeof document === 'undefined') return;
+      _diceMenuDismissBound = true;
+      document.addEventListener('click', (ev) => {
+        const menu = document.getElementById('calm-dice-material-menu');
+        if (!menu || menu.hasAttribute('hidden')) return;
+        if (ev && ev.target && ev.target.closest && ev.target.closest('.calm-dice-mat-wrap')) return;
+        closeDiceMaterialMenu();
+      });
+      document.addEventListener('keydown', (ev) => {
+        if (ev && ev.key === 'Escape') {
+          closeDiceMaterialMenu();
+          if (_diceHexPanelOpen) {
+            _diceHexPanelOpen = false;
+            syncDiceCustomPopoverUI();
+          }
+        }
+      });
+    }
+
     function toggleDiceColorPopover(event) {
       if (event) event.stopPropagation();
       const popover = document.getElementById('dice-color-popover');
       if (popover) {
-        popover.classList.toggle('hidden');
+        const isHiddenNow = popover.classList.toggle('hidden');
+        if (isHiddenNow) {
+          closeDiceMaterialMenu();
+          _diceHexPanelOpen = false;
+        } else {
+          bindDiceMaterialDismiss();
+          syncDiceCustomPopoverUI();
+        }
       }
     }
 
@@ -14585,6 +15435,10 @@
       try {
         localStorage.setItem('dnd_dice_color', color);
       } catch (e) { reportError('char_combat:selectDiceColor', e); }
+
+      if (typeof document !== 'undefined' && document.documentElement) {
+        document.documentElement.style.setProperty('--calm-dice-color', color);
+      }
 
       if (window.Dice3D && typeof window.Dice3D.setDiceColor === 'function') {
         window.Dice3D.setDiceColor(color);
@@ -14620,6 +15474,9 @@
       // 3. Coordinate Roll Dice button with dice color
       const rollBtn = document.getElementById('dice-roll-pool-btn');
       if (rollBtn) {
+        const cfg = (window.Dice3D && typeof window.Dice3D.getConfig === 'function')
+          ? window.Dice3D.getConfig()
+          : null;
         let r = 133, g = 19, b = 22; // Default Ruby Resin #851316
         if (hexColor.length >= 7) {
           r = parseInt(hexColor.slice(1, 3), 16) || 0;
@@ -14634,7 +15491,7 @@
         const darker = `rgb(${Math.max(0, Math.round(r * 0.7 - 20))}, ${Math.max(0, Math.round(g * 0.7 - 20))}, ${Math.max(0, Math.round(b * 0.7 - 20))})`;
 
         rollBtn.style.background = `linear-gradient(135deg, ${lighter}, ${hexColor} 50%, ${darker})`;
-        rollBtn.style.borderColor = lighter;
+        rollBtn.style.borderColor = (cfg && cfg.edgeColor) ? cfg.edgeColor : lighter;
         rollBtn.style.boxShadow = `0 4px 18px rgba(${r}, ${g}, ${b}, 0.45)`;
 
         if (isLight) {
@@ -14657,13 +15514,137 @@
       if (d20Count) { d20Count.style.color = ''; }
     }
 
+    let _activeDiceColorRole = 'body';
+    let _diceHexPanelOpen = false;
+    let _diceHexTab = 'standard';
+    const DICE_MATERIAL_SHORT_LABELS = {
+      metal: 'Forged Metal · Ultra Heavy',
+      obsidian: 'Polished Obsidian · Heavy',
+      crystal: 'Arcane Crystal · Medium-Heavy',
+      bone: 'Ancient Ivory Bone · Medium',
+      resin: 'Liquid Resin · Light',
+      wood: 'Carved Hardwood · Ultra Light'
+    };
+
+    function _diceHslToHex(h, s, l) {
+      const sn = s / 100;
+      const ln = l / 100;
+      const a = sn * Math.min(ln, 1 - ln);
+      const f = (n) => {
+        const k = (n + h / 30) % 12;
+        const c = ln - a * Math.max(-1, Math.min(k - 3, 9 - k, 1));
+        return Math.round(255 * c).toString(16).padStart(2, '0');
+      };
+      return `#${f(0)}${f(8)}${f(4)}`;
+    }
+
+    function _diceHexPts(cx, cy, r) {
+      const pts = [];
+      for (let i = 0; i < 6; i++) {
+        const ang = (Math.PI / 180) * (60 * i - 30);
+        pts.push(`${(cx + r * Math.cos(ang)).toFixed(2)},${(cy + r * Math.sin(ang)).toFixed(2)}`);
+      }
+      return pts.join(' ');
+    }
+
+    function _renderDiceHexHoneycomb(activeColor) {
+      const host = document.getElementById('calm-dice-hex-standard');
+      if (!host) return;
+      const s = 8.4;
+      const dx = Math.sqrt(3) * s;
+      const dy = 1.5 * s;
+      const cx0 = 112;
+      const cy0 = 98;
+      const maxR = 6;
+      const cells = [];
+
+      for (let r = -maxR; r <= maxR; r++) {
+        const q1 = Math.max(-maxR, -r - maxR);
+        const q2 = Math.min(maxR, -r + maxR);
+        for (let q = q1; q <= q2; q++) {
+          const dist = Math.max(Math.abs(q), Math.abs(r), Math.abs(q + r));
+          const x = cx0 + dx * (q + r / 2);
+          const y = cy0 + dy * r;
+          let hex = '#ffffff';
+          if (dist > 0) {
+            const px = x - cx0;
+            const py = y - cy0;
+            const hue = ((Math.atan2(py, px) * 180) / Math.PI + 300) % 360;
+            const lightMap = [100, 88, 78, 67, 55, 42, 29];
+            const satMap = [0, 90, 93, 95, 96, 92, 86];
+            hex = _diceHslToHex(hue, satMap[dist] || 90, lightMap[dist] || 50);
+          }
+          cells.push({ x, y, r: s * 0.98, hex });
+        }
+      }
+
+      // Bottom White, 13-step Grayscale Honeycomb, and Black Hex (matching Office Standard palette)
+      cells.push({ x: 30, y: 218, r: 15.5, hex: '#ffffff' });
+      const topGrays = ['#ededed', '#d4d4d4', '#bababa', '#9e9e9e', '#828282', '#666666'];
+      const botGrays = ['#e0e0e0', '#c7c7c7', '#adadad', '#919191', '#757575', '#525252', '#262626'];
+      const gStart = 66;
+      const gStep = dx * 0.98;
+      topGrays.forEach((hex, idx) => {
+        cells.push({ x: gStart + gStep * (idx + 0.5), y: 211, r: s * 0.96, hex });
+      });
+      botGrays.forEach((hex, idx) => {
+        cells.push({ x: gStart + gStep * idx, y: 211 + dy * 0.96, r: s * 0.96, hex });
+      });
+      cells.push({ x: 194, y: 218, r: 15.5, hex: '#000000' });
+
+      const actNorm = String(activeColor || '').toLowerCase().trim();
+      let selectedCell = null;
+      const polyHtml = cells.map(c => {
+        const pts = _diceHexPts(c.x, c.y, c.r);
+        if (!selectedCell && c.hex.toLowerCase() === actNorm) selectedCell = c;
+        return `<polygon class="calm-hex-cell" points="${pts}" fill="${c.hex}" data-action="combat:pick-dice-palette-color" data-color="${c.hex}" data-color-name="${c.hex.toUpperCase()}"><title>${c.hex.toUpperCase()}</title></polygon>`;
+      }).join('');
+      const selOverlay = selectedCell
+        ? `<polygon class="calm-hex-ring" points="${_diceHexPts(selectedCell.x, selectedCell.y, selectedCell.r)}" /><polygon class="calm-hex-ring-inner" points="${_diceHexPts(selectedCell.x, selectedCell.y, Math.max(2, selectedCell.r - 1.2))}" />`
+        : '';
+      host.innerHTML = `<svg class="calm-hex-svg" viewBox="0 0 224 242" role="img" aria-label="Hexagonal color palette">${polyHtml}${selOverlay}</svg>`;
+    }
+
+    function _applyRoleColorValue(color) {
+      const clean = String(color || '').trim();
+      if (!/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(clean)) return false;
+      const role = _activeDiceColorRole || 'body';
+      if (role === 'body') {
+        try { if (typeof localStorage !== 'undefined') localStorage.setItem('dnd_dice_color', clean); } catch (err) {
+          if (typeof reportError === 'function') reportError('char_combat:pickDicePaletteColor', err);
+        }
+        document.documentElement.style.setProperty('--calm-dice-color', clean);
+        if (window.Dice3D && typeof window.Dice3D.setDiceColor === 'function') window.Dice3D.setDiceColor(clean);
+        updateDiceColorUI(clean);
+      } else if (role === 'edge' && window.Dice3D && typeof window.Dice3D.setEdgeColor === 'function') {
+        window.Dice3D.setEdgeColor(clean);
+        const cfg = typeof window.Dice3D.getConfig === 'function' ? window.Dice3D.getConfig() : null;
+        updateDiceColorUI((cfg && cfg.bodyColor) || '#851316');
+      } else if (role === 'text' && window.Dice3D && typeof window.Dice3D.setTextColor === 'function') {
+        window.Dice3D.setTextColor(clean);
+        const cfg = typeof window.Dice3D.getConfig === 'function' ? window.Dice3D.getConfig() : null;
+        updateDiceColorUI((cfg && cfg.bodyColor) || '#851316');
+      } else if (role === 'swirl' && window.Dice3D && typeof window.Dice3D.setSwirlColor === 'function') {
+        window.Dice3D.setSwirlColor(clean);
+      }
+      syncDiceCustomPopoverUI();
+      return true;
+    }
+
     function syncDiceCustomPopoverUI() {
       const cfg = (window.Dice3D && typeof window.Dice3D.getConfig === 'function')
         ? window.Dice3D.getConfig()
         : { material: 'obsidian', bodyColor: '#851316', swirlColor: '#072a36', edgeColor: '#f5a623', textColor: '#f5a623' };
 
+      const matKey = cfg.material || 'obsidian';
       const matSel = document.getElementById('dice-material-select');
-      if (matSel) matSel.value = cfg.material || 'obsidian';
+      if (matSel) matSel.value = matKey;
+      const matLbl = document.getElementById('calm-dice-material-label');
+      if (matLbl) matLbl.textContent = DICE_MATERIAL_SHORT_LABELS[matKey] || matKey;
+      document.querySelectorAll('#calm-dice-material-menu .calm-dice-mat-opt').forEach(btn => {
+        btn.classList.toggle('is-active', btn.getAttribute('data-material') === matKey);
+      });
+
       const bodyIn = document.getElementById('dice-custom-color-input');
       if (bodyIn && cfg.bodyColor) bodyIn.value = cfg.bodyColor;
       const edgeIn = document.getElementById('dice-edge-color-input');
@@ -14672,11 +15653,53 @@
       if (textIn && cfg.textColor) textIn.value = cfg.textColor;
       const swirlIn = document.getElementById('dice-swirl-color-input');
       if (swirlIn && cfg.swirlColor) swirlIn.value = cfg.swirlColor;
+
+      const dotMap = { body: cfg.bodyColor, edge: cfg.edgeColor, text: cfg.textColor, swirl: cfg.swirlColor };
+      Object.entries(dotMap).forEach(([role, col]) => {
+        const dot = document.getElementById(`dice-role-dot-${role}`);
+        if (dot && col) dot.style.backgroundColor = col;
+      });
+      if (_activeDiceColorRole === 'swirl' && matKey !== 'resin') _activeDiceColorRole = 'body';
+      document.querySelectorAll('#dice-color-popover .calm-dice-role-btn').forEach(btn => {
+        const isAct = btn.getAttribute('data-role') === _activeDiceColorRole;
+        btn.classList.toggle('is-active', isAct);
+        btn.setAttribute('aria-selected', isAct ? 'true' : 'false');
+      });
       const swirlWrap = document.getElementById('dice-swirl-color-wrap');
       if (swirlWrap) {
-        swirlWrap.classList.toggle('hidden', cfg.material !== 'resin');
-        swirlWrap.classList.toggle('flex', cfg.material === 'resin');
+        swirlWrap.classList.toggle('hidden', matKey !== 'resin');
       }
+
+      const activeCol = String(dotMap[_activeDiceColorRole] || '#851316');
+      const hexPanel = document.getElementById('calm-dice-hex-panel');
+      if (hexPanel) {
+        if (_diceHexPanelOpen) hexPanel.removeAttribute('hidden');
+        else hexPanel.setAttribute('hidden', '');
+      }
+      document.querySelectorAll('#calm-dice-hex-panel .calm-dice-hex-tab').forEach(tBtn => {
+        const isAct = tBtn.getAttribute('data-tab') === _diceHexTab;
+        tBtn.classList.toggle('is-active', isAct);
+        tBtn.setAttribute('aria-selected', isAct ? 'true' : 'false');
+      });
+      const stdPane = document.getElementById('calm-dice-hex-standard');
+      const cusPane = document.getElementById('calm-dice-hex-custom');
+      if (stdPane) {
+        if (_diceHexTab === 'standard') stdPane.removeAttribute('hidden');
+        else stdPane.setAttribute('hidden', '');
+      }
+      if (cusPane) {
+        if (_diceHexTab === 'custom') cusPane.removeAttribute('hidden');
+        else cusPane.setAttribute('hidden', '');
+      }
+      if (_diceHexPanelOpen && _diceHexTab === 'standard') {
+        _renderDiceHexHoneycomb(activeCol);
+      }
+      const natCol = document.getElementById('calm-dice-native-color');
+      const hexTxt = document.getElementById('calm-dice-hex-input');
+      const custPrev = document.getElementById('calm-dice-custom-preview');
+      if (natCol && /^#[0-9a-f]{6}$/i.test(activeCol)) natCol.value = activeCol;
+      if (hexTxt) hexTxt.value = activeCol.toUpperCase();
+      if (custPrev) custPrev.style.backgroundColor = activeCol;
     }
 
     function selectDiceMaterial(materialId) {
@@ -14706,6 +15729,9 @@
           savedColor = localStorage.getItem('dnd_dice_color') || (window.Dice3D && typeof window.Dice3D.getDiceColor === 'function' ? window.Dice3D.getDiceColor() : '#851316');
         }
       } catch (e) { reportError('char_combat:initDiceColor', e); }
+      if (typeof document !== 'undefined' && document.documentElement) {
+        document.documentElement.style.setProperty('--calm-dice-color', savedColor);
+      }
       if (window.Dice3D && typeof window.Dice3D.setDiceColor === 'function') {
         window.Dice3D.setDiceColor(savedColor);
       }
@@ -14757,6 +15783,12 @@
     }
 
     function rollDicePool() {
+      const customInp = document.getElementById('dice-custom-formula-input');
+      if (customInp && customInp.value.trim()) {
+        rollCustomFormula();
+        return;
+      }
+
       const mod = parseInt(document.getElementById('dice-pool-mod')?.value) || 0;
       const parts = [];
       const dice3dList = [];
@@ -15463,22 +16495,37 @@
       const d20 = Math.floor(Math.random() * 20) + 1;
       const total = d20 + totalMod;
       const formulaStr = `1d20 ${totalMod >= 0 ? '+' : '-'}${Math.abs(totalMod)}`;
+      const titleLbl = /combat|maneuver|initiative|check/i.test(String(subtitle || ''))
+        ? `${skillName} Check`
+        : `${skillName} Skill Check`;
+      const breakdownStr = `1d20 [${d20}] ${totalMod >= 0 ? '+' : '-'} ${Math.abs(totalMod)}${subtitle ? ` (${subtitle})` : ''}`;
 
       const showResult = () => {
         addDiceHistoryEntry({
           icon: getD20IconSvg('w-5 h-5 text-amber-400'),
-          title: `${skillName} Skill Check`,
+          title: titleLbl,
           formula: formulaStr,
-          breakdown: `1d20 [${d20}] ${totalMod >= 0 ? '+' : '-'} ${Math.abs(totalMod)}${subtitle ? ` (${subtitle})` : ''}`,
+          breakdown: breakdownStr,
           total: total,
           isCrit: d20 === 20
         });
+        if (window.Sheet && window.Sheet.results && typeof window.Sheet.results.publish === 'function') {
+          window.Sheet.results.publish({
+            kind: 'skill',
+            title: titleLbl,
+            summary: `${total}`,
+            total: String(total),
+            isCrit: d20 === 20,
+            formula: formulaStr,
+            breakdown: breakdownStr
+          });
+        }
       };
 
       if (window.Dice3D && typeof Dice3D.roll === 'function') {
         showDiceTopToast({
           icon: getD20IconSvg('w-6 h-6 text-amber-400'),
-          title: `${skillName} Skill Check`,
+          title: titleLbl,
           breakdown: `Rolling dice... [${formulaStr}]`,
           total: '...'
         }, { toastId: 'dice-roll-active-toast', autoDismiss: false });
@@ -16920,7 +17967,7 @@
         if (data.modId) adjustArmedHeightenLevel(data.modId, Number(data.delta || 0), event);
       });
       Actions.register('combat:confirm-spell-on-weapon', (el, data, event) => {
-        if (data.weaponName !== undefined) confirmSpellCastOnWeapon(data.weaponName);
+        if (data.weaponName !== undefined) confirmSpellCastOnWeapon(data.weaponName, data.weaponId || null);
       });
       Actions.register('combat:open-inventory-weapon-compendium', (el, data, event) => {
         toggleSrdSpotlight(false);
@@ -16980,6 +18027,33 @@
       });
       Actions.register('combat:roll-companion-tactical', (el, data, event) => {
         if (data.tactical) rollCompanionTactical(data.tactical);
+      });
+      Actions.register('combat:roll-companion-check', (el, data, event) => {
+        const comp = typeof getActiveCombatCompanion === 'function' ? getActiveCombatCompanion() : null;
+        const compName = comp?.name || 'Companion';
+        const label = String((data && data.label) || 'Check');
+        const kind = String((data && data.kind) || 'check');
+        const bonus = Number(data && data.bonus) || 0;
+        const d20 = Math.floor(Math.random() * 20) + 1;
+        const total = d20 + bonus;
+        const icon = kind === 'init' ? '⚡' : (kind === 'save' ? '🛡️' : '🐾');
+        const emitToast = () => {
+          if (typeof showDiceTopToast === 'function') {
+            const escName = typeof UI !== 'undefined' && typeof UI.escapeHtml === 'function' ? UI.escapeHtml(compName) : compName;
+            const escLbl = typeof UI !== 'undefined' && typeof UI.escapeHtml === 'function' ? UI.escapeHtml(label) : label;
+            showDiceTopToast({
+              icon,
+              title: `${escName} ${escLbl}`,
+              breakdown: `d20: ${d20} ${bonus >= 0 ? '+ ' + bonus : '- ' + Math.abs(bonus)}`,
+              total
+            });
+          }
+        };
+        if (window.Dice3D && typeof window.Dice3D.roll === 'function') {
+          window.Dice3D.roll([{ type: 'd20', value: d20 }], emitToast);
+        } else {
+          emitToast();
+        }
       });
       Actions.register('combat:open-wild-shape-modal', (el, data, event) => {
         openWildShapeModal();
@@ -17082,6 +18156,10 @@
       Actions.register('combat:save-formula-template', (el, data, event) => {
         if (typeof saveCurrentFormulaTemplate === 'function') saveCurrentFormulaTemplate();
       });
+      Actions.register('combat:toggle-formula-help', (el, data, event) => {
+        const box = document.getElementById('dice-formula-help-box');
+        if (box) box.classList.toggle('hidden');
+      });
       Actions.register('combat:clear-dice-history', (el, data, event) => {
         if (typeof clearDiceHistory === 'function') clearDiceHistory();
       });
@@ -17100,12 +18178,16 @@
         if (el && el.value && window.Dice3D && typeof window.Dice3D.setEdgeColor === 'function') {
           window.Dice3D.setEdgeColor(el.value);
           syncDiceCustomPopoverUI();
+          const cfg = typeof window.Dice3D.getConfig === 'function' ? window.Dice3D.getConfig() : null;
+          updateDiceColorUI((cfg && cfg.bodyColor) || '#851316');
         }
       });
       Actions.register('combat:select-dice-text-color', (el, data, event) => {
         if (el && el.value && window.Dice3D && typeof window.Dice3D.setTextColor === 'function') {
           window.Dice3D.setTextColor(el.value);
           syncDiceCustomPopoverUI();
+          const cfg = typeof window.Dice3D.getConfig === 'function' ? window.Dice3D.getConfig() : null;
+          updateDiceColorUI((cfg && cfg.bodyColor) || '#851316');
         }
       });
       Actions.register('combat:select-dice-swirl-color', (el, data, event) => {
@@ -17113,6 +18195,59 @@
           window.Dice3D.setSwirlColor(el.value);
           syncDiceCustomPopoverUI();
         }
+      });
+      Actions.register('combat:toggle-dice-material-menu', (el, data, event) => {
+        bindDiceMaterialDismiss();
+        const menu = document.getElementById('calm-dice-material-menu');
+        const btn = document.getElementById('calm-dice-material-btn');
+        if (!menu) return;
+        const willShow = menu.hasAttribute('hidden');
+        if (willShow) menu.removeAttribute('hidden');
+        else menu.setAttribute('hidden', '');
+        if (btn) btn.setAttribute('aria-expanded', willShow ? 'true' : 'false');
+      });
+      Actions.register('combat:pick-dice-material', (el, data, event) => {
+        const mat = data && data.material;
+        if (mat && typeof selectDiceMaterial === 'function') selectDiceMaterial(mat);
+        closeDiceMaterialMenu();
+      });
+      Actions.register('combat:dice-color-role', (el, data, event) => {
+        const role = data && data.role;
+        if (role && ['body', 'edge', 'text', 'swirl'].includes(role)) {
+          if (_diceHexPanelOpen && _activeDiceColorRole === role) {
+            _diceHexPanelOpen = false;
+          } else {
+            _activeDiceColorRole = role;
+            _diceHexPanelOpen = true;
+          }
+          syncDiceCustomPopoverUI();
+        }
+      });
+      Actions.register('combat:dice-picker-tab', (el, data, event) => {
+        const tab = data && data.tab;
+        if (tab === 'standard' || tab === 'custom') {
+          _diceHexTab = tab;
+          syncDiceCustomPopoverUI();
+        }
+      });
+      Actions.register('combat:close-dice-hex-panel', (el, data, event) => {
+        _diceHexPanelOpen = false;
+        syncDiceCustomPopoverUI();
+      });
+      Actions.register('combat:dice-custom-color-input', (el, data, event) => {
+        if (el && el.value) _applyRoleColorValue(el.value);
+      });
+      Actions.register('combat:apply-dice-custom-hex', (el, data, event) => {
+        const inp = document.getElementById('calm-dice-hex-input');
+        let val = inp ? String(inp.value || '').trim() : '';
+        if (val && !val.startsWith('#')) val = `#${val}`;
+        if (!_applyRoleColorValue(val) && typeof showToast === 'function') {
+          showToast('Enter a valid hex color (e.g. #851316).', 'error');
+        }
+      });
+      Actions.register('combat:pick-dice-palette-color', (el, data, event) => {
+        const color = (data && data.color) || (el && el.getAttribute && el.getAttribute('data-color')) || '#851316';
+        _applyRoleColorValue(color);
       });
       Actions.register('combat:spotlight-sample', (el, data, event) => {
         if (data && data.sample && typeof setSpotlightTerminalSample === 'function') {
@@ -17136,7 +18271,10 @@
         undoLastTerminalAction();
       });
       Actions.register('combat:custom-formula-keydown', (el, data, event) => {
-        if (event && event.key === 'Enter') rollCustomFormula();
+        if (event && event.key === 'Enter' && !event.shiftKey) {
+          event.preventDefault();
+          rollCustomFormula();
+        }
       });
       Actions.register('combat:hide-spell-tooltip', (el, data, event) => {
         hideSpellHoverTooltip();
@@ -17486,6 +18624,18 @@
         if (typeof updateCombatModifierHoverTooltipPos === 'function') {
           updateCombatModifierHoverTooltipPos(e);
         }
+      });
+    }
+
+    if (window.CalmModals && typeof window.CalmModals.registerBridge === 'function') {
+      window.CalmModals.registerBridge('combat', {
+        getActiveFormView: () => getCombatActiveFormView(),
+        assumeWildShape: (monsterId, monsterName) => assumeWildShapeForm(monsterId, monsterName),
+        getAvailableSpellSlotSources: (onlyActive) => getAvailableSpellSlotSources(onlyActive),
+        getSpellsKnownQuota: (lvl) => getSpellsKnownQuota(lvl),
+        getInitiatorInfo: () => getInitiatorInfo(),
+        getCurrentModalSlotSource: () => window.currentSpellSlotsModalSource || 'spontaneous',
+        switchModalSlotSource: (k) => switchModalSlotSource(k)
       });
     }
 

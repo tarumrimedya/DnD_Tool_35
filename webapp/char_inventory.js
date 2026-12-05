@@ -4,7 +4,11 @@
     // ====================================================
     // CUSTOM SKILL MODAL & TEMPLATE LOGIC
     // ====================================================
-    function openCustomSkillModal() {
+    function openCustomSkillModal(opts = null) {
+      if (!(opts && opts.forceLegacy) && window.CalmModals && typeof window.CalmModals.isCalmActive === 'function' && window.CalmModals.isCalmActive() && typeof window.CalmModals.openCustomSkillModal === 'function') {
+        window.CalmModals.openCustomSkillModal();
+        return;
+      }
       const modal = document.getElementById('custom-skill-modal');
       if (!modal) return;
       const tSel = document.getElementById('csk-template-select');
@@ -318,7 +322,9 @@
       let localSkillCtx = null;
       displayItems.forEach(item => {
         const statMod = RuleEngine.getAbilityMod(character.abilities?.[item.stat] || 10);
-        const acpVal = item.acp ? Math.min(0, Number(character.acBreakdown?.acp) || 0) : 0;
+        const acpVal = (typeof RuleEngine !== 'undefined' && typeof RuleEngine.computeSkillAcp === 'function')
+          ? RuleEngine.computeSkillAcp(item, character)
+          : (item.acp ? Math.min(0, Number(character.acBreakdown?.acp) || 0) : 0);
 
         // Scope & Stacking Aware Item/Buff Bonus Calculation (Single-Pass Pre-Derived via sheet.skillsBonusMap)
         const evalSkillObj = (precomputedSkillMap && precomputedSkillMap[item.key])
@@ -1391,8 +1397,9 @@
       if (!character) return;
       syncInventoryStore();
       // Build spellLookup for enabled Morning Routines so the pure store reducer has full V3 spell specs
+      const autoRunPref = character?.spellcasting?.autoRunMorningRoutine !== false;
       const routineSpellLookup = {};
-      const routines = Array.isArray(character?.spellcasting?.routines) ? character.spellcasting.routines : [];
+      const routines = autoRunPref && Array.isArray(character?.spellcasting?.routines) ? character.spellcasting.routines : [];
       routines.forEach(r => {
         if (!r || r.enabled === false || r.autoCastOnLongRest === false) return;
         const found = (typeof RuleEngine !== 'undefined' && RuleEngine.getMasterDbEntry)
@@ -1402,20 +1409,25 @@
       });
       CharStore.dispatch({
         type: 'hud/longRest',
-        payload: { isFullHeal: Boolean(isFullHeal), runMorningRoutine: true, routineSpellLookup },
+        payload: { isFullHeal: Boolean(isFullHeal), runMorningRoutine: autoRunPref, routineSpellLookup },
         meta: { label: isFullHeal ? 'Long Rest (Full Recovery)' : 'Long Rest (8h Natural Healing)' }
       });
       const out = (typeof CharStore.getLastOutcome === 'function' ? CharStore.getLastOutcome() : null) || {};
+      const isCalmOwned = Boolean(typeof window !== 'undefined' && window.Sheet && window.Sheet.regions && window.Sheet.regions.owns('combat'));
       if (typeof renderActionEconomy === 'function') {
         renderActionEconomy();
       }
-      if (typeof renderHUD === 'function') {
-        try { renderHUD({ skipRecompute: true }); } catch (e) { console.warn('renderHUD immediate rest error:', e); }
+      if (!isCalmOwned) {
+        if (typeof renderHUD === 'function') {
+          try { renderHUD({ skipRecompute: true }); } catch (e) { console.warn('renderHUD immediate rest error:', e); }
+        }
+        try { updateRoundDisplays(); } catch (e) { console.warn('updateRoundDisplays error in rest:', e); }
+        try { if (typeof renderManeuvers === 'function') renderManeuvers(); } catch (e) { console.warn('renderManeuvers error in rest:', e); }
+        try { if (typeof renderSpellSlots === 'function') renderSpellSlots(); } catch (e) { console.warn('renderSpellSlots error in rest:', e); }
+        try { renderAll({ skipRecompute: true }); } catch (e) { console.warn('renderAll error in rest:', e); }
+      } else {
+        try { renderAll({ allTabs: false, skipRecompute: true }); } catch (e) { console.warn('renderAll error in rest:', e); }
       }
-      try { updateRoundDisplays(); } catch (e) { console.warn('updateRoundDisplays error in rest:', e); }
-      try { if (typeof renderManeuvers === 'function') renderManeuvers(); } catch (e) { console.warn('renderManeuvers error in rest:', e); }
-      try { if (typeof renderSpellSlots === 'function') renderSpellSlots(); } catch (e) { console.warn('renderSpellSlots error in rest:', e); }
-      try { renderAll({ skipRecompute: true }); } catch (e) { console.warn('renderAll error in rest:', e); }
 
       const maxHp = Number(out.maxHp ?? character.hp?.max) || (Number(character.level || 1) * 10) || 10;
       const curHp = Number(out.currentHp ?? character.hp?.current) || maxHp;
@@ -1426,7 +1438,14 @@
       const hasRingOfSustenance = Boolean(out.hasRingOfSustenance);
 
       const details = [];
-      details.push(isFullHeal ? `Full HP (${curHp}/${maxHp})` : `+${hpGain} HP Natural Healing (${curHp}/${maxHp})`);
+      if (isFullHeal) {
+        details.push(`Full HP (${curHp}/${maxHp})`);
+      } else if (hpGain === 0 && curHp >= maxHp) {
+        const naturalRate = Math.max(1, Number(character.level) || 1);
+        details.push(`HP Already Full (${curHp}/${maxHp} · RAW: +${naturalRate} HP/night)`);
+      } else {
+        details.push(`+${hpGain} HP Natural Healing (${curHp}/${maxHp})`);
+      }
       const totalReadyLong = (character.tomeOfBattle?.readiedManeuvers || []).filter(m => !m.expended).length;
       details.push(`All spells and ${totalReadyLong} maneuvers readied`);
       if (refreshedDailyItems > 0 || refreshedDailyFeats > 0) details.push(`${refreshedDailyItems + refreshedDailyFeats} Daily Item/Feat charges refreshed`);
@@ -1494,15 +1513,20 @@
         meta: { label: `Short Rest (${minutes} min)` }
       });
       const out = (typeof CharStore.getLastOutcome === 'function' ? CharStore.getLastOutcome() : null) || {};
+      const isCalmOwned = Boolean(typeof window !== 'undefined' && window.Sheet && window.Sheet.regions && window.Sheet.regions.owns('combat'));
       if (typeof renderActionEconomy === 'function') {
         renderActionEconomy();
       }
-      if (typeof renderHUD === 'function') {
-        try { renderHUD({ skipRecompute: true }); } catch (e) { console.warn('renderHUD immediate short rest error:', e); }
+      if (!isCalmOwned) {
+        if (typeof renderHUD === 'function') {
+          try { renderHUD({ skipRecompute: true }); } catch (e) { console.warn('renderHUD immediate short rest error:', e); }
+        }
+        try { updateRoundDisplays(); } catch (e) { console.warn('updateRoundDisplays error in short rest:', e); }
+        try { if (typeof renderManeuvers === 'function') renderManeuvers(); } catch (e) { console.warn('renderManeuvers error in short rest:', e); }
+        try { renderAll({ skipRecompute: true }); } catch (e) { console.warn('renderAll error in short rest:', e); }
+      } else {
+        try { renderAll({ allTabs: false, skipRecompute: true }); } catch (e) { console.warn('renderAll error in short rest:', e); }
       }
-      try { updateRoundDisplays(); } catch (e) { console.warn('updateRoundDisplays error in short rest:', e); }
-      try { if (typeof renderManeuvers === 'function') renderManeuvers(); } catch (e) { console.warn('renderManeuvers error in short rest:', e); }
-      try { renderAll({ skipRecompute: true }); } catch (e) { console.warn('renderAll error in short rest:', e); }
 
       const refreshedManeuvers = Number(out.refreshedManeuvers) || 0;
       const reReadiedCount = Number(out.reReadiedCount) || 0;
@@ -2095,9 +2119,10 @@
       });
 
       if (!Array.isArray(_buffSpotlightResults) || _buffSpotlightResults.length === 0) {
+        const wizIco = (window.RuleMaster && typeof window.RuleMaster.getWizardIconSvg === 'function') ? window.RuleMaster.getWizardIconSvg('rm-wiz-ico') : '🧙';
         dd.innerHTML = `
           <div class="p-3 text-xs text-slate-400 bg-slate-950 flex items-center justify-between gap-2">
-            <span>No local SRD match. Press <b>Enter</b> or click <b>✨ Craft with Rule Master</b> to query 3.5e books!</span>
+            <span>No local SRD match. Press <b>Enter</b> or click <b class="inline-flex items-center gap-1">${wizIco} Craft with Rule Master</b> to query 3.5e books!</span>
           </div>
         `;
         dd.classList.remove('hidden');
@@ -3209,11 +3234,25 @@
     }
 
     let _srdInitTriggeredForInventory = false;
+    function _isCalmInventoryOwned() {
+      return Boolean(typeof window !== 'undefined' && window.Sheet && window.Sheet.regions && window.Sheet.regions.owns('inventory'));
+    }
+
+    function _notifyCalmGearRender(onlySlots) {
+      if (typeof window !== 'undefined' && window.Sheet && window.Sheet.gear && typeof window.Sheet.gear.scheduleRender === 'function') {
+        window.Sheet.gear.scheduleRender(Array.isArray(onlySlots) && onlySlots.length > 0 ? { dirty: onlySlots } : undefined);
+      }
+    }
+
     // 🎒 INVENTORY, 14 BODY SLOTS & GEAR POOL (Madde 6 & 8)
     function renderInventory() {
       if (!character) return;
       if (!character.bodySlots) character.bodySlots = {};
       if (!character.gearPool) character.gearPool = [];
+      if (_isCalmInventoryOwned()) {
+        _notifyCalmGearRender();
+        return;
+      }
 
       if (!_srdInitTriggeredForInventory && window.SrdCompendium && typeof window.SrdCompendium.init === 'function') {
         if (typeof window.SrdCompendium.isReady !== 'function' || !window.SrdCompendium.isReady()) {
@@ -3740,10 +3779,14 @@
             imgEl.setAttribute('href', src);
             imgEl.setAttribute('xlink:href', src);
           }
+          _notifyCalmGearRender(['bodySlots']);
         }
       };
       s.onerror = () => { _heroSilhouetteScriptLoading = false; };
       document.head.appendChild(s);
+    }
+    if (typeof window !== 'undefined' && window.Sheet) {
+      window.Sheet.ensureHeroSilhouetteLoaded = ensureHeroSilhouetteLoaded;
     }
 
     function getSilhouetteImageSrc(charObj) {
@@ -4249,37 +4292,22 @@
     }
 
     function renderItemInlineChoiceSelectHtml(itemObj, locationKind, refKey) {
-      if (!itemObj || typeof itemObj !== 'object') return '';
-      let chArr = Array.isArray(itemObj.choices) && itemObj.choices.length > 0 ? itemObj.choices : null;
-      if (!chArr && window.SrdCompendium && typeof window.SrdCompendium.getById === 'function') {
-        const baseRec = (itemObj.baseItemId && window.SrdCompendium.getById(itemObj.baseItemId))
-          || (itemObj.id && window.SrdCompendium.getById(itemObj.id))
-          || (itemObj.masterDbName && typeof window.SrdCompendium.getByName === 'function' ? window.SrdCompendium.getByName(itemObj.masterDbName) : null);
-        if (baseRec && Array.isArray(baseRec.choices) && baseRec.choices.length > 0) chArr = baseRec.choices;
+      if (typeof window !== 'undefined' && window.UI && window.UI.Calm && typeof window.UI.Calm.renderItemChoiceSelect === 'function') {
+        return window.UI.Calm.renderItemChoiceSelect(itemObj, locationKind, refKey, {
+          doc: typeof character !== 'undefined' ? character : null,
+          variant: 'classic'
+        });
       }
-      const ch0 = chArr && chArr[0];
-      if (!ch0 || !Array.isArray(ch0.options) || ch0.options.length === 0) return '';
-      let opts = ch0.options.slice();
-      if (ch0.key === 'skill' && typeof character !== 'undefined' && Array.isArray(character?.skills) && character.skills.length > 0) {
-        const skSet = new Set(opts);
-        character.skills.forEach(sk => { if (sk && sk.name) skSet.add(sk.name); });
-        opts = Array.from(skSet).sort((a, b) => a.localeCompare(b));
-      }
-      const curVal = itemObj.chosenOption || itemObj.choice || ch0.value || '';
-      return `
-        <div class="inline-flex items-center gap-1 mt-0.5" data-action="inventory:noop-stop">
-          <span class="text-[10px] font-bold text-amber-300">${UI.escapeHtml(ch0.label || 'Choice')}:</span>
-          <select data-change-action="inventory:set-item-choice" data-loc="${UI.escapeAttr(locationKind)}" data-ref="${UI.escapeAttr(refKey)}" class="h-5 bg-slate-950 border border-amber-600/60 rounded px-1.5 text-[10px] text-white font-bold cursor-pointer focus:outline-none">
-            <option value="">-- Select --</option>
-            ${opts.map(o => `<option value="${UI.escapeAttr(o)}" ${String(curVal).toLowerCase() === String(o).toLowerCase() ? 'selected' : ''}>${UI.escapeHtml(o)}</option>`).join('')}
-          </select>
-        </div>
-      `;
+      return '';
     }
 
     function renderBodySlotsSilhouette() {
       if (!character) return;
       if (!character.bodySlots) character.bodySlots = {};
+      if (_isCalmInventoryOwned()) {
+        _notifyCalmGearRender();
+        return;
+      }
 
       // Make sure the weapon sets exist before the slots render
       if (typeof ensureWeaponSetsData === 'function') {
@@ -4556,6 +4584,10 @@
     // 👑 BODY SLOT QUICK EQUIP MODAL
     // ====================================================
     function openSlotEquipModal(slotKey) {
+      if (window.CalmModals && window.CalmModals.isCalmActive()) {
+        window.CalmModals.openSlotEquipModal(slotKey);
+        return;
+      }
       _currentEquipSlotKey = slotKey;
       const modal = document.getElementById('slot-equip-modal');
       const def = BODY_SLOT_DEFS.find(d => d.key === slotKey);
@@ -4574,6 +4606,9 @@
     }
 
     function closeSlotEquipModal() {
+      if (window.CalmModals && typeof window.CalmModals.close === 'function') {
+        window.CalmModals.close('calm-modal-slot-equip');
+      }
       const modal = document.getElementById('slot-equip-modal');
       if (modal) modal.classList.add('hidden');
       _currentEquipSlotKey = null;
@@ -4747,6 +4782,10 @@
     }
 
     function renderCompanionGearView() {
+      if (_isCalmInventoryOwned()) {
+        _notifyCalmGearRender();
+        return;
+      }
       const container = document.getElementById('body-slots-companion-view');
       if (!container) return;
 
@@ -4970,6 +5009,10 @@
     }
 
     function openCompanionEquipModal(slotKey) {
+      if (window.CalmModals && window.CalmModals.isCalmActive()) {
+        window.CalmModals.openSlotEquipModal(slotKey, { companion: true });
+        return;
+      }
       _activeCompanionEquipSlotKey = slotKey;
       const modal = ensureCompanionEquipModalDom();
       const def = COMPANION_SLOT_DEFS.find(d => d.key === slotKey) || { key: slotKey, name: slotKey, icon: '🐾' };
@@ -4992,6 +5035,9 @@
     }
 
     function closeCompanionEquipModal() {
+      if (window.CalmModals && typeof window.CalmModals.close === 'function') {
+        window.CalmModals.close('calm-modal-slot-equip');
+      }
       const modal = document.getElementById('companion-equip-modal');
       if (modal) modal.classList.add('hidden');
       _activeCompanionEquipSlotKey = null;
@@ -5143,8 +5189,8 @@
                 breakdown: `Main-hand "${mh.name}" is a two-handed weapon. Off-hand cannot be activated.`,
                 icon: '⚠️'
               });
-            } else {
-              alert(`⚠️ Your main-hand weapon "${mh.name}" is Two-Handed!\n\nYou cannot activate an off-hand weapon or shield simultaneously without 'Monkey Grip'.`);
+            } else if (typeof showToast === 'function') {
+              showToast(`Main-hand "${mh.name}" is Two-Handed! Off-hand cannot be activated without Monkey Grip.`, 'warning', { wrap: true });
             }
             return;
           }
@@ -5155,7 +5201,22 @@
           payload: { slotKey },
           meta: { label: `Toggle Body Slot (${slotKey})` }
         });
-        renderAll({ skipRecompute: true });
+        const regions = window.Sheet && window.Sheet.regions;
+        const calmOwnsInv = Boolean(regions && typeof regions.owns === 'function' && regions.owns('inventory'));
+        const calmOwnsCombat = Boolean(regions && typeof regions.owns === 'function' && regions.owns('combat'));
+        if (calmOwnsInv) {
+          if (!calmOwnsCombat) {
+            try { renderWeaponSetsUI(); } catch (e) { reportError('char_inventory:toggleSlotActive:sets', e); }
+            try { recalculateOffense(); } catch (e) { reportError('char_inventory:toggleSlotActive:offense', e); }
+          }
+          if (window.Sheet && window.Sheet.bus && typeof window.Sheet.bus.emit === 'function') {
+            window.Sheet.bus.emit(['inventory', 'abilities', 'defense', 'saves', 'combat', 'effects'], { source: 'inventory:toggleSlotActive', slotKey });
+          }
+        } else {
+          try { renderWeaponSetsUI(); } catch (e) { reportError('char_inventory:toggleSlotActive:sets', e); }
+          try { recalculateOffense(); } catch (e) { reportError('char_inventory:toggleSlotActive:offense', e); }
+          renderAll({ skipRecompute: true });
+        }
       }
     }
 
@@ -5674,6 +5735,10 @@
 
     // Render Gear Pool Table (Madde 6 & 8)
     function renderGearPoolTable() {
+      if (_isCalmInventoryOwned()) {
+        _notifyCalmGearRender();
+        return;
+      }
       const tbody = document.getElementById('gear-pool-tbody');
       if (!tbody) return;
       tbody.innerHTML = '';
@@ -5818,8 +5883,8 @@
             breakdown: `"${item.name}" does not occupy a body slot (used from backpack/belt).`,
             icon: '🎒'
           });
-        } else {
-          alert(`⚠️ "${item.name}" (Consumable / Scroll / Slotless Item) does not occupy a wearable body slot!\n\nIt is carried in your backpack or belt and can be used or consumed directly.`);
+        } else if (typeof showToast === 'function') {
+          showToast(`"${item.name}" is consumable/slotless and carried in backpack or belt.`, 'warning', { wrap: true });
         }
         return;
       }
@@ -5924,8 +5989,8 @@
             breakdown: `Could not determine a valid body slot for "${item.name}".`,
             icon: '⚠️'
           });
-        } else {
-          alert(`⚠️ Could not determine a valid D&D 3.5e body slot for "${item.name}".\n\nPlease check the item's "Slot" field (Head, Torso, Boots, etc.).`);
+        } else if (typeof showToast === 'function') {
+          showToast(`Could not determine a valid D&D 3.5e body slot for "${item.name}".`, 'warning', { wrap: true });
         }
         return;
       }
@@ -5944,8 +6009,8 @@
               breakdown: `"${item.name}" cannot be equipped in ${def?.trName || targetSlotKeyOverride}.`,
               icon: '⚠️'
             });
-          } else {
-            alert(`⚠️ "${item.name}" cannot be equipped in ${def?.trName || targetSlotKeyOverride}!\n\nD&D 3.5e RAW Rule: Valid slot for this item is '${validSlot || 'None'}'.`);
+          } else if (typeof showToast === 'function') {
+            showToast(`"${item.name}" cannot be equipped in ${def?.trName || targetSlotKeyOverride}. Valid slot: ${validSlot || 'None'}.`, 'warning', { wrap: true });
           }
           return;
         }
@@ -6356,6 +6421,10 @@
     }
 
     function openAddPoolItemModal() {
+      if (window.CalmModals && window.CalmModals.isCalmActive()) {
+        window.CalmModals.openAddItemModal();
+        return;
+      }
       const useDrawer = Boolean(window.DnDUI && typeof window.DnDUI.openCompendiumDrawer === 'function');
       resetAddPoolCustomTabForm(useDrawer);
 
@@ -6377,6 +6446,9 @@
     }
 
     function closeAddPoolItemModal() {
+      if (window.CalmModals && typeof window.CalmModals.close === 'function') {
+        window.CalmModals.close('calm-modal-add-item');
+      }
       const modal = document.getElementById('add-pool-item-modal');
       if (modal) modal.classList.add('hidden');
       if (window.DnDUI && typeof window.DnDUI.closeCompendiumDrawer === 'function') {
@@ -6740,11 +6812,12 @@
 
       // MATCHES FOUND IN SRD + MASTER DB
       const ownedSet = getOwnedItemNamesSet();
+      const wizIco = (window.RuleMaster && typeof window.RuleMaster.getWizardIconSvg === 'function') ? window.RuleMaster.getWizardIconSvg('rm-wiz-ico') : '🧙';
       let html = `
         <div class="flex items-center justify-between text-[11px] text-slate-400 font-bold px-1 mb-1">
           <span>Spotlight Results (${matches.length} items found):</span>
           <button type="button" data-action="inventory:search-ai-pool-item" data-query="${escapedQ}" class="text-amber-400 hover:text-amber-300 underline flex items-center gap-1 font-semibold">
-            <span>🔮 Craft with Rule Master</span>
+            ${wizIco}<span>Craft with Rule Master</span>
           </button>
         </div>
         <div class="space-y-2">
@@ -6752,7 +6825,7 @@
         </div>
         <div class="text-center pt-1">
           <button type="button" data-action="inventory:search-ai-pool-item" data-query="${escapedQ}" class="text-xs text-amber-300 hover:text-amber-200 bg-slate-900 hover:bg-slate-800 border border-amber-500/40 rounded-lg px-3 py-1.5 transition inline-flex items-center gap-1.5 shadow">
-            <span>✨</span>
+            ${wizIco}
             <span>Not what you're looking for? <strong>Craft "${escapedQ}" with Rule Master</strong></span>
           </button>
         </div>
@@ -6782,8 +6855,9 @@
         return;
       }
 
+      const calmAiOpen = Boolean(window.CalmModals && typeof window.CalmModals.isOpen === 'function' && window.CalmModals.isOpen('calm-modal-add-item'));
       const resultsBox = document.getElementById('pool-search-results-box');
-      if (!resultsBox) return;
+      if (!resultsBox && !calmAiOpen) return;
 
       if (typeof SrdCompendium !== 'undefined' && typeof SrdCompendium.ensureTypesLoaded === 'function') {
         try { await SrdCompendium.ensureTypesLoaded(['Spell', 'Weapon', 'Armor', 'Equipment']); } catch (e) { reportError('char_inventory:ensureTypesLoaded', e); }
@@ -6791,6 +6865,10 @@
 
       const stageAndRenderAiPoolEntries = (entries) => {
         window._poolCurrentAiEntries = entries;
+        if (calmAiOpen && window.CalmModals && typeof window.CalmModals.setAddItemAiState === 'function') {
+          window.CalmModals.setAddItemAiState('results', entries);
+          return;
+        }
         renderAiPoolResultCards(entries, q);
       };
 
@@ -6810,8 +6888,11 @@
         return;
       }
 
-      // Render loading state with spinner and active status text
-      resultsBox.innerHTML = `
+      if (calmAiOpen && window.CalmModals && typeof window.CalmModals.setAddItemAiState === 'function') {
+        window.CalmModals.setAddItemAiState('loading');
+      } else if (resultsBox) {
+        // Render loading state with spinner and active status text
+        resultsBox.innerHTML = `
         <div class="p-5 bg-slate-950/90 border border-purple-500/50 rounded-xl text-center space-y-2.5 shadow-2xl">
           <div class="inline-block w-7 h-7 border-2 border-purple-400 border-t-transparent rounded-full animate-spin"></div>
           <div class="text-xs font-bold text-purple-200">✨ Rule Master crafting D&D 3.5e RAW data...</div>
@@ -6821,6 +6902,7 @@
           <p class="text-[10px] text-slate-500">Scanning PHB, DMG, Magic Item Compendium, and splatbooks for item statistics and modifiers.</p>
         </div>
       `;
+      }
 
       const statusEl = document.getElementById('pool-ai-status-text');
 
@@ -6838,7 +6920,11 @@
 
         stageAndRenderAiPoolEntries(RuleMaster.convertRowsToEntries(rows));
       } catch (err) {
-        resultsBox.innerHTML = `
+        if (calmAiOpen && window.CalmModals && typeof window.CalmModals.setAddItemAiState === 'function') {
+          window.CalmModals.setAddItemAiState('error', err.message || 'No response from API.');
+          return;
+        }
+        if (resultsBox) resultsBox.innerHTML = `
           <div class="p-4 bg-rose-950/50 border border-rose-800 rounded-xl space-y-2 text-rose-300">
             <div class="text-xs font-bold flex items-center gap-1.5">
               <span>⚠️</span>
@@ -7107,8 +7193,16 @@
       }
 
       saveStateToStorage(true);
+      syncInventoryStore();
+      if (window.CharStore && typeof window.CharStore.recompute === 'function') window.CharStore.recompute();
       renderInventory();
       renderConsumables();
+      if (window.Sheet && window.Sheet.bus && typeof window.Sheet.bus.emit === 'function') {
+        window.Sheet.bus.emit(['inventory', 'combat', 'effects'], { source: 'inventory:addPool' });
+      }
+      if (window.Sheet && window.Sheet.gear && typeof window.Sheet.gear.scheduleRender === 'function') {
+        window.Sheet.gear.scheduleRender();
+      }
 
       if (btnEl) {
         btnEl.innerHTML = attachedChildCount > 0 ? `<span>✅</span> <span>Added (+${attachedChildCount} Powers)</span>` : '<span>✅</span> <span>Added</span>';
@@ -7279,8 +7373,16 @@
       }
 
       saveStateToStorage(true);
+      syncInventoryStore();
+      if (window.CharStore && typeof window.CharStore.recompute === 'function') window.CharStore.recompute();
       renderInventory();
       renderConsumables();
+      if (window.Sheet && window.Sheet.bus && typeof window.Sheet.bus.emit === 'function') {
+        window.Sheet.bus.emit(['inventory', 'combat', 'effects'], { source: 'inventory:addPool' });
+      }
+      if (window.Sheet && window.Sheet.gear && typeof window.Sheet.gear.scheduleRender === 'function') {
+        window.Sheet.gear.scheduleRender();
+      }
 
       if (btnEl) {
         btnEl.innerHTML = attachedChildCount > 0 ? `<span>✅</span> <span>Added (+${attachedChildCount} Powers)</span>` : '<span>✅</span> <span>Added</span>';
@@ -7714,6 +7816,11 @@
     window.openForgeForSpotlightItem = openForgeForSpotlightItem;
 
     function openCharacterCompendiumDrawer(defaultCategory = 'all_gear') {
+      if (window.CalmModals && window.CalmModals.isCalmActive()) {
+        const catMap = { Armor: 'armor', Weapon: 'weapon', Consumable: 'potion', Crystal: 'crystal', Item: 'wondrous', all_gear: 'all' };
+        window.CalmModals.openAddItemModal({ category: catMap[defaultCategory] || 'all' });
+        return;
+      }
       resetAddPoolCustomTabForm();
       if (window.DnDUI && typeof window.DnDUI.openCompendiumDrawer === 'function') {
         window.DnDUI.openCompendiumDrawer({
@@ -7751,7 +7858,9 @@
         label: `Weapon Mode: ${wep.name}`,
         meta: { label: `Weapon Mode: ${wep.name}`, cloudSync: false }
       });
-      recalculateOffense();
+      if (!(typeof window !== 'undefined' && window.Sheet && window.Sheet.regions && window.Sheet.regions.owns('combat'))) {
+        recalculateOffense();
+      }
     }
 
     // ====================================================
@@ -8317,36 +8426,99 @@
         if (out && out.max !== undefined) remMax = out.max;
       }
 
+      if (typeof consumeActionEconomy === 'function') {
+        consumeActionEconomy(opt.action || item.action || 'standard', `${item.name}${opt.label ? ' (' + opt.label + ')' : ''}`);
+      }
+
       if (opt.dice) {
-        rollSpellOrManeuverFormula(opt.dice, `${item.name} (${opt.label})`, { name: item.name, effectType: opt.effectType || 'heal' });
+        if ((opt.effectType || 'heal') === 'heal' && typeof parseAndRollDiceFormula === 'function') {
+          const parsedHeal = parseAndRollDiceFormula(opt.dice);
+          if (parsedHeal) {
+            const healAmt = Math.max(0, Number(parsedHeal.grandTotal) || 0);
+            if (healAmt > 0 && typeof CharStore !== 'undefined' && typeof CharStore.dispatch === 'function') {
+              CharStore.dispatch({
+                type: 'hud/adjustHp',
+                payload: { mode: 'heal', amount: healAmt },
+                meta: { label: `${item.name} Heal (+${healAmt})`, cloudSync: false }
+              });
+            }
+            const diceSummary = parsedHeal.diceGroups.map(g => `${g.notation}: [${g.rolls.join(', ')}]`).join(' + ');
+            const breakdownStr = `${diceSummary || opt.dice} = +${healAmt} HP • Remaining: ${remCur}/${remMax} ${dc.unit || 'charges'}.`;
+            if (typeof addDiceHistoryEntry === 'function') {
+              addDiceHistoryEntry({
+                icon: '💚',
+                title: `${item.name} (${opt.label || 'Heal'})`,
+                formula: opt.dice,
+                breakdown: breakdownStr,
+                total: `+${healAmt} HP`
+              });
+            } else if (typeof showDiceTopToast === 'function') {
+              showDiceTopToast({
+                icon: '💚',
+                title: `${item.name} (${opt.label || 'Heal'})`,
+                breakdown: breakdownStr,
+                total: `+${healAmt} HP`
+              });
+            }
+            if (window.Sheet && window.Sheet.results && typeof window.Sheet.results.publish === 'function') {
+              window.Sheet.results.publish({
+                kind: 'heal',
+                title: `${item.name} (${opt.label || 'Heal'})`,
+                summary: `+${healAmt} HP`,
+                total: `+${healAmt} HP`,
+                formula: opt.dice,
+                breakdown: breakdownStr
+              });
+            }
+          } else {
+            rollSpellOrManeuverFormula(opt.dice, `${item.name} (${opt.label})`, { name: item.name, effectType: opt.effectType || 'heal' });
+          }
+        } else {
+          rollSpellOrManeuverFormula(opt.dice, `${item.name} (${opt.label})`, { name: item.name, effectType: opt.effectType || 'heal' });
+        }
       } else if (opt.type === 'haste') {
+        const bd = `Haste active for 1 round (+1 Attack, +1 Dodge AC, +30 ft Speed, +1 extra attack on Full Attack). Remaining: ${remCur}/${remMax} Rounds.`;
         showDiceTopToast({
           icon: '🏃',
           title: 'Boots of Speed Active!',
-          breakdown: `Haste active for 1 round (+1 Attack, +1 Dodge AC, +30 ft Speed, +1 extra attack on Full Attack). Remaining: ${remCur}/${remMax} Rounds.`,
+          breakdown: bd,
           total: '+1 Rd Haste'
         });
+        if (window.Sheet && window.Sheet.results && typeof window.Sheet.results.publish === 'function') {
+          window.Sheet.results.publish({ kind: 'buff', title: 'Boots of Speed Active!', summary: '+1 Rd Haste', total: '+1 Rd', breakdown: bd });
+        }
       } else if (opt.type === 'buff' && opt.buffName) {
+        const bd = `Applied to active buffs for 1 round. Remaining: ${remCur}/${remMax} ${dc.unit || 'charges'}.`;
         showDiceTopToast({
           icon: '⚡',
           title: `${opt.buffName} Active!`,
-          breakdown: `Applied to active buffs for 1 round. Remaining: ${remCur}/${remMax} ${dc.unit || 'charges'}.`,
+          breakdown: bd,
           total: 'Active'
         });
+        if (window.Sheet && window.Sheet.results && typeof window.Sheet.results.publish === 'function') {
+          window.Sheet.results.publish({ kind: 'buff', title: `${opt.buffName} Active!`, summary: '1 Rd Buff', total: 'Active', breakdown: bd });
+        }
       } else {
+        const bd = `${opt.label || opt.note || 'Spent 1 charge'}. Remaining: ${remCur}/${remMax} ${dc.unit || 'charges'}.`;
         showDiceTopToast({
           icon: '⚡',
           title: `Used ${item.name}!`,
-          breakdown: `${opt.label || opt.note || 'Spent 1 charge'}. Remaining: ${remCur}/${remMax} ${dc.unit || 'charges'}.`,
+          breakdown: bd,
           total: `${remCur}/${remMax}`
         });
+        if (window.Sheet && window.Sheet.results && typeof window.Sheet.results.publish === 'function') {
+          window.Sheet.results.publish({ kind: 'item', title: `Used ${item.name}`, summary: `${remCur}/${remMax}`, total: `${remCur}/${remMax}`, breakdown: bd });
+        }
       }
 
       renderAll({ skipRecompute: true });
-      renderAll();
     }
 
     function renderConsumables(containerOverride, sheetOverride) {
+      if (!containerOverride && !sheetOverride && _isCalmInventoryOwned()) {
+        _notifyCalmGearRender();
+        return '';
+      }
       const container = containerOverride || (typeof document !== 'undefined' ? document.getElementById('consumables-container') : null);
       if (!container && !sheetOverride) return '';
 
@@ -8785,7 +8957,9 @@
             RuleMaster.renderTable();
           }
           renderAll();
-          alert(`✅ Custom DB Import / Merge Complete!\n• Added: ${added} new entries\n• Updated: ${updated} existing entries\n• Total Character Custom DB: ${masterDb.length} entries`);
+          if (typeof showToast === 'function') {
+            showToast(`Custom DB Import Complete: +${added} new, ${updated} updated (${masterDb.length} total).`, 'success', { wrap: true });
+          }
         } catch (err) {
           showToast('Failed to parse Custom DB JSON file: ' + err.message, 'error', { wrap: true });
         } finally {
@@ -8911,7 +9085,9 @@
         console.warn('LocalStorage clear error:', e);
       }
 
-      alert("✅ All local data reset to factory defaults! Reloading page...");
+      if (typeof showToast === 'function') {
+        showToast('All local data reset to factory defaults. Reloading...', 'success');
+      }
       window.location.reload();
     }
 
@@ -9374,4 +9550,99 @@
       actionsApi.register('inventory:reset-to-clean-character', (el, data, event) => {
         resetToCleanCharacter();
       });
+
+      if (window.CalmModals && typeof window.CalmModals.registerBridge === 'function') {
+        window.CalmModals.registerBridge('inventory', {
+          getSlotDefs: () => BODY_SLOT_DEFS,
+          getCompanionSlotDefs: () => COMPANION_SLOT_DEFS,
+          getActiveCompanion: () => getActiveInventoryCompanion(),
+          getValidSlot: (it) => getValidSlotForItem(it),
+          isConsumableOrSlotless: (it) => isConsumableOrSlotless(it),
+          getUnifiedCatalog: () => getUnifiedEquipmentCatalog(),
+          getUnaddedItems: () => getMasterDbItemsNotInInventory(),
+          getOwnedNamesSet: () => getOwnedItemNamesSet(),
+          mapGearCategory: (it) => mapEntryToGearCategory(it),
+          matchesPoolCategory: (it, catKey) => itemMatchesPoolCategory(it, catKey),
+          cleanDesc: (raw) => cleanPoolItemDescription(raw),
+          isForgeEditable: (it) => isForgeEditableItem(it),
+          getProfWarning: (it) => getEquipmentProficiencyWarning(it),
+          equipPoolItem: (itemId, slotKey) => equipPoolItem(itemId, slotKey),
+          unequipSlot: (slotKey) => unequipSlot(slotKey),
+          equipCompanionItem: (itemId, slotKey) => equipItemToCompanion(itemId, slotKey),
+          unequipCompanionSlot: (slotKey) => unequipCompanionSlot(slotKey),
+          addPoolSpotlightItem: (idx) => addMasterDbItemDirectlyToPool(idx, null),
+          addAiPoolItem: (idx) => addAiItemToPoolAndDb(idx, null),
+          openForgeForPoolItem: (itemId) => openForgeForPoolItem(itemId),
+          openForgeForSpotlightItem: (idx, isAi) => openForgeForSpotlightItem(idx, isAi),
+          openForgeForSlotItem: (slotKey) => openForgeForSlotItem(slotKey),
+          openNewItemCrafter: (qName, catKey) => actionsApi.invoke('inventory:open-item-forge', { query: qName, category: catKey }),
+          searchAiPoolItem: (query) => searchAiForPoolItem(query),
+          getCategoryIcon: (cat) => getGearCategoryIcon(cat),
+          saveCustomSkillDirect: (payload) => {
+            if (!character || !payload || !String(payload.name || '').trim()) {
+              if (typeof showToast === 'function') showToast('Please enter a valid skill name.', 'error', { wrap: true });
+              return false;
+            }
+            const name = String(payload.name).trim();
+            if (typeof ensureAllSkills === 'function') ensureAllSkills(character);
+            const key = name.toLowerCase().replace(/[^a-z0-9]/g, '_');
+            const existing = (character.skills || []).find(s => s.key === key || (s.name || '').toLowerCase() === name.toLowerCase());
+            const isCoreMatch = (typeof DND35_CORE_SKILLS !== 'undefined' && Array.isArray(DND35_CORE_SKILLS) &&
+              DND35_CORE_SKILLS.some(c => c.key === key || String(c.name || '').toLowerCase() === name.toLowerCase())) ||
+              (existing && existing.isCustom !== true);
+            if (isCoreMatch) {
+              if (typeof showToast === 'function') {
+                showToast(`Cannot overwrite core skill "${(existing && existing.name) || name}". Adjust it in the Skills Matrix or choose another name.`, 'error', { wrap: true });
+              }
+              return false;
+            }
+            const stat = payload.stat || 'int';
+            let ranks = Math.max(0, parseInt(payload.ranks, 10) || 0);
+            const isClass = Boolean(payload.isClass);
+            const untrained = Boolean(payload.untrained);
+            const acp = Boolean(payload.acp);
+            const activeLvls = Array.isArray(character.levelProgression)
+              ? character.levelProgression.filter(r => r && r.active !== false).length
+              : 0;
+            const rhd = (typeof RuleEngine !== 'undefined' && typeof RuleEngine.getCharacterRacialHd === 'function')
+              ? RuleEngine.getCharacterRacialHd(character)
+              : 0;
+            const effLvl = Math.max(1, (activeLvls || Number(character.level) || 1) + rhd);
+            const maxRank = isClass ? (effLvl + 3) : Math.floor((effLvl + 3) / 2);
+            if (ranks > maxRank) {
+              ranks = maxRank;
+              if (typeof showToast === 'function') {
+                showToast(`Skill rank capped at ${maxRank} (Level ${effLvl} ${isClass ? 'Class' : 'Cross-Class'} max).`, 'warning', { wrap: true });
+              }
+            }
+            if (ranks > 0) {
+              const isMerged = character.settings?.mergeSkills !== false;
+              const totalPts = typeof calculateTotalSkillPoints === 'function' ? calculateTotalSkillPoints(character) : 0;
+              const spentPts = typeof calculateSpentSkillPoints === 'function' ? calculateSpentSkillPoints(character, isMerged) : 0;
+              const prevCost = existing ? (Number(existing.ranks) || 0) * (existing.isClass ? 1 : 2) : 0;
+              const nextCost = ranks * (isClass ? 1 : 2);
+              if ((spentPts - prevCost + nextCost) > totalPts) {
+                const avail = Math.max(0, totalPts - (spentPts - prevCost));
+                if (typeof showToast === 'function') {
+                  showToast(`Insufficient skill points! This rank requires ${nextCost} points, but only ${avail} remain. Starting rank set to 0.`, 'error', { wrap: true });
+                }
+                ranks = 0;
+              }
+            }
+            if (existing) {
+              Object.assign(existing, { name, stat, isClass, untrained, acp, ranks });
+            } else {
+              character.skills.push({ key, name, stat, ranks, misc: 0, acp, untrained, isClass, isCustom: true });
+            }
+            saveStateToStorage(true);
+            renderAll();
+            return true;
+          },
+          exportFullBackup: () => exportFullBundleJson(),
+          exportCharacter: () => exportCharacterJson(),
+          exportMasterDb: () => exportMasterDbJson(),
+          importBackupFile: (file) => handleJsonFileUpload({ target: { files: [file] } }),
+          openLegacyCustomSkill: () => openCustomSkillModal({ forceLegacy: true })
+        });
+      }
     })();

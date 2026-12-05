@@ -62,6 +62,15 @@ const CORE_FILES = [
   'rulesets/dnd35.js',
   'rule_engine.js',
   'char_store.js',
+  'sheet_shell.js',
+  'sheet_spine.js',
+  'sheet_play.js',
+  'sheet_prep.js',
+  'sheet_gear.js',
+  'sheet_build.js',
+  'sheet_modals.js',
+  'styles/sheet_shell.css',
+  'styles/hub_calm.css',
   'ui_components.js',
   'rule_master.js',
   'rule_master_ai_schema.json',
@@ -480,6 +489,12 @@ function main() {
     'char_inventory.js':  { inlineEvents: 0,   windowAssigns: 41 },
     'rule_engine.js':     { inlineEvents: 0,   windowAssigns: 1 },
     'char_store.js':      { inlineEvents: 0,   windowAssigns: 1 },
+    'sheet_shell.js':     { inlineEvents: 0,   windowAssigns: 1 },
+    'sheet_spine.js':     { inlineEvents: 0,   windowAssigns: 0 },
+    'sheet_play.js':      { inlineEvents: 0,   windowAssigns: 0 },
+    'sheet_prep.js':      { inlineEvents: 0,   windowAssigns: 0 },
+    'sheet_gear.js':      { inlineEvents: 0,   windowAssigns: 0 },
+    'sheet_build.js':     { inlineEvents: 0,   windowAssigns: 0 },
     'ui_components.js':   { inlineEvents: 0,   windowAssigns: 2 },
     'rule_master.js':     { inlineEvents: 0,   windowAssigns: 1 },
     'ui_shared.js':       { inlineEvents: 0,   windowAssigns: 0 },
@@ -533,8 +548,8 @@ function main() {
   }
 
   // 6c. Delegated Action Registration Completeness Gate (index.html + hub.html + modules)
-  const ACTION_PRODUCER_FILES = ['index.html', 'char_hud.js', 'char_combat.js', 'char_spells.js', 'char_progression.js', 'char_inventory.js', 'rule_master.js', 'hub.html', 'hub_notes.js', 'ui_shared.js', 'supabase_auth.js'];
-  const ACTION_REGISTRY_FILES = ['ui_components.js', 'char_hud.js', 'char_combat.js', 'char_spells.js', 'char_progression.js', 'char_inventory.js', 'char_store.js', 'rule_master.js', 'hub.html', 'hub_dice.js', 'hub_notes.js', 'ui_shared.js', 'supabase_auth.js'];
+  const ACTION_PRODUCER_FILES = ['index.html', 'sheet_spine.js', 'sheet_play.js', 'sheet_gear.js', 'char_hud.js', 'char_combat.js', 'char_spells.js', 'char_progression.js', 'char_inventory.js', 'rule_master.js', 'hub.html', 'hub_notes.js', 'ui_shared.js', 'supabase_auth.js'];
+  const ACTION_REGISTRY_FILES = ['ui_components.js', 'sheet_spine.js', 'sheet_play.js', 'sheet_gear.js', 'char_hud.js', 'char_combat.js', 'char_spells.js', 'char_progression.js', 'char_inventory.js', 'char_store.js', 'rule_master.js', 'hub.html', 'hub_dice.js', 'hub_notes.js', 'ui_shared.js', 'supabase_auth.js'];
   const registeredActions = new Set();
   for (const rel of ACTION_REGISTRY_FILES) {
     const full = path.join(ROOT, rel);
@@ -605,7 +620,7 @@ function main() {
     const validPages = new Set(['sheet', 'hub', 'crafter']);
     const validSheetTabs = new Set(['tab-combat', 'tab-defense', 'tab-spells', 'tab-inventory', 'tab-core', 'tab-dice', 'tab-database']);
     const pageSources = {
-      sheet: ['index.html', 'char_hud.js', 'char_combat.js', 'char_spells.js', 'char_inventory.js', 'char_progression.js'],
+      sheet: ['index.html', 'char_hud.js', 'char_combat.js', 'char_spells.js', 'char_inventory.js', 'char_progression.js', 'sheet_spine.js', 'sheet_play.js', 'sheet_prep.js', 'sheet_gear.js'],
       hub: ['hub.html', 'hub_notes.js'],
       crafter: ['forge_sandbox.html', 'forge_sandbox.js']
     };

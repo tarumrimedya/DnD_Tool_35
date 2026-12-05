@@ -565,7 +565,14 @@
             hubChar.fullData._notesUpdatedAt = nowTs;
           }
           if (!isTargetStandaloneChar && window.SupabaseAuth && !window.SupabaseAuth.isLocalMode()) {
-            const cloudPayload = hubChar.fullData || Object.assign({}, hubChar);
+            let fullPayload = hubChar.fullData;
+            if (!fullPayload && hubChar.id) {
+              try {
+                const splitRaw = localStorage.getItem('dnd35_char_' + hubChar.id);
+                if (splitRaw) fullPayload = JSON.parse(splitRaw);
+              } catch (_) {}
+            }
+            const cloudPayload = fullPayload || Object.assign({}, hubChar);
             cloudPayload.id = hubChar.id;
             cloudPayload._hubId = hubChar.id;
             cloudPayload.smartNotes = target.notesList || [];
@@ -581,9 +588,19 @@
         window.saveHubStorage();
       } else {
         try {
+          const lightChars = Array.isArray(state.characters)
+            ? state.characters.map(c => {
+                if (c && c.fullData && c.id && !localStorage.getItem('dnd35_char_' + c.id)) {
+                  try { localStorage.setItem('dnd35_char_' + c.id, JSON.stringify(c.fullData)); } catch (_) {}
+                }
+                const copy = Object.assign({}, c);
+                delete copy.fullData;
+                return copy;
+              })
+            : [];
           localStorage.setItem('dnd35_hub_db', JSON.stringify({
             campaigns: state.campaigns || [],
-            characters: state.characters || [],
+            characters: lightChars,
             latestDmEvent: state.latestDmEvent || null,
             lastSaved: new Date().toISOString()
           }));
@@ -602,9 +619,11 @@
       }
     }
 
-    // 3. Karakter ise dnd35_character & dnd35_character_v2 ile Çapraz Senkronizasyon (Kural #6)
+    // 3. Karakter ise dnd35_character, dnd35_character_v2 & dnd35_char_<id> ile Çapraz Senkronizasyon (Kural #6)
     if (target.type === 'character') {
-      ['dnd35_character', 'dnd35_character_v2'].forEach(storageKey => {
+      const charKeys = ['dnd35_character', 'dnd35_character_v2'];
+      if (target.id) charKeys.push('dnd35_char_' + target.id);
+      charKeys.forEach(storageKey => {
         try {
           const charRaw = localStorage.getItem(storageKey);
           if (charRaw) {

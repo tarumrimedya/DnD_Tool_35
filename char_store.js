@@ -123,7 +123,9 @@
     if (typeof localStorage === 'undefined' || !localStorage || !doc) return;
     try {
       localStorage.setItem(getSessionStorageKey(doc), JSON.stringify(session || createDefaultSession()));
-    } catch (_) {}
+    } catch (err) {
+      if (typeof root.reportError === 'function') root.reportError('char_store:saveSession', err);
+    }
   }
 
   function applySheetModeToDom(rawMode) {
@@ -336,6 +338,7 @@
 
     getState() {
       return {
+        rev: _docVersion,
         doc: _state.doc,
         session: _state.session,
         ui: _state.ui,
@@ -367,7 +370,9 @@
               if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
                 window.dispatchEvent(new CustomEvent('sheet:changed', { detail: { source: 'reconcileSrdSnapshots' } }));
               }
-            } catch (_) {}
+            } catch (err) {
+              if (typeof root.reportError === 'function') root.reportError('CharStore.reconcileDispatch', err);
+            }
             if (typeof root.renderAll === 'function') {
               try { root.renderAll(); } catch (err) {
                 if (typeof root.reportError === 'function') root.reportError('CharStore.replaceDocRender', err);
@@ -475,6 +480,52 @@
      * Recomputes `_state.sheet` via pure `RuleEngine.deriveSheet`, writes back legacy
      * fields onto `_state.doc` for `R1`–`R6` compatibility, and notifies region subscribers.
      */
+    _diffDerivedSlices(prevSheet, nextSheet) {
+      if (!prevSheet || !nextSheet || typeof prevSheet !== 'object' || typeof nextSheet !== 'object') {
+        return ['*'];
+      }
+      const changed = [];
+      const eq = (a, b) => this._deepEqualFast(a, b);
+      if (!eq(prevSheet.meta, nextSheet.meta) || !eq(prevSheet.progression, nextSheet.progression)) {
+        return ['*'];
+      }
+      if (!eq(prevSheet.hp, nextSheet.hp)) changed.push('hp');
+      if (!eq(prevSheet.abilities, nextSheet.abilities)) changed.push('abilities');
+      if (!eq(prevSheet.ac, nextSheet.ac) || !eq(prevSheet.saves, nextSheet.saves) || !eq(prevSheet.defenses, nextSheet.defenses)) {
+        changed.push('defense');
+        changed.push('saves');
+      }
+      if (!eq(prevSheet.combat, nextSheet.combat) || !eq(prevSheet.classActions, nextSheet.classActions) || !eq(prevSheet.resources, nextSheet.resources)) {
+        changed.push('combat');
+      }
+      const prevBuffs = prevSheet.combat?.activeBuffsStrip;
+      const nextBuffs = nextSheet.combat?.activeBuffsStrip;
+      const prevFlags = prevSheet.defenses?.ruleFlags;
+      const nextFlags = nextSheet.defenses?.ruleFlags;
+      const prevModes = prevSheet.combat?.modes;
+      const nextModes = nextSheet.combat?.modes;
+      if (!eq(prevBuffs, nextBuffs) || !eq(prevFlags, nextFlags) || !eq(prevModes, nextModes) || !eq(prevSheet.warnings, nextSheet.warnings)) {
+        changed.push('effects');
+      }
+      if (!eq(prevSheet.inventory, nextSheet.inventory)) changed.push('inventory');
+      if (
+        !eq(prevSheet.spells?.casterStatsView, nextSheet.spells?.casterStatsView) ||
+        !eq(prevSheet.spells?.slotsByLevelView, nextSheet.spells?.slotsByLevelView) ||
+        !eq(prevSheet.spells?.spellsByLevelView, nextSheet.spells?.spellsByLevelView) ||
+        !eq(prevSheet.spells?.spellcasting, nextSheet.spells?.spellcasting)
+      ) {
+        changed.push('spells');
+      }
+      if (!eq(prevSheet.spells?.maneuversView, nextSheet.spells?.maneuversView) || !eq(prevSheet.subsystems, nextSheet.subsystems)) {
+        changed.push('maneuvers');
+      }
+      if (!eq(prevSheet.skillsView, nextSheet.skillsView) || !eq(prevSheet.skillsBonusMap, nextSheet.skillsBonusMap)) {
+        changed.push('skills');
+      }
+      if (changed.length === 0) changed.push('combat');
+      return changed;
+    },
+
     recompute(tacticalOptions) {
       if (tacticalOptions && typeof tacticalOptions === 'object') {
         _lastTacticalOptions = tacticalOptions;
@@ -494,6 +545,7 @@
       if (typeof root !== 'undefined') {
         root.masterDb = _state.doc.customDb;
       }
+      const prevSheet = _state.sheet;
       const db = _state.doc.customDb;
       // Feats picked from lazy (tier-2) chunks this session get an srd-snapshot in customDb right away,
       // so export / cloud sync / the next page load resolve them without the chunk.
@@ -528,6 +580,12 @@
         root.masterDb = _state.doc.customDb;
       }
       this.notifyRegions();
+      if (typeof root !== 'undefined' && root.Sheet && root.Sheet.bus && typeof root.Sheet.bus.emit === 'function') {
+        const diffSlices = (tacticalOptions === 'crafter')
+          ? ['*']
+          : this._diffDerivedSlices(prevSheet, sheetView);
+        root.Sheet.bus.emit(diffSlices, { source: 'char_store:recompute', doc: _state.doc, derived: sheetView });
+      }
       return sheetView;
     },
 
@@ -782,8 +840,9 @@
           if (typeof root.saveStateToStorage === 'function') {
             root.saveStateToStorage(true);
           }
+          const isCalm = Boolean(root.document && root.document.body && root.document.body.dataset && root.document.body.dataset.sheetMode === 'calm');
           if (typeof root.renderAll === 'function') {
-            root.renderAll({ allTabs: true, skipRecompute: true });
+            root.renderAll({ allTabs: !isCalm, skipRecompute: true });
           }
           if (typeof root.showDiceTopToast === 'function') {
             const arrow = directionLabel === 'Undo' ? '↩' : '↪';
@@ -864,6 +923,7 @@
 
       let docChanged = false;
       let sessionChanged = false;
+      const prevTotalDefense = Boolean(_state.doc && _state.doc.tactical && _state.doc.tactical.totalDefense);
 
       if (type === 'doc/replace') {
         if (meta.clearHistory) {
@@ -978,7 +1038,43 @@
       if (docChanged || sessionChanged) {
         _docVersion++;
         const engine = resolveRuleEngine();
-        if (meta.lightSpellRecompute && _state.sheet && _state.sheet.spells && engine && typeof engine.deriveSpellsView === 'function') {
+        const isActionOnly = (type === 'combat/toggleAction' || type === 'combat/consumeAction' || type === 'combat/resetActions' || type === 'combat/spendAoO' || type === 'combat/resetAoO');
+        const ATTACK_ONLY_MODS = new Set(['flanking', 'higherGround', 'pointBlankShot', 'rapidShot', 'manyshot', 'targetInMelee', 'coverPenalty']);
+        const isAttackOnlyTactical = (
+          (type === 'combat/toggleTacticalMod' && action && action.payload && (
+            ATTACK_ONLY_MODS.has(action.payload.key) ||
+            (action.payload.globalIdx !== undefined && action.payload.globalIdx !== null)
+          )) ||
+          (type === 'combat/adjustPowerAttack' && !prevTotalDefense && !Boolean(_state.doc && _state.doc.tactical && _state.doc.tactical.heedlessCharge))
+        );
+        if ((isActionOnly || isAttackOnlyTactical) && _state.sheet) {
+          if (isActionOnly) {
+            _state.sheet.actionEconomy = Object.assign({}, _state.doc.actionEconomy || {});
+            if (_state.sheet.combat) {
+              _state.sheet.combat.actionEconomy = Object.assign({}, _state.doc.actionEconomy || {});
+            }
+            if (_state.sheet.tactical && _state.doc.tactical) {
+              _state.sheet.tactical.spentActions = Object.assign({}, _state.doc.tactical.spentActions || {});
+              _state.sheet.tactical.aooUsed = Number(_state.doc.tactical.aooUsed) || 0;
+            }
+          }
+          if (isAttackOnlyTactical) {
+            if (_state.sheet.combat && _state.sheet.combat.tactical && _state.doc.tactical) {
+              Object.assign(_state.sheet.combat.tactical, {
+                flanking: Boolean(_state.doc.tactical.flanking),
+                higherGround: Boolean(_state.doc.tactical.higherGround),
+                powerAttack: Number(_state.doc.tactical.powerAttack) || 0
+              });
+            }
+            if (engine && typeof engine.tacticalOptionsFromDoc === 'function') {
+              _lastTacticalOptions = Object.assign({}, _lastTacticalOptions || {}, engine.tacticalOptionsFromDoc(_state.doc));
+            }
+          }
+          this.notifyRegions();
+          if (typeof root !== 'undefined' && root.Sheet && root.Sheet.bus && typeof root.Sheet.bus.emit === 'function') {
+            root.Sheet.bus.emit(['combat'], { source: 'char_store:fastPath', doc: _state.doc, derived: _state.sheet });
+          }
+        } else if (meta.lightSpellRecompute && _state.sheet && _state.sheet.spells && engine && typeof engine.deriveSpellsView === 'function') {
           const sv = engine.deriveSpellsView(_state.doc, _state.doc.customDb || []);
           _state.sheet.spells = {
             spellcasting: _state.doc.spellcasting || {},
@@ -990,7 +1086,10 @@
             spellsByLevelView: sv.spellsByLevelView,
             maneuversView: sv.maneuversView
           };
-          if (typeof _emitChange === 'function') _emitChange();
+          this.notifyRegions();
+          if (typeof root !== 'undefined' && root.Sheet && root.Sheet.bus && typeof root.Sheet.bus.emit === 'function') {
+            root.Sheet.bus.emit(['spells', 'maneuvers'], { source: 'char_store:lightSpell', doc: _state.doc, derived: _state.sheet });
+          }
         } else {
           this.recompute(meta.tactical);
         }
@@ -998,7 +1097,19 @@
           if (_txDepth > 0 && _tx) {
             _tx.persistDeferred = true;
             if (meta.cloudSync !== false) _tx.cloudSync = true;
+          } else if (meta.debouncePersist) {
+            if (typeof CharStore._debouncedPersistTimer === 'number') {
+              clearTimeout(CharStore._debouncedPersistTimer);
+            }
+            CharStore._debouncedPersistTimer = setTimeout(() => {
+              CharStore._debouncedPersistTimer = null;
+              if (typeof root.saveStateToStorage === 'function') root.saveStateToStorage(false);
+            }, 250);
           } else {
+            if (typeof CharStore._debouncedPersistTimer === 'number') {
+              clearTimeout(CharStore._debouncedPersistTimer);
+              CharStore._debouncedPersistTimer = null;
+            }
             root.saveStateToStorage(meta.cloudSync !== false);
           }
         }
@@ -1124,7 +1235,9 @@
               if (dmgB && dmgA && dmgB !== dmgA) {
                 diffs.push({ key: 'offense.damage', label: 'Damage', from: dmgB, to: dmgA });
               }
-            } catch (_) {}
+            } catch (err) {
+              if (typeof root.reportError === 'function') root.reportError('CharStore.previewDiff', err);
+            }
           }
         }
         return { ok: true, aborted: null, outcome: lastOut, diffs, warnings, afterDoc: curDoc, afterSheet };
@@ -1575,32 +1688,38 @@
       activatedBuff = match.name;
       activatedRounds = match.rounds;
       activatedSummary = match.summary || match.notes || '';
-    } else if (compendiumEntry && ((Array.isArray(compendiumEntry.effects) && compendiumEntry.effects.length > 0) || (compendiumEntry.ruleFlags && Object.keys(compendiumEntry.ruleFlags).length > 0))) {
-      const buffTitle = String(compendiumEntry.name || name).replace(/^(Potion|Oil|Elixir)\s+of\s+/i, '').trim();
-      const v3Effects = Array.isArray(compendiumEntry.effects) ? JSON.parse(JSON.stringify(compendiumEntry.effects)) : [];
-      const v3Flags = compendiumEntry.ruleFlags ? JSON.parse(JSON.stringify(compendiumEntry.ruleFlags)) : {};
-      const durMin = Math.round(defaultRounds / 10);
-      const durText = defaultRounds >= 600 ? `${Math.round(defaultRounds / 600)} hr.` : (defaultRounds >= 10 ? `${durMin} min. (${defaultRounds} rounds)` : `${defaultRounds} rounds`);
-      const newBuff = {
-        id: 'buff_pot_' + (payload.nowTs || Date.now()),
-        schemaVersion: 3,
-        name: buffTitle,
-        source: (plan && plan.isPotion) ? 'Potion' : 'Magic Item',
-        category: 'Buff',
-        active: true,
-        rounds: defaultRounds,
-        duration: durText,
-        durationText: durText,
-        casterLevel: Number(compendiumEntry.casterLevel) || 3,
-        summary: compendiumEntry.shortDescription || buffTitle,
-        notes: `Activated via ${name}`,
-        effects: v3Effects,
-        ruleFlags: v3Flags
-      };
-      doc.buffs.push(newBuff);
-      activatedBuff = newBuff.name;
-      activatedRounds = defaultRounds;
-      activatedSummary = newBuff.summary;
+    } else {
+      const compEffects = Array.isArray(compendiumEntry?.effects) ? compendiumEntry.effects : [];
+      const itemEffects = Array.isArray(item?.effects) ? item.effects : [];
+      const v3Effects = JSON.parse(JSON.stringify(compEffects.length > 0 ? compEffects : itemEffects));
+      const compFlags = (compendiumEntry && compendiumEntry.ruleFlags && typeof compendiumEntry.ruleFlags === 'object') ? compendiumEntry.ruleFlags : {};
+      const itemFlags = (item && item.ruleFlags && typeof item.ruleFlags === 'object') ? item.ruleFlags : {};
+      const v3Flags = JSON.parse(JSON.stringify(Object.keys(compFlags).length > 0 ? compFlags : itemFlags));
+      if (v3Effects.length > 0 || Object.keys(v3Flags).length > 0) {
+        const buffTitle = String((compendiumEntry && compendiumEntry.name) || name).replace(/^(Potion|Oil|Elixir)\s+of\s+/i, '').trim();
+        const durMin = Math.round(defaultRounds / 10);
+        const durText = defaultRounds >= 600 ? `${Math.round(defaultRounds / 600)} hr.` : (defaultRounds >= 10 ? `${durMin} min. (${defaultRounds} rounds)` : `${defaultRounds} rounds`);
+        const newBuff = {
+          id: 'buff_pot_' + (payload.nowTs || Date.now()),
+          schemaVersion: 3,
+          name: buffTitle,
+          source: (plan && plan.isPotion) ? 'Potion' : 'Magic Item',
+          category: 'Buff',
+          active: true,
+          rounds: defaultRounds,
+          duration: durText,
+          durationText: durText,
+          casterLevel: Number(compendiumEntry?.casterLevel || item?.casterLevel) || 3,
+          summary: (compendiumEntry && compendiumEntry.shortDescription) || item?.desc || item?.effect || buffTitle,
+          notes: `Activated via ${name}`,
+          effects: v3Effects,
+          ruleFlags: v3Flags
+        };
+        doc.buffs.push(newBuff);
+        activatedBuff = newBuff.name;
+        activatedRounds = defaultRounds;
+        activatedSummary = newBuff.summary;
+      }
     }
 
     setOutcome({
@@ -1869,10 +1988,8 @@
         const idHit = targetId && sp.id && String(sp.id) === targetId;
         const nameHit = targetName && String(sp.name || '').toLowerCase().trim() === targetName;
         if (!idHit && !nameHit) return false;
-        if (wantMm.length > 0) {
-          const spMm = normalizeMetamagicKeyList(sp.metamagic || sp.appliedMetamagic);
-          if (spMm.length !== wantMm.length || spMm.some((k, i) => k !== wantMm[i])) return false;
-        }
+        const spMm = normalizeMetamagicKeyList(sp.metamagic || sp.appliedMetamagic);
+        if (spMm.length !== wantMm.length || spMm.some((k, i) => k !== wantMm[i])) return false;
         return true;
       };
       const spell = list.find(matchesEntry) || null;
@@ -2175,6 +2292,24 @@
 
   // 1. 'combat/advanceRound'
   CharStore.registerReducer('combat/advanceRound', (doc, action, stateObj) => {
+    const engine = resolveRuleEngine();
+    const payload = (action && action.payload) || {};
+    if (engine && engine.combatRound && typeof engine.combatRound.advanceOnDoc === 'function') {
+      const outcome = (payload.targetRound !== undefined)
+        ? engine.combatRound.advanceToRoundOnDoc(doc, payload.targetRound, {
+            mode: payload.mode || 'tick',
+            epoch: payload.epoch,
+            tickRolls: payload.tickRolls || null,
+            rollFn: typeof payload.rollFn === 'function' ? payload.rollFn : null
+          })
+        : engine.combatRound.advanceOnDoc(doc, {
+            tickRolls: payload.tickRolls || null,
+            epoch: payload.epoch
+          });
+      setStoreOutcome(stateObj, outcome);
+      return doc;
+    }
+
     ensureCombatActionStructures(doc);
     ensureSpellE6Structures(doc);
     doc.tactical.round = (Number(doc.tactical.round || doc.encounterRound) || 1) + 1;
@@ -2188,6 +2323,7 @@
       immediate: false,
       swiftLockedNextTurn: false
     };
+    doc.tactical.aooUsed = 0;
     syncActionEconomyFromSpent(doc);
 
     const notes = [];
@@ -2203,8 +2339,15 @@
       doc.tactical.shieldBashed = false;
       notes.push('Shield AC restored after Shield Bash');
     }
+    if (doc.tactical.fightingDefensively) {
+      doc.tactical.fightingDefensively = false;
+      notes.push('Fighting Defensively reset');
+    }
+    if (doc.tactical.totalDefense) {
+      doc.tactical.totalDefense = false;
+      notes.push('Total Defense reset');
+    }
 
-    const engine = resolveRuleEngine();
     if (engine && typeof engine.tickRoundResources === 'function') {
       const tickRes = engine.tickRoundResources(doc);
       if (tickRes && Array.isArray(tickRes.notes)) {
@@ -2254,6 +2397,7 @@
     });
     if (timeRes.notes.length > 0) notes.push(...timeRes.notes);
 
+    doc.lastModified = new Date().toISOString();
     setStoreOutcome(stateObj, {
       status: 'round_advanced',
       round: doc.tactical.round,
@@ -2293,8 +2437,78 @@
       immediate: false,
       swiftLockedNextTurn: false
     };
+    doc.tactical.aooUsed = 0;
     syncActionEconomyFromSpent(doc);
     setStoreOutcome(stateObj, { status: 'actions_reset', actionEconomy: Object.assign({}, doc.actionEconomy) });
+    return doc;
+  });
+
+  // 3b. 'combat/endEncounter' — Reset round, actions, 1-round tactical flags, encounter cooldowns, and ToB readied maneuvers
+  CharStore.registerReducer('combat/endEncounter', (doc, action, stateObj) => {
+    const engine = resolveRuleEngine();
+    if (engine && engine.combatRound && typeof engine.combatRound.endEncounterOnDoc === 'function') {
+      const outcome = engine.combatRound.endEncounterOnDoc(doc, (action && action.payload) || {});
+      setStoreOutcome(stateObj, outcome);
+      return doc;
+    }
+
+    ensureCombatActionStructures(doc);
+    // Capture prevRound BEFORE resetting round=1 so active combatTimers rebase accurately.
+    const prevRound = Math.max(1, Number(doc.tactical?.round || doc.encounterRound) || 1);
+    doc.tactical.round = 1;
+    doc.encounterRound = 1;
+    doc.tactical.spentActions = {
+      standard: false,
+      move: false,
+      swift: false,
+      immediate: false,
+      swiftLockedNextTurn: false
+    };
+    doc.tactical.aooUsed = 0;
+    syncActionEconomyFromSpent(doc);
+
+    doc.tactical.charge = false;
+    doc.tactical.shieldBlockActive = false;
+    doc.tactical.shieldBashed = false;
+    doc.tactical.fightingDefensively = false;
+    doc.tactical.totalDefense = false;
+    doc.tactical.abilityCooldowns = {};
+    doc.specialAttackCooldowns = {};
+    resetPowerUsesOnDoc(doc, ['perEncounter']);
+
+    let recoveredManeuvers = 0;
+    if (doc.tomeOfBattle && Array.isArray(doc.tomeOfBattle.readiedManeuvers)) {
+      doc.tomeOfBattle.readiedManeuvers.forEach((m) => {
+        if (m && m.expended) {
+          m.expended = false;
+          recoveredManeuvers++;
+        }
+      });
+    }
+
+    // Rebase active combat timers to Round 1 so periodic effects do not stall across reset rounds
+    if (Array.isArray(doc.combatTimers) && doc.combatTimers.length > 0) {
+      doc.combatTimers = doc.combatTimers.filter(t => {
+        if (!t) return false;
+        if (t.endRound !== null && t.endRound !== undefined) {
+          const remaining = Number(t.endRound) - prevRound;
+          if (remaining <= 0) return false;
+          t.endRound = 1 + remaining;
+        }
+        if (t.kind === 'periodic') {
+          t.nextTickRound = 1 + Math.max(1, Math.floor(Number(t.intervalRounds) || 1));
+        }
+        return true;
+      });
+    }
+
+    doc.lastModified = new Date().toISOString();
+    setStoreOutcome(stateObj, {
+      status: 'encounter_ended',
+      round: 1,
+      recoveredManeuvers,
+      actionEconomy: Object.assign({}, doc.actionEconomy)
+    });
     return doc;
   });
 
@@ -2780,33 +2994,56 @@
     return doc;
   });
 
-  function applyWeaponSetStateToDoc(doc, payload) {
+  CharStore.registerReducer('combat/spendAoO', (doc, action, stateObj) => {
+    ensureCombatActionStructures(doc);
+    doc.tactical.aooUsed = (Number(doc.tactical.aooUsed) || 0) + 1;
+    setStoreOutcome(stateObj, { status: 'aoo_spent', aooUsed: doc.tactical.aooUsed });
+    return doc;
+  });
+
+  CharStore.registerReducer('combat/resetAoO', (doc, action, stateObj) => {
+    ensureCombatActionStructures(doc);
+    doc.tactical.aooUsed = 0;
+    setStoreOutcome(stateObj, { status: 'aoo_reset', aooUsed: 0 });
+    return doc;
+  });
+
+  function _isPureShieldSafe(engine, item, nameStr) {
+    if (engine && typeof engine.isPureShieldItem === 'function') {
+      return engine.isPureShieldItem(item, nameStr);
+    }
+    const offName = String(nameStr || (typeof item === 'string' ? item : item?.name) || '').trim();
+    if (!offName || offName === 'None' || offName === '-') return true;
+    if (/buckler/i.test(offName)) return true;
+    if (item && typeof item === 'object') {
+      const cat = String(item.category || '').toLowerCase().trim();
+      const dmgT = String(item.dmgType || item.weapon?.dmgType || '').toLowerCase().trim();
+      if (cat === 'shield' || dmgT === 'shield') return true;
+    }
+    return /\bshield\b/i.test(offName) && !/shield\s*bash/i.test(offName);
+  }
+
+  function syncHandState(doc, opts = {}) {
     ensureCombatActionStructures(doc);
     if (!doc.tactical.weaponSets || typeof doc.tactical.weaponSets !== 'object') {
       const wList = Array.isArray(doc.weapons) ? doc.weapons : [];
       doc.tactical.weaponSets = {
         activeSets: [1],
         activeSet: 1,
-        set1: { mainWeapon: doc.activeWeapon || wList[0]?.name || 'Unarmed Strike', grip: '1-Hand' },
+        set1: { mainWeapon: doc.activeWeapon && doc.activeWeapon !== 'None' ? doc.activeWeapon : (wList[0]?.name || 'Unarmed Strike'), grip: '1-Hand' },
         set2: { mainWeapon: doc.activeOffHand && doc.activeOffHand !== 'None' ? doc.activeOffHand : (wList[1]?.name || 'None'), grip: 'Off-Hand' }
       };
     }
     const sets = doc.tactical.weaponSets;
-    const setNum = Number(payload.setNum) || 1;
-    doc.activeWeaponSet = setNum;
-
-    if (Array.isArray(payload.activeSets)) {
-      sets.activeSets = payload.activeSets.slice();
-    } else if (!Array.isArray(sets.activeSets) || sets.activeSets.length === 0) {
-      sets.activeSets = [1];
-    }
-
     const engine = (typeof root !== 'undefined' && root.RuleEngine) ? root.RuleEngine : null;
-    const s1Main = sets.set1?.mainWeapon;
+    const mh = doc.bodySlots?.mainHand || null;
+    const oh = doc.bodySlots?.offHand || null;
+    const mhOccupied = Boolean(mh && mh.name && mh.name !== '-');
+    const ohOccupied = Boolean(oh && oh.name && oh.name !== '-');
+    const s1Main = sets.set1?.mainWeapon || (mhOccupied ? mh.name : doc.activeWeapon) || 'Unarmed Strike';
     const mainIsDouble = engine && typeof engine.isDoubleWeapon === 'function' ? engine.isDoubleWeapon(s1Main) : false;
     const mainIsTwoHand = engine && typeof engine.isTwoHandedWeapon === 'function' ? engine.isTwoHandedWeapon(s1Main) : false;
     const hasOversized = engine && typeof engine.hasOversizedWeaponFeat === 'function' ? engine.hasOversizedWeaponFeat(doc) : false;
-    const isTwoHandLocked = mainIsTwoHand && !mainIsDouble && !hasOversized;
 
     if (!Array.isArray(doc.tacticalRiders)) doc.tacticalRiders = [];
     let twfMod = doc.tacticalRiders.find(m => m && m.name && (m.name.includes('TWF') || m.name.includes('Two-Weapon')));
@@ -2825,65 +3062,100 @@
       doc.tacticalRiders.push(twfMod);
     }
 
-    if (isTwoHandLocked) {
-      if (!sets.set1) sets.set1 = { mainWeapon: s1Main || 'Unarmed Strike', grip: '2-Hand' };
-      if (!sets.set2) sets.set2 = { mainWeapon: 'None', grip: 'Off-Hand' };
-      sets.set1.grip = '2-Hand';
-      sets.set2.mainWeapon = 'None';
-      sets.set2.grip = 'Off-Hand';
-      sets.activeSets = [1];
-      sets.activeSet = 1;
-      doc.activeWeapon = sets.set1.mainWeapon;
-      doc.activeOffHand = 'None';
-      twfMod.active = false;
-      return { setNum: 1, isTwoHandLocked: true };
-    }
+    const setNum = Number(opts.setNum) || 1;
+    let blockedByTwoHand = false;
 
-    sets.activeSet = (sets.activeSets.includes(1) && sets.activeSets.includes(2))
-      ? 'both'
-      : (sets.activeSets.includes(2) ? 2 : 1);
+    if (opts.source === 'slot') {
+      if (opts.slotKey === 'offHand' && ohOccupied && oh.active !== false && mhOccupied && mh.active !== false && mainIsTwoHand && !mainIsDouble && !hasOversized) {
+        oh.active = false;
+        blockedByTwoHand = true;
+      }
+      const next1 = mhOccupied ? (mh.active !== false) : (Array.isArray(sets.activeSets) ? sets.activeSets.includes(1) : true);
+      let next2 = ohOccupied ? (oh.active !== false) : (Array.isArray(sets.activeSets) ? sets.activeSets.includes(2) : false);
+      if (next1 && mainIsTwoHand && !mainIsDouble && !hasOversized) {
+        next2 = false;
+        if (ohOccupied) oh.active = false;
+      }
+      sets.activeSets = [next1 ? 1 : 0, next2 ? 2 : 0].filter(Boolean);
+      doc.activeWeaponSet = next1 ? 1 : (next2 ? 2 : 1);
+    } else {
+      doc.activeWeaponSet = setNum;
+      if (Array.isArray(opts.activeSets)) {
+        sets.activeSets = Array.from(new Set(opts.activeSets.filter(n => n === 1 || n === 2))).sort((a, b) => a - b);
+      } else if (!Array.isArray(sets.activeSets)) {
+        sets.activeSets = [1];
+      }
+      if (mainIsTwoHand && !mainIsDouble && !hasOversized) {
+        if (!sets.set1) sets.set1 = { mainWeapon: s1Main || 'Unarmed Strike', grip: '2-Hand' };
+        if (!sets.set2) sets.set2 = { mainWeapon: 'None', grip: 'Off-Hand' };
+        sets.set1.grip = '2-Hand';
+        sets.set2.mainWeapon = 'None';
+        sets.set2.grip = 'Off-Hand';
+        const wantsEmpty = Array.isArray(opts.activeSets) && opts.activeSets.length === 0;
+        sets.activeSets = wantsEmpty ? [] : [1];
+        if (mhOccupied) mh.active = !wantsEmpty;
+        if (ohOccupied) oh.active = false;
+      } else {
+        const nextIs1 = sets.activeSets.includes(1);
+        const nextIs2 = sets.activeSets.includes(2);
+        if (mhOccupied) mh.active = nextIs1;
+        if (ohOccupied) oh.active = nextIs2;
+      }
+    }
 
     const is1 = sets.activeSets.includes(1);
     const is2 = sets.activeSets.includes(2);
     const isDual = is1 && is2;
+    sets.activeSet = isDual ? 'both' : (is2 ? 2 : (is1 ? 1 : 'none'));
 
-    if (mainIsDouble && sets.set2) {
+    if (mainIsDouble && sets.set2 && sets.set1) {
       sets.set2.mainWeapon = sets.set1.mainWeapon;
       sets.set2.grip = 'Off-Hand';
     }
 
     if (isDual) {
-      doc.activeWeapon = sets.set1.mainWeapon;
-      doc.activeOffHand = mainIsDouble ? sets.set1.mainWeapon : (sets.set2?.mainWeapon || 'None');
+      doc.activeWeapon = sets.set1?.mainWeapon || (mhOccupied ? mh.name : 'Unarmed Strike');
+      doc.activeOffHand = mainIsDouble ? doc.activeWeapon : (sets.set2?.mainWeapon || (ohOccupied ? oh.name : 'None'));
       if (sets.set1) sets.set1.grip = '1-Hand';
-
       let isOffWeapon;
-      if (typeof payload.isOffWeapon === 'boolean') {
-        isOffWeapon = payload.isOffWeapon;
+      if (typeof opts.isOffWeapon === 'boolean') {
+        isOffWeapon = opts.isOffWeapon;
       } else if (mainIsDouble) {
         isOffWeapon = true;
       } else {
-        const offName = String(doc.activeOffHand || '').trim();
-        const offLower = offName.toLowerCase();
-        const offSlot = doc.bodySlots?.offHand;
-        const isPureShield = !offName || offName === 'None' || offLower.includes('buckler') ||
-          (offSlot && offSlot.name === offName && (offSlot.category === 'Shield' || String(offSlot.dmgType || '').toLowerCase() === 'shield'));
-        isOffWeapon = !isPureShield;
+        isOffWeapon = !_isPureShieldSafe(engine, oh, doc.activeOffHand);
       }
       twfMod.active = isOffWeapon;
     } else if (is1) {
-      doc.activeWeapon = sets.set1.mainWeapon;
+      doc.activeWeapon = sets.set1?.mainWeapon || (mhOccupied ? mh.name : 'Unarmed Strike');
       doc.activeOffHand = 'None';
-      const singleGrip = mainIsDouble ? '2-Hand' : (sets.set1.grip || '1-Hand');
-      if (sets.set1) sets.set1.grip = singleGrip;
+      if (sets.set1) sets.set1.grip = (mainIsDouble || (mainIsTwoHand && !hasOversized)) ? '2-Hand' : (sets.set1.grip || '1-Hand');
       twfMod.active = false;
     } else if (is2) {
-      doc.activeWeapon = sets.set2?.mainWeapon || 'None';
+      doc.activeWeapon = sets.set2?.mainWeapon || (ohOccupied ? oh.name : 'None');
+      doc.activeOffHand = 'None';
+      twfMod.active = false;
+    } else {
+      doc.activeWeapon = 'None';
       doc.activeOffHand = 'None';
       twfMod.active = false;
     }
 
-    return { setNum, isTwoHandLocked: false };
+    return {
+      setNum: is1 ? 1 : (is2 ? 2 : setNum),
+      isTwoHandLocked: Boolean(mainIsTwoHand && !mainIsDouble && !hasOversized && (opts.source !== 'slot' || is1)),
+      blockedByTwoHand,
+      mainWeaponName: mhOccupied ? mh.name : s1Main
+    };
+  }
+
+  function applyWeaponSetStateToDoc(doc, payload) {
+    return syncHandState(doc, {
+      source: 'weaponSet',
+      setNum: payload?.setNum,
+      activeSets: Array.isArray(payload?.activeSets) ? payload.activeSets : undefined,
+      isOffWeapon: typeof payload?.isOffWeapon === 'boolean' ? payload.isOffWeapon : undefined
+    });
   }
 
   CharStore.registerReducer('combat/switchWeaponSet', (doc, action, stateObj) => {
@@ -2906,6 +3178,47 @@
     const requested = String(payload.activeOffHand || 'None');
     doc.activeOffHand = isTwoHandLocked ? 'None' : requested;
     setStoreOutcome(stateObj, { status: 'offhand_set', activeOffHand: doc.activeOffHand, isTwoHandLocked });
+    return doc;
+  });
+
+  CharStore.registerReducer('combat/setWeaponSelection', (doc, action, stateObj) => {
+    ensureCombatActionStructures(doc);
+    const payload = (action && action.payload) || {};
+    const activeWeapon = String(payload.activeWeapon || doc.activeWeapon || 'None');
+    doc.activeWeapon = activeWeapon;
+    const engine = (typeof root !== 'undefined' && root.RuleEngine) ? root.RuleEngine : null;
+    const wep = (doc.weapons || []).find(w => w && w.name === activeWeapon) || null;
+    const isDouble = engine && typeof engine.isDoubleWeapon === 'function' ? engine.isDoubleWeapon(wep || activeWeapon) : false;
+    const isTwoHand = engine && typeof engine.isTwoHandedWeapon === 'function' ? engine.isTwoHandedWeapon(activeWeapon) : false;
+    const hasOversized = engine && typeof engine.hasOversizedWeaponFeat === 'function' ? engine.hasOversizedWeaponFeat(doc) : false;
+    const autoClearOffHand = Boolean(isTwoHand && !isDouble && !hasOversized);
+    if (autoClearOffHand) {
+      if (wep) wep.grip = '2-Hand';
+      doc.activeOffHand = 'None';
+      if (doc.tactical && doc.tactical.weaponSets) {
+        if (doc.tactical.weaponSets.set1) {
+          doc.tactical.weaponSets.set1.mainWeapon = activeWeapon;
+          doc.tactical.weaponSets.set1.grip = '2-Hand';
+        }
+        if (doc.tactical.weaponSets.set2) {
+          doc.tactical.weaponSets.set2.mainWeapon = 'None';
+          doc.tactical.weaponSets.set2.grip = 'Off-Hand';
+        }
+        doc.tactical.weaponSets.activeSets = [1];
+        doc.tactical.weaponSets.activeSet = 1;
+      }
+      const twfMod = (doc.tacticalRiders || []).find(m => m && m.name && (m.name.includes('TWF') || m.name.includes('Two-Weapon')));
+      if (twfMod) twfMod.active = false;
+    }
+    setStoreOutcome(stateObj, { status: 'weapon_selected', activeWeapon, autoClearOffHand, grip: wep ? wep.grip : (isTwoHand ? '2-Hand' : '') });
+    return doc;
+  });
+
+  CharStore.registerReducer('combat/setAmmoSelection', (doc, action, stateObj) => {
+    ensureCombatActionStructures(doc);
+    const payload = (action && action.payload) || {};
+    doc.tactical.selectedArrow = String(payload.selectedArrow || 'standard');
+    setStoreOutcome(stateObj, { status: 'ammo_selected', selectedArrow: doc.tactical.selectedArrow });
     return doc;
   });
 
@@ -3528,6 +3841,13 @@
       return doc;
     }
     slot.active = payload.value !== undefined ? Boolean(payload.value) : !Boolean(slot.active);
+    if (slotKey === 'mainHand' || slotKey === 'offHand') {
+      const handRes = syncHandState(doc, { source: 'slot', slotKey });
+      if (handRes.blockedByTwoHand) {
+        setStoreOutcome(stateObj, { status: 'two_hand_blocked', slotKey, active: false, itemName: slot.name, mainWeaponName: handRes.mainWeaponName });
+        return doc;
+      }
+    }
     setStoreOutcome(stateObj, { status: 'slot_active_toggled', slotKey, active: slot.active, itemName: slot.name });
     return doc;
   });
@@ -4493,12 +4813,18 @@
     copy.active = true;
     const nameKey = String(copy.name || '').toLowerCase().trim();
     const wepKey = String(copy.targetWeapon || '').toLowerCase().trim();
+    const wepIdKey = String(copy.targetWeaponId || '').trim();
     const energyKey = String(copy.chosenEnergy || '').toLowerCase().trim();
-    const existingIdx = doc.buffs.findIndex(b => b && (
-      (copy.id && b.id === copy.id) ||
-      (nameKey && String(b.name || '').toLowerCase().trim() === nameKey)
-    ) && String(b.targetWeapon || '').toLowerCase().trim() === wepKey
-      && String(b.chosenEnergy || '').toLowerCase().trim() === energyKey);
+    const existingIdx = doc.buffs.findIndex(b => {
+      if (!b) return false;
+      const sameIdentity = (copy.id && b.id === copy.id) || (nameKey && String(b.name || '').toLowerCase().trim() === nameKey);
+      if (!sameIdentity) return false;
+      if (String(b.chosenEnergy || '').toLowerCase().trim() !== energyKey) return false;
+      const bWepId = String(b.targetWeaponId || '').trim();
+      if (wepIdKey && bWepId) return bWepId === wepIdKey;
+      if (wepIdKey || bWepId) return false;
+      return String(b.targetWeapon || '').toLowerCase().trim() === wepKey;
+    });
     const prevBuff = existingIdx >= 0 ? doc.buffs[existingIdx] : null;
     if (prevBuff && prevBuff.pinnedToCombat && copy.pinnedToCombat === undefined) {
       copy.pinnedToCombat = true;
@@ -4511,7 +4837,7 @@
     } else {
       doc.buffs.push(copy);
     }
-    return true;
+    return { ok: true, updated: existingIdx >= 0 };
   }
 
   // 1. 'spells/castSpell' ({ discipline: 'spontaneous'|'prepared'|'divine'|'clericConversion', index, spellLevel, isDomain, buffEntry, selfHpCost, isAtWill })
@@ -4810,7 +5136,7 @@
       }
     }
 
-    const buffActivated = upsertBuffEntryOnDoc(doc, payload.buffEntry || payload.buffPayload);
+    const buffActivated = Boolean(upsertBuffEntryOnDoc(doc, payload.buffEntry || payload.buffPayload));
 
     const selfHpCost = Number(payload.selfHpCost) || 0;
     if (selfHpCost > 0 && doc.hp && typeof doc.hp === 'object') {
@@ -4882,6 +5208,17 @@
     if (payload.knownBonusOverride !== undefined && payload.knownBonusOverride !== null) {
       slot.knownBonus = Math.max(0, Number(payload.knownBonusOverride) || 0);
     }
+    if (payload.deltaTempBonus !== undefined && payload.deltaTempBonus !== null) {
+      const prevTemp = Math.max(0, Number(slot.tempBonus) || 0);
+      const nextTemp = Math.max(0, prevTemp + (Number(payload.deltaTempBonus) || 0));
+      const diff = nextTemp - prevTemp;
+      slot.tempBonus = nextTemp;
+      slot.daily = Math.max(0, (Number(slot.daily) || 0) + diff);
+      if (disc === 'divine') {
+        const curReg = slot.regularDaily !== undefined ? Number(slot.regularDaily) : Math.max(0, (Number(slot.daily) || 0) - diff - (Number(slot.domainDaily) || 0));
+        slot.regularDaily = Math.max(0, curReg + diff);
+      }
+    }
 
     const daily = Math.max(0, Number(slot.daily) || 0);
     if (payload.isDomain && disc === 'divine') {
@@ -4903,8 +5240,76 @@
       level: lvl,
       used: slot.used,
       daily: slot.daily,
+      tempBonus: slot.tempBonus || 0,
       domainUsed: slot.domainUsed || 0
     });
+    return doc;
+  });
+
+  // 2b. 'spells/setCastState' ({ discipline: 'prepared'|'divine', index, instanceId, isCast })
+  CharStore.registerReducer('spells/setCastState', (doc, action, stateObj) => {
+    ensureSpellsDocStructures(doc);
+    const payload = (action && action.payload) || {};
+    const disc = String(payload.discipline || 'prepared').toLowerCase() === 'divine' ? 'divine' : 'prepared';
+    const arr = disc === 'divine' ? doc.spellcasting.divineSpells : doc.spellcasting.preparedSpells;
+    if (!Array.isArray(arr)) {
+      setStoreOutcome(stateObj, { status: 'not_found' });
+      return doc;
+    }
+    let idx = Number(payload.index);
+    if (payload.instanceId) {
+      const byInst = arr.findIndex(s => s && s.instanceId === payload.instanceId);
+      if (byInst >= 0) idx = byInst;
+    }
+    const sp = (Number.isInteger(idx) && idx >= 0 && idx < arr.length) ? arr[idx] : null;
+    if (!sp) {
+      setStoreOutcome(stateObj, { status: 'not_found' });
+      return doc;
+    }
+    const prevCast = Boolean(sp.isCast || sp.cast);
+    const nextCast = Boolean(payload.isCast);
+    sp.isCast = nextCast;
+    sp.cast = nextCast;
+
+    // Apply incremental delta so manual slot stepper adjustments (`spells/adjustSlot`) are preserved
+    const engine = resolveRuleEngine();
+    const effSlotLvl = (sp.effectiveSlotLevel !== undefined)
+      ? Math.max(0, Number(sp.effectiveSlotLevel) || 0)
+      : ((engine && typeof engine.resolveMetamagic === 'function' && Array.isArray(sp.metamagic) && sp.metamagic.length > 0)
+        ? Math.max(0, Number(engine.resolveMetamagic(sp, doc)?.effectiveSlotLevel) || 0)
+        : Math.max(0, Number(sp.level) || 0));
+    const slot = ensureSlotEntryForDiscipline(doc, disc, effSlotLvl);
+    const daily = Math.max(0, Number(slot.daily) || 0);
+    if (prevCast !== nextCast) {
+      const delta = nextCast ? 1 : -1;
+      if (disc === 'divine' && sp.isDomainSpell) {
+        const domDaily = Math.max(0, Number(slot.domainDaily) || 0);
+        const curDomUsed = Math.max(0, Number(slot.domainUsed) || 0);
+        const nextDomUsed = Math.max(0, Math.min(domDaily, curDomUsed + delta));
+        const actualDelta = nextDomUsed - curDomUsed;
+        slot.domainUsed = nextDomUsed;
+        slot.used = Math.max(0, Math.min(daily, (Number(slot.used) || 0) + actualDelta));
+      } else {
+        slot.used = Math.max(0, Math.min(daily, (Number(slot.used) || 0) + delta));
+      }
+    }
+
+    setStoreOutcome(stateObj, {
+      status: 'cast_state_updated',
+      discipline: disc,
+      index: idx,
+      isCast: nextCast,
+      level: effSlotLvl
+    });
+    return doc;
+  });
+
+  // 2c. 'spells/setAutoRunRoutines' ({ autoRun: boolean })
+  CharStore.registerReducer('spells/setAutoRunRoutines', (doc, action, stateObj) => {
+    ensureSpellsDocStructures(doc);
+    const autoRun = Boolean(action && action.payload && action.payload.autoRun);
+    doc.spellcasting.autoRunMorningRoutine = autoRun;
+    setStoreOutcome(stateObj, { status: 'routine_setting_updated', autoRun });
     return doc;
   });
 
@@ -5769,7 +6174,7 @@
       doc.spellcasting.domainPowerUses[id] = curUsed + 1;
     }
 
-    const buffActivated = upsertBuffEntryOnDoc(doc, payload.buffEntry || payload.buffPayload);
+    const buffActivated = Boolean(upsertBuffEntryOnDoc(doc, payload.buffEntry || payload.buffPayload));
 
     setStoreOutcome(stateObj, {
       status: 'power_used',
@@ -5913,10 +6318,6 @@
         autoReadied = true;
       }
     }
-    if (isStance && (!doc.activeStance || doc.activeStance === 'None')) {
-      doc.activeStance = copy.name;
-    }
-
     setStoreOutcome(stateObj, {
       status: isStance ? 'stance_added' : 'maneuver_added',
       name: copy.name,
@@ -6021,7 +6422,10 @@
 
   function extractLevelStatIncreaseKey(lvlRow) {
     if (!lvlRow) return null;
-    if (lvlRow.statIncreased) return String(lvlRow.statIncreased).toLowerCase().trim();
+    if (lvlRow.statIncreased) {
+      const mStat = String(lvlRow.statIncreased).toLowerCase().trim().match(/^(str|dex|con|int|wis|cha)/);
+      if (mStat) return mStat[1];
+    }
     if (Array.isArray(lvlRow.feats)) {
       for (let i = 0; i < lvlRow.feats.length; i++) {
         const f = String(lvlRow.feats[i] || '');
@@ -6619,6 +7023,23 @@
     const prog = doc.levelProgression;
     const mode = String(payload.mode || '').trim();
     const idx = payload.levelIndex !== undefined && payload.levelIndex !== null ? Number(payload.levelIndex) : -1;
+    const applyRowHpDelta = function (delta, preserveCurrent) {
+      if (!delta || !Number.isFinite(delta)) return;
+      if (!doc.hp) doc.hp = { current: 10, max: 10, temp: 0, nonlethal: 0 };
+      if (doc.hp.baseMax === undefined || doc.hp.baseMax === null) {
+        doc.hp.baseMax = Math.max(1, (Number(doc.hp.max) || 0) - (Number(doc.hp.conBonusHp) || 0));
+      }
+      doc.hp.baseMax = Math.max(1, (Number(doc.hp.baseMax) || 0) + delta);
+      doc.hp.max = Math.max(1, doc.hp.baseMax + (Number(doc.hp.conBonusHp) || 0));
+      const curBefore = Number(doc.hp.current);
+      if (preserveCurrent) {
+        if (Number.isFinite(curBefore)) {
+          doc.hp.current = curBefore;
+        }
+      } else if (Number.isFinite(curBefore) && curBefore > doc.hp.max) {
+        doc.hp.current = doc.hp.max;
+      }
+    };
 
     if (mode === 'add') {
       const nextLvl = prog.length + 1;
@@ -6652,6 +7073,9 @@
         }
       }
       prog.push(rowData);
+      if (rowData.active !== false) {
+        applyRowHpDelta(Math.max(0, Number(rowData.hpGain) || 0), true);
+      }
       const activeRows = prog.filter(r => r && r.active !== false);
       if (activeRows.length > 0) {
         doc.level = activeRows.length;
@@ -6681,6 +7105,9 @@
       if (statToRevert && row.active !== false && doc.baseAbilities && doc.baseAbilities[statToRevert] !== undefined) {
         doc.baseAbilities[statToRevert] = Math.max(1, Number(doc.baseAbilities[statToRevert]) - 1);
       }
+      if (row.active !== false) {
+        applyRowHpDelta(-Math.max(0, Number(row.hpGain) || 0), false);
+      }
       prog.splice(idx, 1);
       prog.forEach(function (p, i) { p.level = i + 1; });
       setStoreOutcome(stateObj, { status: 'level_row_removed', levelIndex: idx });
@@ -6700,6 +7127,7 @@
           }
         }
         row.active = true;
+        applyRowHpDelta(Math.max(0, Number(row.hpGain) || 0), true);
         const statKey = extractLevelStatIncreaseKey(row);
         if (statKey && doc.baseAbilities && doc.baseAbilities[statKey] !== undefined) {
           doc.baseAbilities[statKey] = Number(doc.baseAbilities[statKey]) + 1;
@@ -6712,6 +7140,7 @@
           }
         }
         row.active = false;
+        applyRowHpDelta(-Math.max(0, Number(row.hpGain) || 0), false);
         const statKey = extractLevelStatIncreaseKey(row);
         if (statKey && doc.baseAbilities && doc.baseAbilities[statKey] !== undefined) {
           doc.baseAbilities[statKey] = Math.max(1, Number(doc.baseAbilities[statKey]) - 1);
@@ -6726,6 +7155,7 @@
       const newHp = Math.max(1, Number(payload.hpGain ?? payload.hp) || 1);
       const hpDiff = newHp - oldHp;
       row.hpGain = newHp;
+      row.hpPending = false;
       if (row.active !== false && doc.hp) {
         if (doc.hp.baseMax === undefined) doc.hp.baseMax = (Number(doc.hp.max) || 44) - (Number(doc.hp.conBonusHp) || 0);
         doc.hp.baseMax = Math.max(1, (Number(doc.hp.baseMax) || 1) + hpDiff);
@@ -7241,14 +7671,25 @@
     doc.actionEconomy = { standard: true, move: true, swift: true, immediate: true };
     doc.tactical.spentActions = { standard: false, move: false, swift: false, immediate: false, fullRound: false };
 
-    // Spell slots & prepared/divine cast flags reset
+    // Spell slots & prepared/divine cast flags reset (also clears temporary bonus slots until rest)
     let refreshedSpells = 0;
+    const clearTempSlotBonus = (s, isDiv) => {
+      const tb = Number(s && s.tempBonus) || 0;
+      if (tb > 0) {
+        s.daily = Math.max(0, (Number(s.daily) || 0) - tb);
+        if (isDiv && s.regularDaily !== undefined) {
+          s.regularDaily = Math.max(0, Number(s.regularDaily) - tb);
+        }
+        delete s.tempBonus;
+      }
+    };
     if (opts.restoreSlots !== false && doc.spellcasting) {
       if (Array.isArray(doc.spellcasting.slots)) {
         doc.spellcasting.slots.forEach(function (s) {
           if (s) {
             if (Number(s.used) > 0) refreshedSpells += Number(s.used);
             s.used = 0;
+            clearTempSlotBonus(s, false);
           }
         });
       }
@@ -7257,6 +7698,7 @@
           if (s) {
             if (Number(s.used) > 0) refreshedSpells += Number(s.used);
             s.used = 0;
+            clearTempSlotBonus(s, false);
           }
         });
       }
@@ -7267,6 +7709,7 @@
             if (Number(s.domainUsed) > 0) refreshedSpells += Number(s.domainUsed);
             s.used = 0;
             s.domainUsed = 0;
+            clearTempSlotBonus(s, true);
           }
         });
       }
@@ -7450,7 +7893,7 @@
 
     // Sprint E6.1: Morning Routine auto-cast after Long Rest refreshes slots & clears expired buffs (1 atomic Undo step)
     let morningRoutine = { cast: [], skipped: [] };
-    if (opts.runMorningRoutine !== false) {
+    if (opts.runMorningRoutine !== false && doc.spellcasting?.autoRunMorningRoutine !== false) {
       morningRoutine = applyMorningRoutineOnDoc(doc, {
         manual: false,
         spellLookup: opts.routineSpellLookup || null
@@ -7559,13 +8002,21 @@
       return doc;
     }
     const id = p.id || `rtn_${Date.now()}_${Math.floor(Math.random() * 10000)}`;
+    const rawSlotLvl = p.slotLevel ?? p.level;
+    const slotLevel = (rawSlotLvl !== undefined && rawSlotLvl !== null && rawSlotLvl !== '' && Number.isFinite(Number(rawSlotLvl)))
+      ? Math.max(0, Math.floor(Number(rawSlotLvl)))
+      : 1;
+    const rawEffLvl = p.effectiveSlotLevel ?? rawSlotLvl;
+    const effectiveSlotLevel = (rawEffLvl !== undefined && rawEffLvl !== null && rawEffLvl !== '' && Number.isFinite(Number(rawEffLvl)))
+      ? Math.max(0, Math.floor(Number(rawEffLvl)))
+      : slotLevel;
     const routine = {
       id,
       spellId: p.spellId || null,
       spellName,
       discipline: String(p.discipline || 'spontaneous').toLowerCase(),
-      slotLevel: Math.max(0, Math.floor(Number(p.slotLevel ?? p.level) || 1)),
-      effectiveSlotLevel: Math.max(0, Math.floor(Number(p.effectiveSlotLevel ?? p.slotLevel ?? p.level) || 1)),
+      slotLevel,
+      effectiveSlotLevel,
       casterLevel: p.casterLevel ? Math.max(1, Math.floor(Number(p.casterLevel))) : null,
       metamagic: Array.isArray(p.metamagic) ? p.metamagic.slice() : [],
       chosenEnergy: p.chosenEnergy ? String(p.chosenEnergy).trim() : null,
@@ -8032,7 +8483,9 @@
           if (el) el.style.opacity = '0';
         }, 2800);
       }
-    } catch (_) {}
+    } catch (err) {
+      if (typeof root.reportError === 'function') root.reportError('CharStore.toast', err);
+    }
   }
 
   function _srdTypeForKind(kind) {

@@ -199,3 +199,111 @@ body[data-sheet-mode="build"] [data-mode-only="play"] {
   border-color: rgba(148, 163, 184, 0.4);
   color: #f8fafc;
 }
+
+/* ============================================================================
+ * CALM SHEET REDESIGN — SCOPED 3-THEME PALETTE & MOBILE FALLBACK GUARD (Phase 0)
+ * #f59e0b amber is reserved EXCLUSIVELY for the situational Spark icon (✦).
+ * ============================================================================ */
+[data-sheet-theme="slate"] {
+  --calm-canvas: #0f172a;
+  --calm-surface: #162033;
+  --calm-elevated: #1e293b;
+  --calm-inset: #0b1220;
+  --calm-border: rgba(148, 163, 184, 0.14);
+  --calm-border-strong: rgba(148, 163, 184, 0.26);
+  --calm-text: #f1f5f9;
+  --calm-text-secondary: #94a3b8;
+  --calm-text-muted: #64748b;
+  --calm-accent: #6366f1;
+  --calm-accent-soft: rgba(99, 102, 241, 0.16);
+  --calm-accent-contrast: #ffffff;
+  --calm-crimson: #e11d48;
+  --calm-crimson-soft: rgba(225, 29, 72, 0.15);
+  --calm-emerald: #10b981;
+  --calm-emerald-soft: rgba(16, 185, 129, 0.15);
+  --calm-emerald-contrast: #041a12;
+  --calm-violet: #8b5cf6;
+  --calm-violet-soft: rgba(139, 92, 246, 0.15);
+  --calm-cyan: #38bdf8;
+  --calm-cyan-soft: rgba(56, 189, 248, 0.14);
+  --calm-teal: #14b8a6;
+  --calm-teal-soft: rgba(20, 184, 166, 0.14);
+  --calm-ochre: #d97757;
+  --calm-ochre-soft: rgba(217, 119, 87, 0.15);
+  --spark-amber: #f59e0b;
+  --spark-amber-soft: rgba(245, 158, 11, 0.14);
+  --calm-card-radius: 10px;
+  --calm-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.28);
+}
+
+[data-sheet-theme="obsidian"] {
+  --calm-canvas: #0c0d10;
+  --calm-surface: #14161b;
+  --calm-elevated: #1c1f26;
+  --calm-inset: #090a0d;
+  --calm-border: rgba(184, 132, 90, 0.15);
+  --calm-border-strong: rgba(184, 132, 90, 0.30);
+  --calm-text: #f3efe9;
+  --calm-text-secondary: #a19b93;
+  --calm-text-muted: #6c6760;
+  --calm-accent: #b8845a;
+  --calm-accent-soft: rgba(184, 132, 90, 0.16);
+  --calm-accent-contrast: #0c0d10;
+  --calm-crimson: #c8555c;
+  --calm-crimson-soft: rgba(200, 85, 92, 0.15);
+  --calm-emerald: #3d9a76;
+  --calm-emerald-soft: rgba(61, 154, 118, 0.15);
+  --calm-emerald-contrast: #041a12;
+  --calm-violet: #9575cd;
+  --calm-violet-soft: rgba(149, 117, 205, 0.15);
+  --calm-cyan: #679db8;
+  --calm-cyan-soft: rgba(103, 157, 184, 0.14);
+  --calm-teal: #3d9a8b;
+  --calm-teal-soft: rgba(61, 154, 139, 0.14);
+  --calm-ochre: #d6855c;
+  --calm-ochre-soft: rgba(214, 133, 92, 0.15);
+  --spark-amber: #f59e0b;
+  --spark-amber-soft: rgba(245, 158, 11, 0.14);
+  --calm-card-radius: 10px;
+  --calm-shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.45);
+}
+
+[data-sheet-theme="midnight"] {
+  --calm-canvas: #090b10;
+  --calm-surface: #0e1118;
+  --calm-elevated: #151924;
+  --calm-inset: #06080c;
+  --calm-border: rgba(226, 232, 240, 0.08);
+  --calm-border-strong: rgba(226, 232, 240, 0.18);
+  --calm-text: #f8fafc;
+  --calm-text-secondary: #94a3b8;
+  --calm-text-muted: #5b667a;
+  --calm-accent: #c09b72;
+  --calm-accent-soft: rgba(192, 155, 114, 0.13);
+  --calm-accent-contrast: #090b10;
+  --calm-crimson: #d65a67;
+  --calm-crimson-soft: rgba(214, 90, 103, 0.14);
+  --calm-emerald: #45a882;
+  --calm-emerald-soft: rgba(69, 168, 130, 0.14);
+  --calm-emerald-contrast: #041a12;
+  --calm-violet: #9d86d6;
+  --calm-violet-soft: rgba(157, 134, 214, 0.14);
+  --calm-cyan: #72a9c4;
+  --calm-cyan-soft: rgba(114, 169, 196, 0.12);
+  --calm-teal: #48a999;
+  --calm-teal-soft: rgba(72, 169, 153, 0.13);
+  --calm-ochre: #d88b62;
+  --calm-ochre-soft: rgba(216, 139, 98, 0.14);
+  --spark-amber: #f59e0b;
+  --spark-amber-soft: rgba(245, 158, 11, 0.14);
+  --calm-card-radius: 8px;
+  --calm-shadow-sm: none;
+}
+
+.rm-wiz-ico {
+  width: 15px;
+  height: 15px;
+  display: inline-block;
+  vertical-align: -2px;
+  flex-shrink: 0;
+}
