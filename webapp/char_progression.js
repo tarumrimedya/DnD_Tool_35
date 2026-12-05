@@ -467,7 +467,11 @@
       return resultArr;
     }
 
-    function openFeatPickerModal(forLevelUp = false) {
+    function openFeatPickerModal(forLevelUp = false, opts = null) {
+      if (!(opts && opts.forceLegacy) && window.CalmModals && typeof window.CalmModals.isCalmActive === 'function' && window.CalmModals.isCalmActive() && typeof window.CalmModals.openFeatPickerModal === 'function') {
+        window.CalmModals.openFeatPickerModal({ levelIdx: null, category: null, locked: null, forLevelUp: Boolean(forLevelUp) });
+        return;
+      }
       isFeatPickerForLevelUp = !!forLevelUp;
       const modal = document.getElementById('feat-picker-modal');
       if (!modal) return;
@@ -1199,6 +1203,7 @@
     let isQuickFeatTargetLocked = false;
     let activeQuickFeatTargetSlot = null;
     let activeQuickFeatSlotContract = null;
+    let _clericDomainDmOverride = false;
 
     function unlockQuickFeatCategorySelection() {
       isQuickFeatTargetLocked = false;
@@ -1280,7 +1285,66 @@
       return f.category === 'Fighter' || f.category === 'Fighter Bonus' || f.category === 'Martial' || tagged;
     }
 
-    function openQuickFeatPickerForLevel(levelIdx, preferredCategory = null, isTargetLocked = null) {
+    function filterFeatsByBonusContract(combined, slotContract, slotCharLevel) {
+      const list = Array.isArray(combined) ? combined : [];
+      const fighterMatch = f => isFighterBonusFeatEntry(f, slotCharLevel);
+      if (slotContract && slotContract.mode === 'exact_choices') {
+        const choiceSet = new Set(slotContract.choices.map(c => c.toLowerCase()));
+        const baseList = list.filter(f => choiceSet.has((f.name || '').toLowerCase()));
+        // If any exact choices are missing from combined catalog, synthesize them cleanly
+        slotContract.choices.forEach(cName => {
+          if (!baseList.some(item => (item.name || '').toLowerCase() === cName.toLowerCase())) {
+            baseList.push({
+              name: cName,
+              category: 'Class Bonus Feat',
+              type: 'Feat',
+              prereq: 'RAW Class Exemption',
+              benefit: `${cName} (Official D&D 3.5e RAW class bonus feat).`,
+              source: 'PHB'
+            });
+          }
+        });
+        return baseList;
+      }
+      if (slotContract && slotContract.mode === 'epic_pool') {
+        const choiceIdSet = new Set((slotContract.choiceList || []).map(id => String(id).toLowerCase()));
+        const incTags = new Set((slotContract.includeTags || []).map(t => String(t).toLowerCase()));
+        const baseList = list.filter(f => {
+          if (!f) return false;
+          const fid = String(f.id || '').toLowerCase();
+          if (fid && choiceIdSet.has(fid)) return true;
+          if (incTags.has('isfighterbonusfeat') && fighterMatch(f)) return true;
+          const c = String(f.category || f.type || '').toLowerCase();
+          if (c && incTags.has(c)) return true;
+          if (Array.isArray(f.featTags) && f.featTags.some(t => incTags.has(String(t).toLowerCase()))) return true;
+          if (Array.isArray(f.tags) && f.tags.some(t => incTags.has(String(t).toLowerCase()))) return true;
+          return false;
+        });
+        return baseList.length > 0 ? baseList : list.filter(f => f && (f.category === 'Epic' || f.isEpic));
+      }
+      if (slotContract && slotContract.mode === 'category') {
+        const allowedCats = new Set((slotContract.categories || []).map(c => c.toLowerCase()));
+        const allowedNames = new Set((slotContract.allowFeats || []).map(n => n.toLowerCase()));
+        return list.filter(f => {
+          const c = (f.category || f.type || '').toLowerCase();
+          const n = (f.name || '').toLowerCase();
+          const tagMatched = Array.isArray(f.featTags) && f.featTags.some(t => allowedCats.has(String(t).toLowerCase()));
+          const fighterMatched = (allowedCats.has('fighter') || allowedCats.has('fighter bonus')) && fighterMatch(f);
+          return allowedCats.has(c) || allowedNames.has(n) || tagMatched || fighterMatched;
+        });
+      }
+      return list.filter(fighterMatch);
+    }
+
+    function openQuickFeatPickerForLevel(levelIdx, preferredCategory = null, isTargetLocked = null, opts = null) {
+      if (!(opts && opts.forceLegacy) && window.CalmModals && typeof window.CalmModals.isCalmActive === 'function' && window.CalmModals.isCalmActive() && typeof window.CalmModals.openFeatPickerModal === 'function') {
+        window.CalmModals.openFeatPickerModal({
+          levelIdx: (levelIdx === null || levelIdx === undefined) ? null : (Number(levelIdx) || 0),
+          category: preferredCategory || null,
+          locked: (isTargetLocked === null || isTargetLocked === undefined) ? null : Boolean(isTargetLocked)
+        });
+        return;
+      }
       activeQuickLevelIndex = Number(levelIdx);
       const modal = document.getElementById('quick-level-feat-modal');
       if (!modal) return;
@@ -1689,50 +1753,7 @@
       } else if (categoryVal === 'Flaw Bonus Feat') {
         baseList = (activeFilter === 'FLAW') ? combined.filter(isFlawFeat) : combined.filter(f => !isFlawFeat(f));
       } else if (categoryVal === 'Class Bonus Feat') {
-        if (activeQuickFeatSlotContract && activeQuickFeatSlotContract.mode === 'exact_choices') {
-          const choiceSet = new Set(activeQuickFeatSlotContract.choices.map(c => c.toLowerCase()));
-          baseList = combined.filter(f => choiceSet.has((f.name || '').toLowerCase()));
-          // If any exact choices are missing from combined catalog, synthesize them cleanly
-          activeQuickFeatSlotContract.choices.forEach(cName => {
-            if (!baseList.some(item => (item.name || '').toLowerCase() === cName.toLowerCase())) {
-              baseList.push({
-                name: cName,
-                category: 'Class Bonus Feat',
-                type: 'Feat',
-                prereq: 'RAW Class Exemption',
-                benefit: `${cName} (Official D&D 3.5e RAW class bonus feat).`,
-                source: 'PHB'
-              });
-            }
-          });
-        } else if (activeQuickFeatSlotContract && activeQuickFeatSlotContract.mode === 'epic_pool') {
-          const choiceIdSet = new Set((activeQuickFeatSlotContract.choiceList || []).map(id => String(id).toLowerCase()));
-          const incTags = new Set((activeQuickFeatSlotContract.includeTags || []).map(t => String(t).toLowerCase()));
-          baseList = combined.filter(f => {
-            if (!f) return false;
-            const fid = String(f.id || '').toLowerCase();
-            if (fid && choiceIdSet.has(fid)) return true;
-            if (incTags.has('isfighterbonusfeat') && isFighterFeat(f)) return true;
-            const c = String(f.category || f.type || '').toLowerCase();
-            if (c && incTags.has(c)) return true;
-            if (Array.isArray(f.featTags) && f.featTags.some(t => incTags.has(String(t).toLowerCase()))) return true;
-            if (Array.isArray(f.tags) && f.tags.some(t => incTags.has(String(t).toLowerCase()))) return true;
-            return false;
-          });
-          if (baseList.length === 0) baseList = combined.filter(f => f && (f.category === 'Epic' || f.isEpic));
-        } else if (activeQuickFeatSlotContract && activeQuickFeatSlotContract.mode === 'category') {
-          const allowedCats = new Set((activeQuickFeatSlotContract.categories || []).map(c => c.toLowerCase()));
-          const allowedNames = new Set((activeQuickFeatSlotContract.allowFeats || []).map(n => n.toLowerCase()));
-          baseList = combined.filter(f => {
-            const c = (f.category || f.type || '').toLowerCase();
-            const n = (f.name || '').toLowerCase();
-            const tagMatched = Array.isArray(f.featTags) && f.featTags.some(t => allowedCats.has(String(t).toLowerCase()));
-            const fighterMatched = (allowedCats.has('fighter') || allowedCats.has('fighter bonus')) && isFighterFeat(f);
-            return allowedCats.has(c) || allowedNames.has(n) || tagMatched || fighterMatched;
-          });
-        } else {
-          baseList = combined.filter(isFighterFeat);
-        }
+        baseList = filterFeatsByBonusContract(combined, activeQuickFeatSlotContract, quickSlotCharLevel);
       } else if (categoryVal === 'Special Ability') {
         baseList = combined.filter(f => f.category === 'Special Ability' || f.type === 'Special Ability');
         if (baseList.length === 0) baseList = combined;
@@ -3583,7 +3604,7 @@ Output raw JSON only. Do not wrap in markdown quotes.`;
       return { isTaken: false, reason: '' };
     }
 
-      function checkFeatPrerequisites(feat, slotIdx = 0, targetLevelIdx = null) {
+      function checkFeatPrerequisites(feat, slotIdx = 0, targetLevelIdx = null, slotContractOverride = null) {
         if (!feat) return { hasPrereqs: false, allMet: true, checks: [], rawPrereq: '', isAlreadyKnownFromClass: false, alreadyKnownReason: '', isAlreadyTaken: false, alreadyKnownBadgeText: '' };
 
         // Hydrate full feat definition from catalog if only { name } was passed
@@ -3597,9 +3618,10 @@ Output raw JSON only. Do not wrap in markdown quotes.`;
         }
 
         // Slot Contract RAW Prerequisite Bypass (e.g. Monk 1st/2nd/6th level bonus feats, Ranger combat style feats)
-        if (typeof activeQuickFeatSlotContract !== 'undefined' && activeQuickFeatSlotContract && activeQuickFeatSlotContract.bypassPrereqs === true) {
+        const effContract = slotContractOverride || (typeof activeQuickFeatSlotContract !== 'undefined' ? activeQuickFeatSlotContract : null);
+        if (effContract && effContract.bypassPrereqs === true) {
           const fn = featName.toLowerCase();
-          if (Array.isArray(activeQuickFeatSlotContract.choices) && activeQuickFeatSlotContract.choices.some(c => c.toLowerCase() === fn || fn.includes(c.toLowerCase()))) {
+          if (Array.isArray(effContract.choices) && effContract.choices.some(c => c.toLowerCase() === fn || fn.includes(c.toLowerCase()))) {
             return {
               hasPrereqs: true,
               allMet: true,
@@ -6606,7 +6628,11 @@ Provide complete maxLevel (5 or 10 for prestige class, 20 for base class/variant
       anchorEl.insertAdjacentElement('afterend', box);
     }
 
-    function openLevelUpModal(forPlanningOnly = false) {
+    function openLevelUpModal(forPlanningOnly = false, opts = null) {
+      if (!(opts && opts.forceLegacy) && window.CalmModals && typeof window.CalmModals.isCalmActive === 'function' && window.CalmModals.isCalmActive() && typeof window.CalmModals.openLevelUpModal === 'function') {
+        window.CalmModals.openLevelUpModal({ mode: 'add', plan: Boolean(forPlanningOnly) });
+        return;
+      }
       if (typeof window.ensureModalsMounted === 'function') window.ensureModalsMounted();
       const modal = document.getElementById('level-up-modal');
       if (!modal || !character) return;
@@ -7374,7 +7400,11 @@ Provide complete maxLevel (5 or 10 for prestige class, 20 for base class/variant
       }
     }
 
-    function openChangeLevelClassModal(idx) {
+    function openChangeLevelClassModal(idx, opts = null) {
+      if (!(opts && opts.forceLegacy) && window.CalmModals && typeof window.CalmModals.isCalmActive === 'function' && window.CalmModals.isCalmActive() && typeof window.CalmModals.openLevelUpModal === 'function') {
+        window.CalmModals.openLevelUpModal({ mode: 'change', levelIdx: Number(idx) || 0 });
+        return;
+      }
       if (typeof window.ensureModalsMounted === 'function') window.ensureModalsMounted();
       const prog = character.levelProgression || [];
       if (idx < 0 || idx >= prog.length) return;
@@ -10127,7 +10157,11 @@ Provide complete maxLevel (5 or 10 for prestige class, 20 for base class/variant
       }
     }
 
-    function openSkillConsolidationModal() {
+    function openSkillConsolidationModal(opts = null) {
+      if (!(opts && opts.forceLegacy) && window.CalmModals && typeof window.CalmModals.isCalmActive === 'function' && window.CalmModals.isCalmActive() && typeof window.CalmModals.openSkillConsolidationModal === 'function') {
+        window.CalmModals.openSkillConsolidationModal();
+        return;
+      }
       const modal = document.getElementById('skill-consolidation-modal');
       if (!modal) return;
       const isMerged = character?.settings?.mergeSkills !== false;
@@ -10295,8 +10329,12 @@ Provide complete maxLevel (5 or 10 for prestige class, 20 for base class/variant
       return modal;
     }
 
-    function openClericDomainPickerModal(levelIdx = 0, slotIdx = 0) {
+    function openClericDomainPickerModal(levelIdx = 0, slotIdx = 0, opts = null) {
       window._activeClericDomainPickerCtx = { levelIdx: Number(levelIdx) || 0, slotIdx: Number(slotIdx) || 0 };
+      if (!(opts && opts.forceLegacy) && window.CalmModals && typeof window.CalmModals.isCalmActive === 'function' && window.CalmModals.isCalmActive() && typeof window.CalmModals.openClericDomainPickerModal === 'function') {
+        window.CalmModals.openClericDomainPickerModal(Number(levelIdx) || 0, Number(slotIdx) || 0);
+        return;
+      }
       const modal = ensureClericDomainModalDom();
       const titleEl = document.getElementById('cleric-domain-modal-title');
       if (titleEl) {
@@ -10305,7 +10343,7 @@ Provide complete maxLevel (5 or 10 for prestige class, 20 for base class/variant
       const searchEl = document.getElementById('cleric-domain-search-input');
       if (searchEl) searchEl.value = '';
       const dmToggle = document.getElementById('cleric-domain-dm-override');
-      if (dmToggle) dmToggle.checked = Boolean(window._clericDomainDmOverride);
+      if (dmToggle) dmToggle.checked = Boolean(_clericDomainDmOverride);
       modal.classList.remove('hidden');
       renderClericDomainPickerList();
 
@@ -10331,7 +10369,7 @@ Provide complete maxLevel (5 or 10 for prestige class, 20 for base class/variant
         : (Array.isArray(character?.spellcasting?.domains) ? character.spellcasting.domains.filter(Boolean) : []);
       const currentSlotDomain = chosen[ctx.slotIdx] || null;
       const otherSlotDomain = chosen[ctx.slotIdx === 0 ? 1 : 0] || null;
-      const dmOverride = Boolean(window._clericDomainDmOverride);
+      const dmOverride = Boolean(_clericDomainDmOverride);
 
       const deityMeta = (typeof getCharacterDeityMeta === 'function')
         ? getCharacterDeityMeta(character)
@@ -10730,10 +10768,10 @@ Provide complete maxLevel (5 or 10 for prestige class, 20 for base class/variant
       }
     }
 
-    function selectClericDomain(domainName) {
+    function selectClericDomain(domainName, ctxOverride = null) {
       if (!character) return;
       if (!character.spellcasting) character.spellcasting = {};
-      const ctx = window._activeClericDomainPickerCtx || { levelIdx: 0, slotIdx: 0 };
+      const ctx = ctxOverride || window._activeClericDomainPickerCtx || { levelIdx: 0, slotIdx: 0 };
       const current = Array.isArray(character.spellcasting.domains) ? [...character.spellcasting.domains] : [];
       current[ctx.slotIdx] = domainName;
       character.spellcasting.domains = current.filter((d, idx) => idx < 2);
@@ -10970,7 +11008,7 @@ Provide complete maxLevel (5 or 10 for prestige class, 20 for base class/variant
       return _companionModalDraftProg;
     }
 
-    function openCompanionModal(initialTab = 'overview', initialKind = null) {
+    function openCompanionModal(initialTab = 'overview', initialKind = null, opts = null) {
       if (!isCharacterCompanionEligible(character)) {
         if (typeof showDiceTopToast === 'function') {
           showDiceTopToast({
@@ -10980,6 +11018,10 @@ Provide complete maxLevel (5 or 10 for prestige class, 20 for base class/variant
             total: 'Locked'
           });
         }
+        return;
+      }
+      if (!(opts && opts.forceLegacy) && window.CalmModals && typeof window.CalmModals.isCalmActive === 'function' && window.CalmModals.isCalmActive() && typeof window.CalmModals.openCompanionModal === 'function') {
+        window.CalmModals.openCompanionModal(initialTab, initialKind);
         return;
       }
       _activeCompanionModalTab = ['overview', 'feats', 'skills'].includes(initialTab) ? initialTab : 'overview';
@@ -12038,7 +12080,7 @@ Provide complete maxLevel (5 or 10 for prestige class, 20 for base class/variant
         }
       });
       Actions.register('progression:cleric-domain-dm-override', (el, data, event) => {
-        globalThis._clericDomainDmOverride = Boolean(el && el.checked);
+        _clericDomainDmOverride = Boolean(el && el.checked);
         renderClericDomainPickerList();
       });
       Actions.register('progression:domain-edit-alignment', (el, data, event) => {
@@ -12104,6 +12146,407 @@ Provide complete maxLevel (5 or 10 for prestige class, 20 for base class/variant
       });
       Actions.register('prog:clear-skill-search', (el, data, event) => {
         if (typeof clearSkillSearch === 'function') clearSkillSearch();
+      });
+    }
+
+    if (typeof window !== 'undefined' && window.CalmModals && typeof window.CalmModals.registerBridge === 'function') {
+      window.CalmModals.registerBridge('progression', {
+        getAvailableClassDefs: () => (typeof getAvailableClassDefs === 'function' ? getAvailableClassDefs() : {}),
+        getPickerClassLevelCap: (cName, def, excludeIdx = -1) => getPickerClassLevelCap(cName, def, excludeIdx),
+        checkClassPrereqs: (cName, def) => (typeof checkPrestigePrerequisites === 'function' ? checkPrestigePrerequisites(cName, def) : { hasPrereqs: false, allMet: true, checks: [] }),
+        getClassLevelStats: (def, lvl) => getClassLevelStats(def, lvl),
+        getClassFeaturesForLevel: (def, lvl) => getClassFeaturesForLevel(def, lvl),
+        getCombinedFeatCatalog: (includeAll) => (typeof getCombinedFeatCatalog === 'function' ? getCombinedFeatCatalog(includeAll) : []),
+        checkFeatPrereqs: (item, offset, lvlIdx, slotContractOverride = null) => (typeof checkFeatPrerequisites === 'function' ? checkFeatPrerequisites(item, offset, lvlIdx, slotContractOverride) : { allMet: true, hasPrereqs: false, checks: [] }),
+        getBonusFeatSlotInfo: (levelIdx) => {
+          const prog = character?.levelProgression || [];
+          const idx = Math.max(0, Math.min(prog.length - 1, Number(levelIdx) || 0));
+          const lvlObj = prog[idx];
+          const className = lvlObj ? lvlObj.className : '';
+          let classLvl = 0;
+          for (let i = 0; i <= idx && i < prog.length; i++) {
+            if (prog[i] && prog[i].className === className) classLvl++;
+          }
+          const rhd = (typeof RuleEngine !== 'undefined' && typeof RuleEngine.getCharacterRacialHd === 'function') ? RuleEngine.getCharacterRacialHd(character) : 0;
+          const slotCharLevel = rhd + (Number(lvlObj?.level) || (idx + 1));
+          const cf = (typeof RuleEngine !== 'undefined' && RuleEngine.getClassLevelFeatures)
+            ? RuleEngine.getClassLevelFeatures(className, classLvl, character)
+            : { hasBonusFeat: false, bonusFeatContract: null };
+          const combined = typeof getCombinedFeatCatalog === 'function' ? getCombinedFeatCatalog(true) : [];
+          const pool = filterFeatsByBonusContract(combined, cf.bonusFeatContract || null, slotCharLevel);
+          return {
+            hasBonusFeat: Boolean(cf.hasBonusFeat),
+            contract: cf.bonusFeatContract || null,
+            pool
+          };
+        },
+        resolveFeatSlotTarget: (levelIdx = null, preferredCategory = null, lockedParam = null) => {
+          const prog = Array.isArray(character?.levelProgression) ? character.levelProgression : [];
+          if (prog.length === 0) return { levelIdx: 0, category: preferredCategory || 'Regular Feat', locked: false, openSlots: [] };
+          const rhd = (typeof RuleEngine !== 'undefined' && typeof RuleEngine.getCharacterRacialHd === 'function') ? RuleEngine.getCharacterRacialHd(character) : 0;
+          const featMode = character?.settings?.featMode || 'Standard 3.5e (1, 3, 6, 9, 12, 15, 18)';
+          const isHuman = _raceFeatBonus1(character);
+          const getOpenSlotsForRow = (idx) => {
+            const lvlObj = prog[idx];
+            if (!lvlObj) return [];
+            const lvlNum = Number(lvlObj.level) || (idx + 1);
+            const totalHdAtRow = rhd + lvlNum;
+            const cName = lvlObj.className || 'Class';
+            let classLvl = 0;
+            for (let i = 0; i <= idx; i++) {
+              if (prog[i] && prog[i].className === cName) classLvl++;
+            }
+            const cf = (typeof RuleEngine !== 'undefined' && RuleEngine.getClassLevelFeatures)
+              ? RuleEngine.getClassLevelFeatures(cName, classLvl, character)
+              : { hasBonusFeat: false };
+            const regularFeats = [];
+            const classBonusFeats = [];
+            const otherBonusFeats = [];
+            const flawsAtLevel = [];
+            const flawBonusAtLevel = [];
+            (Array.isArray(lvlObj.feats) ? lvlObj.feats : []).forEach(fStr => {
+              const str = String(fStr);
+              if (str.includes('+1 Stat') || str.includes('Stat:')) return;
+              if (getFeatOptionKind(str)) { otherBonusFeats.push(fStr); return; }
+              if (str.includes('[Flaw Bonus]')) { otherBonusFeats.push(fStr); flawBonusAtLevel.push(fStr); }
+              else if (isFlawFeatString(fStr)) { otherBonusFeats.push(fStr); flawsAtLevel.push(fStr); }
+              else if (str.includes('[Bonus]') || str.includes('[Extra Bonus]') || str.includes('Bonus')) { classBonusFeats.push(fStr); }
+              else if (str.includes('[Homebrew]') || str.includes('Boon') || str.includes('DM Grant') || str.includes('[Racial]') || str.includes('[Extra Racial]') || str.includes('[Invocation]') || str.includes('[Extra Invocation]') || str.includes('Invocation') || str.includes('Caster Lvl') || str.includes('+1 Primary CL')) { otherBonusFeats.push(fStr); }
+              else { regularFeats.push(fStr); }
+            });
+            const open = [];
+            if (isLevelQualifiesForFeat(totalHdAtRow, featMode) && !regularFeats.some(f => !String(f).includes('[Extra]'))) open.push('Regular Feat');
+            if (cf.hasBonusFeat && !classBonusFeats.some(f => !String(f).includes('[Extra'))) open.push('Class Bonus Feat');
+            if (lvlNum === 1 && isHuman && !otherBonusFeats.some(f => String(f).includes('[Racial]'))) open.push('Racial Trait');
+            if (flawsAtLevel.length > flawBonusAtLevel.length) open.push('Flaw Bonus Feat');
+            return open;
+          };
+          if (levelIdx === null || levelIdx === undefined) {
+            let lastActiveIdx = 0;
+            for (let pass = 0; pass < 2; pass++) {
+              for (let i = 0; i < prog.length; i++) {
+                const row = prog[i];
+                if (!row) continue;
+                if (pass === 0 && row.active === false) continue;
+                if (row.active !== false) lastActiveIdx = i;
+                const openSlots = getOpenSlotsForRow(i);
+                if (openSlots.length > 0 && (!preferredCategory || openSlots.includes(preferredCategory))) {
+                  return {
+                    levelIdx: i,
+                    category: preferredCategory || openSlots[0],
+                    locked: lockedParam === false ? false : true,
+                    openSlots
+                  };
+                }
+              }
+            }
+            return { levelIdx: lastActiveIdx, category: preferredCategory || 'Regular Feat', locked: false, openSlots: [] };
+          }
+          const idx = Math.max(0, Math.min(prog.length - 1, Number(levelIdx) || 0));
+          const openSlots = getOpenSlotsForRow(idx);
+          if (lockedParam === true) {
+            return { levelIdx: idx, category: preferredCategory || openSlots[0] || 'Regular Feat', locked: true, openSlots };
+          }
+          if (lockedParam === false) {
+            return { levelIdx: idx, category: preferredCategory || 'Regular Feat', locked: false, openSlots };
+          }
+          if (preferredCategory) {
+            return { levelIdx: idx, category: preferredCategory, locked: true, openSlots };
+          }
+          if (openSlots.length > 0) {
+            return { levelIdx: idx, category: openSlots[0], locked: true, openSlots };
+          }
+          return { levelIdx: idx, category: 'Regular Feat', locked: false, openSlots: [] };
+        },
+        getClericDomainDmOverride: () => Boolean(_clericDomainDmOverride),
+        setClericDomainDmOverride: (v) => { _clericDomainDmOverride = Boolean(v); },
+        getAllWarlockInvocations: () => (typeof getAllWarlockInvocations === 'function' ? getAllWarlockInvocations() : []),
+        getWarlockMaxTierForLevel: (lvl) => (typeof getWarlockMaxTierForLevel === 'function' ? getWarlockMaxTierForLevel(lvl) : 'Least'),
+        isWarlockEnabledForLevel: (idx) => (typeof isWarlockEnabledForLevel === 'function' ? isWarlockEnabledForLevel(idx) : false),
+        isWarlockInvocationLevel: (lvl) => (typeof isWarlockInvocationLevel === 'function' ? isWarlockInvocationLevel(lvl) : false),
+        isLevelQualifiesForFeat: (lvl, mode) => (typeof isLevelQualifiesForFeat === 'function' ? isLevelQualifiesForFeat(lvl, mode) : false),
+        raceFeatBonus1: (c) => _raceFeatBonus1(c),
+        raceSkillBonus: (c) => _raceSkillBonus(c),
+        isFlawFeatString: (s) => isFlawFeatString(s),
+        getFeatOptionKind: (s) => getFeatOptionKind(s),
+        getLevelStatIncrease: (lvl) => getLevelStatIncrease(lvl),
+        selectStatForLevel: (idx, statKey) => selectStatForLevel(idx, statKey),
+        toggleLevelActive: (idx) => toggleLevelActive(idx),
+        deleteLevelRow: (idx) => deleteLevelRow(idx),
+        addLevelWithClass: (className, opts = {}) => {
+          if (!character) return false;
+          const prog = character.levelProgression || [];
+          const nextLvl = prog.length + 1;
+          const defs = getAvailableClassDefs();
+          const def = defs[className] || (typeof DND35_CLASS_DEFS !== 'undefined' ? DND35_CLASS_DEFS[className] : null) || { hd: 8, bab: 0.75, fort: 'poor', ref: 'poor', will: 'good', skills: 4 };
+          const cap = getPickerClassLevelCap(className, def, -1);
+          if (cap && cap.atCap) {
+            warnClassAtMaxLevel(className, cap);
+            return false;
+          }
+          const intMod = (typeof RuleEngine !== 'undefined' && RuleEngine.getAbilityMod) ? RuleEngine.getAbilityMod(character.abilities?.int || 10) : Math.floor(((character.abilities?.int || 10) - 10) / 2);
+          const isHuman = _raceSkillBonus(character);
+          let clsCount = 0;
+          prog.forEach(p => { if (p && p.className === className) clsCount++; });
+          const targetClassLvl = clsCount + 1;
+          const hdNum = Number(def.hd) || 8;
+          let hpGain = Number(opts.hpGain) || 0;
+          if (!hpGain) {
+            if (nextLvl === 1 || opts.hpMode === 'max') hpGain = hdNum;
+            else if (opts.hpMode === 'avg') hpGain = Math.floor(hdNum / 2) + 1;
+            else hpGain = Math.floor(Math.random() * hdNum) + 1;
+          }
+          const hasInactiveBefore = prog.some(p => p && p.active === false);
+          const isActive = (opts.plan || hasInactiveBefore) ? false : true;
+          const skillPts = nextLvl === 1 ? Math.max(4, ((def.skills || 2) + intMod + isHuman) * 4) : Math.max(1, (def.skills || 2) + intMod + isHuman);
+          const autoData = (typeof RuleEngine !== 'undefined' && RuleEngine.getClassLevelFeatures) ? RuleEngine.getClassLevelFeatures(className, targetClassLvl) : { features: [] };
+          const autoFeatures = autoData.features || [];
+          const rowObj = {
+            level: nextLvl,
+            active: isActive,
+            className,
+            hd: `d${hdNum}`,
+            hpGain,
+            bab: def.bab >= 1.0 ? 1 : 0,
+            fort: def.fort === 'good' ? 1 : 0,
+            ref: def.ref === 'good' ? 1 : 0,
+            will: def.will === 'good' ? 1 : 0,
+            skillPts,
+            feats: [],
+            specialAbilities: [...autoFeatures],
+            statIncreased: null,
+            notes: autoFeatures.length > 0 ? autoFeatures.join(', ') : `${className} level added`
+          };
+          const usedStore = (typeof CharStore !== 'undefined' && typeof CharStore.dispatch === 'function');
+          if (usedStore) {
+            CharStore.dispatch({ type: 'progression/updateLevelRow', payload: { mode: 'add', row: rowObj }, meta: { label: `Add Level ${nextLvl} (${className})` } });
+          } else {
+            prog.push(rowObj);
+            if (isActive) {
+              if (!character.hp) character.hp = { current: 10, max: 10, temp: 0, nonlethal: 0 };
+              const curHpBefore = Number(character.hp.current);
+              if (character.hp.baseMax === undefined || character.hp.baseMax === null) {
+                character.hp.baseMax = Math.max(1, (Number(character.hp.max) || 0) - (Number(character.hp.conBonusHp) || 0));
+              }
+              character.hp.baseMax = Math.max(1, (Number(character.hp.baseMax) || 0) + hpGain);
+              character.hp.max = Math.max(1, character.hp.baseMax + (Number(character.hp.conBonusHp) || 0));
+              if (!Number.isNaN(curHpBefore)) character.hp.current = curHpBefore;
+            }
+          }
+          recalculateCharacterClassSummary();
+          if (!usedStore) saveStateToStorage(true);
+          renderLevelProgression();
+          renderAll({ skipRecompute: usedStore });
+          return true;
+        },
+        changeLevelClass: (idx, newClass, opts = {}) => {
+          if (!character) return false;
+          const prog = character.levelProgression || [];
+          if (idx < 0 || idx >= prog.length) return false;
+          const defs = getAvailableClassDefs();
+          const def = defs[newClass] || (typeof DND35_CLASS_DEFS !== 'undefined' ? DND35_CLASS_DEFS[newClass] : null) || { hd: 8, bab: 0.75, fort: 'poor', ref: 'poor', will: 'good', skills: 4 };
+          const cap = getPickerClassLevelCap(newClass, def, idx);
+          if (cap && cap.atCap) {
+            warnClassAtMaxLevel(newClass, cap);
+            return false;
+          }
+          const intMod = (typeof RuleEngine !== 'undefined' && RuleEngine.getAbilityMod) ? RuleEngine.getAbilityMod(character.abilities?.int || 10) : Math.floor(((character.abilities?.int || 10) - 10) / 2);
+          const isHuman = _raceSkillBonus(character);
+          const hdNum = Number(def.hd) || 8;
+          let hpGain = Number(opts.hpGain) || 0;
+          if (!hpGain) {
+            if (idx === 0 || opts.hpMode === 'max') hpGain = hdNum;
+            else if (opts.hpMode === 'avg') hpGain = Math.floor(hdNum / 2) + 1;
+            else hpGain = Number(prog[idx].hpGain) || (Math.floor(Math.random() * hdNum) + 1);
+          }
+          let classLvlCount = 0;
+          for (let i = 0; i <= idx; i++) {
+            if ((i === idx ? newClass : prog[i].className) === newClass) classLvlCount++;
+          }
+          const oldSa = Array.isArray(prog[idx].specialAbilities) ? [...prog[idx].specialAbilities] : [];
+          const autoData = (typeof RuleEngine !== 'undefined' && RuleEngine.getClassLevelFeatures) ? RuleEngine.getClassLevelFeatures(newClass, classLvlCount) : { features: [] };
+          const autoFeatures = autoData.features || [];
+          const nextSkillPts = idx === 0 ? Math.max(4, ((def.skills || 2) + intMod + isHuman) * 4) : Math.max(1, (def.skills || 2) + intMod + isHuman);
+          const usedStore = (typeof CharStore !== 'undefined' && typeof CharStore.dispatch === 'function');
+          if (usedStore) {
+            CharStore.dispatch({
+              type: 'progression/updateLevelRow',
+              payload: {
+                mode: 'setClass',
+                levelIndex: idx,
+                className: newClass,
+                hd: `d${hdNum}`,
+                hpGain,
+                skillPts: nextSkillPts,
+                bab: def.bab >= 1.0 ? 1 : 0,
+                fort: def.fort === 'good' ? 1 : 0,
+                ref: def.ref === 'good' ? 1 : 0,
+                will: def.will === 'good' ? 1 : 0,
+                specialAbilities: autoFeatures,
+                notes: autoFeatures.length ? autoFeatures.join(', ') : `Updated to ${newClass}`
+              },
+              meta: { label: `Change Level ${idx + 1} to ${newClass}` }
+            });
+          } else {
+            Object.assign(prog[idx], {
+              className: newClass,
+              hd: `d${hdNum}`,
+              hpGain,
+              skillPts: nextSkillPts,
+              specialAbilities: autoFeatures,
+              notes: autoFeatures.length ? autoFeatures.join(', ') : `Updated to ${newClass}`
+            });
+          }
+          if (typeof window.pruneOrphanedLevelAbilitiesAndFeats === 'function') {
+            window.pruneOrphanedLevelAbilitiesAndFeats(character, { specialAbilities: oldSa });
+          }
+          recalculateCharacterClassSummary();
+          if (!usedStore) saveStateToStorage(true);
+          renderLevelProgression();
+          renderAll({ skipRecompute: usedStore });
+          return true;
+        },
+        addFeatToLevel: (levelIdx, featObjOrName, opts = {}) => {
+          if (!character) return false;
+          const idx = Math.max(0, Number(levelIdx) || 0);
+          const row = (character.levelProgression || [])[idx];
+          if (!row) return false;
+          const rawName = typeof featObjOrName === 'string' ? featObjOrName : (featObjOrName && featObjOrName.name) || '';
+          if (!rawName.trim()) return false;
+          const targetChoice = String(opts.targetText || '').trim();
+          const finalName = targetChoice && !rawName.includes(`(${targetChoice})`) ? `${rawName} (${targetChoice})` : rawName;
+          const category = opts.category || (typeof featObjOrName === 'object' && featObjOrName?.category) || 'Regular Feat';
+          const isExtra = opts.locked === false;
+          let prefix = '';
+          if (category === 'Class Bonus Feat') prefix = isExtra ? '⚔️ [Extra Bonus] ' : '⚔️ [Bonus] ';
+          else if (category === 'Homebrew') prefix = '🌟 [Homebrew] ';
+          else if (category === 'Flaw') prefix = '⚠️ [Flaw] ';
+          else if (category === 'Flaw Bonus Feat') prefix = '🎖️ [Flaw Bonus] ';
+          else if (category === 'Racial Trait') prefix = isExtra ? '🧬 [Extra Racial] ' : '🧬 [Racial] ';
+          else if (category === 'Special Ability') prefix = '✨ ';
+          else if (category === 'Warlock Invocation') prefix = isExtra ? '🔮 [Extra Invocation] ' : '🔮 [Invocation] ';
+          else if (category === 'Trait') prefix = '🧬 [Trait] ';
+          else if (category === 'Skill Trick') prefix = '💪 [Skill Trick] ';
+          else prefix = isExtra ? '🎖️ [Extra] ' : '🎖️ ';
+          const formatted = `${prefix}${finalName}`;
+          const srcObj = typeof featObjOrName === 'object' ? featObjOrName : (getCombinedFeatCatalog(true).find(f => f.name.toLowerCase() === rawName.toLowerCase()) || {});
+          const featPayload = category === 'Special Ability' ? null : {
+            ...(srcObj.id ? { id: srcObj.id } : {}),
+            schemaVersion: 3,
+            name: finalName,
+            type: (category === 'Flaw' || category === 'Trait' || category === 'Skill Trick') ? category : 'Feat',
+            category,
+            benefit: srcObj.benefit || srcObj.description || '',
+            source: `Level ${row.level} (${row.className})`,
+            ...(targetChoice ? { choice: targetChoice, chosenOption: targetChoice } : {}),
+            ...(Array.isArray(srcObj.effects) ? { effects: JSON.parse(JSON.stringify(srcObj.effects)) } : {}),
+            ...(Array.isArray(srcObj.modes) ? { modes: JSON.parse(JSON.stringify(srcObj.modes)) } : {})
+          };
+          const saPayload = (category === 'Special Ability' || category === 'Warlock Invocation') ? {
+            ...(srcObj.id ? { id: srcObj.id } : {}),
+            schemaVersion: 3,
+            name: category === 'Warlock Invocation' ? `${finalName} (Invocation)` : finalName,
+            category,
+            benefit: srcObj.benefit || srcObj.description || '',
+            source: `Level ${row.level} (${row.className})`,
+            ...(Array.isArray(srcObj.effects) ? { effects: JSON.parse(JSON.stringify(srcObj.effects)) } : {})
+          } : null;
+          const usedStore = (typeof CharStore !== 'undefined' && typeof CharStore.dispatch === 'function');
+          if (usedStore) {
+            CharStore.dispatch({
+              type: 'progression/addFeat',
+              payload: {
+                levelIndex: idx,
+                category,
+                featName: finalName,
+                featString: formatted,
+                featObj: featPayload,
+                specialAbilityObj: saPayload,
+                isToughness: Boolean(featPayload && featPayload.id === 'feat-toughness')
+              },
+              meta: { label: `Add ${category}: ${finalName} (Lv.${row.level})` }
+            });
+          } else {
+            if (category === 'Special Ability') {
+              if (!Array.isArray(row.specialAbilities)) row.specialAbilities = [];
+              row.specialAbilities.push(formatted);
+            } else {
+              if (!Array.isArray(row.feats)) row.feats = [];
+              row.feats.push(formatted);
+            }
+          }
+          recalculateCharacterClassSummary();
+          if (!usedStore) saveStateToStorage(true);
+          renderLevelProgression();
+          renderAll({ skipRecompute: usedStore });
+          return true;
+        },
+        removeFeatFromLevel: (levelIdx, featName, isAbility = false) => {
+          if (!character || !featName) return false;
+          const usedStore = (typeof CharStore !== 'undefined' && typeof CharStore.dispatch === 'function');
+          if (usedStore) {
+            CharStore.dispatch({
+              type: 'progression/removeFeat',
+              payload: { levelIndex: Number(levelIdx), featName, isAbility: Boolean(isAbility) },
+              meta: { label: `Remove ${featName}` }
+            });
+          }
+          recalculateCharacterClassSummary();
+          if (!usedStore) saveStateToStorage(true);
+          renderLevelProgression();
+          renderAll({ skipRecompute: usedStore });
+          return true;
+        },
+        ensureAllSkills: (c) => ensureAllSkills(c || character),
+        getCoreSkills: () => (typeof DND35_CORE_SKILLS !== 'undefined' ? DND35_CORE_SKILLS : []),
+        getConsolidatedSkillGroups: () => getConsolidatedSkillGroups(),
+        calculateTotalSkillPoints: (c) => calculateTotalSkillPoints(c || character),
+        calculateSpentSkillPoints: (c, m) => calculateSpentSkillPoints(c || character, m),
+        toggleSkillClass: (key) => toggleSkillClass(key),
+        adjustSkillRank: (key, delta) => adjustSkillRank(key, delta),
+        autoSyncClassSkills: (toast = true) => autoSyncClassSkills(toast),
+        saveSkillConsolidation: (mergeEnabled, groups) => {
+          if (!character) return;
+          if (!character.settings) character.settings = {};
+          character.settings.mergeSkills = Boolean(mergeEnabled);
+          if (Array.isArray(groups)) {
+            character.settings.consolidatedSkillGroups = JSON.parse(JSON.stringify(groups));
+          }
+          saveStateToStorage(true);
+          renderSkills();
+          renderAll();
+        },
+        getCharacterClericDomains: (c) => (typeof getCharacterClericDomains === 'function' ? getCharacterClericDomains(c || character) : []),
+        checkClericDomainEligibility: (name, c) => (typeof checkClericDomainEligibility === 'function' ? checkClericDomainEligibility(name, c || character) : { eligible: true }),
+        getDomainSpellsByDomainMap: () => (typeof getDomainSpellsByDomainMap === 'function' ? getDomainSpellsByDomainMap() : {}),
+        selectClericDomainForSlot: (levelIdx, slotIdx, domainName) => {
+          selectClericDomain(domainName, { levelIdx: Number(levelIdx) || 0, slotIdx: Number(slotIdx) || 0 });
+        },
+        clearClericDomainSlot: (slotIdx) => clearClericDomainSlot(Number(slotIdx) || 0),
+        getCharacterCompanionsList: (c) => getCharacterCompanionsList(c || character),
+        isCharacterCompanionEligible: (c) => isCharacterCompanionEligible(c || character),
+        getActiveCompanion: (c) => getActiveProgressionCompanion(c || character),
+        bindCompanion: (payload) => {
+          if (!character || !payload || !payload.baseMonsterId) return false;
+          if (window.CharStore && typeof window.CharStore.dispatch === 'function') {
+            if (!window.CharStore.getDoc()) window.CharStore._syncExternalCharacterRef(character);
+            window.CharStore.dispatch({
+              type: 'companion/bind',
+              payload,
+              meta: { label: `Bind Companion (${payload.name || payload.baseMonsterId})` }
+            });
+          }
+          saveStateToStorage(true);
+          renderAll();
+          return true;
+        },
+        dismissCompanion: (compId) => dismissCompanion(compId),
+        openLegacyLevelUp: (plan = false) => openLevelUpModal(Boolean(plan), { forceLegacy: true }),
+        openLegacyChangeClass: (idx) => openChangeLevelClassModal(idx, { forceLegacy: true }),
+        openLegacyQuickFeat: (idx, cat, locked) => openQuickFeatPickerForLevel(idx, cat, locked, { forceLegacy: true }),
+        openLegacyDomain: (lvlIdx, slotIdx) => openClericDomainPickerModal(lvlIdx, slotIdx, { forceLegacy: true }),
+        openLegacyCompanion: (tab, kind) => openCompanionModal(tab, kind, { forceLegacy: true }),
+        openLegacyConsolidation: () => openSkillConsolidationModal({ forceLegacy: true })
       });
     }
 

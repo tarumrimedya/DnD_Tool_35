@@ -525,7 +525,7 @@
 
     const portraitSlotHtml = `
       <section class="calm-spine-card calm-spine-portrait-card">
-        <button type="button" class="calm-spine-portrait-frame" data-action="hud:open-profile-edit" data-profile-tab="identity" title="Click to edit Portrait &amp; Identity">
+        <button type="button" class="calm-spine-portrait-frame" data-action="hud:open-profile-edit" data-profile-tab="portrait" title="Click to edit Portrait">
           ${portraitMediaHtml}
           <span class="calm-spine-portrait-edit">✎</span>
         </button>
@@ -1322,6 +1322,8 @@
         root.Sheet.prep.scheduleRender();
       } else if (mapped === 'gear' && root.Sheet && root.Sheet.gear && typeof root.Sheet.gear.scheduleRender === 'function') {
         root.Sheet.gear.scheduleRender();
+      } else if (mapped === 'build' && root.Sheet && root.Sheet.build && typeof root.Sheet.build.scheduleRender === 'function') {
+        root.Sheet.build.scheduleRender();
       }
     }
   }

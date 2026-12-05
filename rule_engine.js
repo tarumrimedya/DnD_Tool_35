@@ -14909,6 +14909,16 @@ const RuleEngine = {
     return { buffSources, itemChains, featSources, extraSources };
   },
 
+  /** Canonical D&D 3.5e Armor Check Penalty for a skill (Swim suffers double ACP per PHB p.84). */
+  computeSkillAcp(skill, character = null) {
+    if (!skill || !skill.acp) return 0;
+    const rawAcp = Math.min(0, Number(character?.acBreakdown?.acp) || 0);
+    if (rawAcp === 0) return 0;
+    const key = String(skill.key || '').toLowerCase().trim();
+    const name = String(skill.name || '').toLowerCase().trim();
+    return (key === 'swim' || name === 'swim') ? (rawAcp * 2) : rawAcp;
+  },
+
   evaluateSkillBonus(character, skillKey, skillName, statName, preHarvested = null) {
     if (!character) return { total: 0, breakdown: [] };
     const sName = (skillName || '').toLowerCase().trim();
@@ -16865,6 +16875,98 @@ const RuleEngine = {
     return out.sort((a, b) => a.level - b.level);
   },
 
+  /** Canonical human-readable description for one V3 effect block (used by Build Lens, popovers, and summaries). */
+  describeEffectBlock(b, ctx = null) {
+    if (!b || typeof b !== 'object') return 'Effect';
+    const explicit = String(b.summary || b.label || b.text || '').trim();
+    if (explicit) return explicit;
+    const targetNames = {
+      str: 'Strength', dex: 'Dexterity', con: 'Constitution', int: 'Intelligence', wis: 'Wisdom', cha: 'Charisma',
+      ac: 'AC', 'ac.natural': 'Natural Armor', 'ac.armor': 'Armor AC', 'ac.shield': 'Shield AC', 'ac.deflection': 'Deflection AC', 'ac.dodge': 'Dodge AC',
+      init: 'Initiative', speed: 'Speed', hp: 'Max HP', bab: 'Base Attack Bonus',
+      'save.all': 'All Saves', 'save.fort': 'Fortitude', 'save.ref': 'Reflex', 'save.will': 'Will',
+      'atk.all': 'Attack Rolls', 'atk.melee': 'Melee Attack', 'atk.ranged': 'Ranged Attack',
+      'dmg.all': 'Damage', 'dmg.melee': 'Melee Damage', 'dmg.ranged': 'Ranged Damage',
+      casterLevel: 'Caster Level', spellResistance: 'Spell Resistance'
+    };
+    const fmtTarget = (raw) => {
+      const tok = String(raw || '').trim();
+      if (!tok) return 'Stat';
+      if (targetNames[tok]) return targetNames[tok];
+      if (tok.startsWith('skill.')) {
+        return tok.slice(6).replace(/[._-]+/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+      }
+      return tok;
+    };
+    const t = String(b.type || 'effect').toLowerCase();
+    const evalCtx = ctx && typeof ctx === 'object' ? ctx : { level: 1, hd: 1, cl: 1, casterLevel: 1 };
+    if (t === 'stat') {
+      const rawTargets = Array.isArray(b.targets) ? b.targets : (b.target ? [b.target] : ['Stat']);
+      const tgts = rawTargets.map(fmtTarget).join(', ');
+      const btype = String(b.btype || b.bonusType || 'Untyped').trim();
+      let valStr = '';
+      let scales = false;
+      const formula = String(b.formula || '').trim();
+      if (b.mode === 'formula' && formula) {
+        const val = Number(this.evaluateFormula(formula, evalCtx));
+        if (Number.isFinite(val)) {
+          valStr = `${val >= 0 ? '+' : ''}${Math.floor(val)}`;
+          scales = true;
+        } else {
+          valStr = formula;
+        }
+      } else {
+        const n = Number(b.value) || 0;
+        valStr = `${n >= 0 ? '+' : ''}${n}`;
+      }
+      return `${valStr} ${btype} → ${tgts}${scales ? ' (scales)' : ''}`.replace(/\s+/g, ' ').trim();
+    }
+    if (t === 'defense') {
+      const mode = String(b.mode || '').trim();
+      const what = String(b.what || '').trim();
+      if (/^sense/i.test(mode)) return what || 'Special Sense';
+      if (/^immunity$/i.test(mode)) return `Immunity: ${what || 'Effect'}`;
+      if (/^dr$/i.test(mode)) return `DR ${b.amount ?? b.value ?? '—'}/${b.bypass || what || '—'}`;
+      if (/resistance/i.test(mode)) return `Resist ${what || ''} ${b.amount ?? b.value ?? ''}`.replace(/\s+/g, ' ').trim();
+      return `${mode || 'Defense'}: ${what || b.value || 'Active'}`.trim();
+    }
+    if (t === 'roll') {
+      const die = String(b.die || 'd6').trim();
+      const dicePart = `${b.count || 1}${die.startsWith('d') ? die : `d${die}`}`;
+      const flat = Number(b.flat) || 0;
+      const flatPart = flat ? `${flat >= 0 ? '+' : ''}${flat}` : '';
+      const dmg = b.dmgType ? ` ${b.dmgType}` : '';
+      const body = `${dicePart}${flatPart}${dmg}`.trim();
+      return b.source ? `${b.source}: ${body}` : `${b.kind || 'Roll'}: ${body}`;
+    }
+    if (t === 'attack') {
+      const cnt = Number(b.count) || 1;
+      const prefix = cnt > 1 ? `${cnt} ` : '';
+      const wName = b.weaponName || b.name || 'Attack';
+      const dice = b.dice || b.damage || '';
+      const dmg = b.dmgType || '';
+      return `${prefix}${wName} ${dice} ${dmg}`.replace(/\s+/g, ' ').trim();
+    }
+    if (t === 'resource') {
+      const resetMap = { perDay: '/day', perEncounter: '/encounter', perHour: '/hour', atWill: ' (at will)' };
+      const resetKey = String(b.reset || b.cadence || b.per || '').trim();
+      const cadence = resetMap[resetKey] || (resetKey ? ` / ${resetKey}` : '');
+      const cap = b.max ?? b.value ?? '—';
+      return `${b.name || 'Uses'} (${cap}${cadence})`;
+    }
+    if (t === 'when' && Array.isArray(b.branches) && b.branches.length > 0) {
+      const firstThen = b.branches[0] && Array.isArray(b.branches[0].then) ? b.branches[0].then : [];
+      const firstSub = firstThen[0] ? this.describeEffectBlock(firstThen[0], evalCtx) : '';
+      return firstSub ? `When ${b.branches[0].when || 'active'}: ${firstSub}` : 'Conditional Rule';
+    }
+    if (b.name) return String(b.name).trim();
+    if (b.ruleFlags && typeof b.ruleFlags === 'object') {
+      const keys = Object.keys(b.ruleFlags).filter(k => b.ruleFlags[k]);
+      if (keys.length > 0) return keys.join(', ');
+    }
+    return 'Special Rule';
+  },
+
   /** Level gains of one race / template entry at a given character level (see getRaceTemplateLevelGains). */
   getEntryLevelGains(entry, level = 1) {
     if (!entry || typeof entry !== 'object') return [];
@@ -16875,13 +16977,16 @@ const RuleEngine = {
     (Array.isArray(entry.powers) ? entry.powers : []).forEach(pw => {
       if (!pw || typeof pw !== 'object') return;
       const at = atOf(pw);
-      const summary = String(pw.text || (Array.isArray(pw.effects) ? pw.effects.map(e => e && e.summary).filter(Boolean).join('; ') : '') || '');
+      const summary = String(pw.text || (Array.isArray(pw.effects) ? pw.effects.map(e => e && (e.summary || this.describeEffectBlock(e, { level: lvl, hd: lvl, cl: lvl, casterLevel: lvl }))).filter(Boolean).join('; ') : '') || '');
       out.push({ level: at, source: sourceName, sourceId: entry.id || null, kind: 'power', name: String(pw.name || 'Power'), summary, unlocked: lvl >= at });
     });
     (Array.isArray(entry.effects) ? entry.effects : []).forEach(b => {
       if (!b || typeof b !== 'object') return;
       const at = atOf(b);
-      let name = String(b.summary || b.label || b.name || b.type || 'Effect');
+      let name = String(b.summary || b.label || b.name || '').trim();
+      if (!name) {
+        name = this.describeEffectBlock(b, { level: lvl, hd: lvl, cl: lvl, casterLevel: lvl });
+      }
       // A formula stat block reads as its value at the character's level ("+2 Untyped → Natural Armor (scales)").
       const formula = String(b.formula || '').trim();
       if (b.type === 'stat' && b.mode === 'formula' && formula && name.indexOf(formula) === 0) {

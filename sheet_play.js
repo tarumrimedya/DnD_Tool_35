@@ -977,8 +977,10 @@
               data-check-bonus="${_escAttr(ck.bonus)}"
               title="${_escAttr(ck.note)}">
               <span>${_escHtml(ck.name)}</span>
-              <span class="calm-check-val calm-num">${_escHtml(_fmtSigned(ck.bonus))}</span>
-              ${ck.spark ? `<button type="button" class="calm-spark" data-action="play:check-spark" data-check-name="${_escAttr(ck.name)}" data-spark-text="${_escAttr(ck.spark)}" aria-label="${_escAttr(ck.spark)}">✦</button>` : ''}
+              <span class="calm-check-right">
+                <span class="calm-check-val calm-num">${_escHtml(_fmtSigned(ck.bonus))}</span>
+                ${ck.spark ? `<button type="button" class="calm-spark" data-action="play:check-spark" data-check-name="${_escAttr(ck.name)}" data-spark-text="${_escAttr(ck.spark)}" aria-label="${_escAttr(ck.spark)}">✦</button>` : ''}
+              </span>
             </div>
           `).join('')}
         </div>

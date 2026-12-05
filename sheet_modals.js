@@ -15,6 +15,22 @@
   const READY_MNV_ID = 'calm-modal-ready-maneuver';
   const SUBSYS_ID = 'calm-modal-subsys';
   const WILD_SHAPE_ID = 'calm-modal-wild-shape';
+  const LEVEL_UP_ID = 'calm-modal-level-up';
+  const FEAT_PICKER_ID = 'calm-modal-feat-picker';
+  const DOMAIN_PICKER_ID = 'calm-modal-domain-picker';
+  const COMPANION_ID = 'calm-modal-companion';
+  const CUSTOM_SKILL_ID = 'calm-modal-custom-skill';
+  const SKILL_CONSOL_ID = 'calm-modal-skill-consolidation';
+  const RACE_TPL_ID = 'calm-modal-race-templates';
+  const ABILITY_SCORES_ID = 'calm-modal-ability-scores';
+  const PORTRAIT_ID = 'calm-modal-portrait';
+
+  const CORE_PHB_CLASSES = new Set([
+    'Barbarian', 'Bard', 'Cleric', 'Druid', 'Fighter',
+    'Monk', 'Paladin', 'Ranger', 'Rogue', 'Sorcerer', 'Wizard'
+  ]);
+
+  const POINT_BUY_COSTS = { 8: 0, 9: 1, 10: 2, 11: 3, 12: 4, 13: 5, 14: 6, 15: 8, 16: 10, 17: 13, 18: 16 };
 
   const WONDROUS_CAT_SET = new Set([
     'Ring', 'Head', 'Eyes', 'Neck', 'Shoulders', 'Torso', 'Belt',
@@ -59,6 +75,65 @@
       typeFilter: 'all',
       query: '',
       expandedKey: ''
+    },
+    levelUp: {
+      mode: 'add',
+      levelIdx: 0,
+      plan: false,
+      catFilter: 'core',
+      hpMode: 'avg',
+      query: '',
+      expandedKey: ''
+    },
+    featPicker: {
+      levelIdx: 0,
+      category: 'Regular Feat',
+      locked: false,
+      eligibleOnly: false,
+      showAll: false,
+      query: '',
+      expandedKey: '',
+      targetText: ''
+    },
+    domainPicker: {
+      levelIdx: 0,
+      slotIdx: 0,
+      dmOverride: false,
+      query: '',
+      expandedKey: ''
+    },
+    companion: {
+      tab: 'overview',
+      kind: 'animal_companion',
+      customName: '',
+      query: '',
+      expandedKey: ''
+    },
+    customSkill: {
+      name: '',
+      stat: 'int',
+      ranks: 0,
+      isClass: true,
+      untrained: false,
+      acp: false
+    },
+    skillConsol: {
+      merged: true
+    },
+    raceTpl: {
+      tab: 'races',
+      query: '',
+      expandedKey: ''
+    },
+    abilityModal: {
+      mode: 'pointbuy',
+      budget: 28,
+      scores: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 },
+      rollPool: [],
+      selectedPoolIdx: -1
+    },
+    portrait: {
+      urlInput: ''
     }
   };
 
@@ -79,6 +154,49 @@
   function _escAttr(v) {
     if (root.UI && typeof root.UI.escapeAttr === 'function') return root.UI.escapeAttr(v);
     return String(v ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
+  function _cleanDesc(raw) {
+    return String(raw || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+
+  function _toKebabAttr(key) {
+    return String(key || '').replace(/[A-Z]/g, m => `-${m.toLowerCase()}`);
+  }
+
+  function _attrsFromMap(map) {
+    if (!map || typeof map !== 'object') return '';
+    return Object.entries(map)
+      .filter(([, v]) => v !== undefined && v !== null)
+      .map(([k, v]) => `data-${_toKebabAttr(k)}="${_escAttr(v)}"`)
+      .join(' ');
+  }
+
+  function _buildBuildModalRowHtml(cfg = {}) {
+    const badges = Array.isArray(cfg.metaBadges) ? cfg.metaBadges.filter(Boolean) : [];
+    const meta = badges.map(b => {
+      const cls = b.cls ? ` ${b.cls}` : '';
+      return `<span class="calm-m-pill${_escAttr(cls)}">${_escHtml(b.label || '')}</span>`;
+    }).join(' ');
+    const extraAttrs = _attrsFromMap(cfg.rowData);
+    const ctaAttrs = _attrsFromMap(cfg.ctaData);
+    const ctaActAttr = cfg.ctaAction ? ` data-action="${_escAttr(cfg.ctaAction)}"` : '';
+    const ctaDisAttr = cfg.ctaDisabled ? ' disabled' : '';
+    const ctaCls = `calm-m-btn${cfg.ctaCls ? ` ${cfg.ctaCls}` : ''}`;
+    const actionHtml = cfg.ctaLabel
+      ? `<button type="button" class="${_escAttr(ctaCls)}"${ctaActAttr}${ctaAttrs ? ` ${ctaAttrs}` : ''}${ctaDisAttr}>${_escHtml(cfg.ctaLabel)}</button>`
+      : '';
+    return root.UI.Calm.Modal.buildRowHtml({
+      id: cfg.id || '',
+      title: cfg.title || '',
+      meta,
+      summary: cfg.subtitle || '',
+      rowAction: cfg.rowAction || '',
+      extraAttrs,
+      expanded: Boolean(cfg.expanded),
+      detailHtml: cfg.detailHtml || '',
+      actionHtml
+    });
   }
 
   function _getDoc() {
@@ -1434,6 +1552,1057 @@
   }
 
   // ===========================================================================
+  // 7. BUILD: LEVEL-UP / MULTICLASS / EDIT LEVEL (`lg` 760x680)
+  // ===========================================================================
+  function _getProgBridge() {
+    return _bridges.progression || null;
+  }
+
+  function _renderLevelUpBodyAndFooter() {
+    const pb = _getProgBridge();
+    const doc = _getDoc();
+    if (!pb || !doc) return;
+    const st = _state.levelUp;
+    const prog = Array.isArray(doc.levelProgression) ? doc.levelProgression : [];
+    const isChange = st.mode === 'change';
+    const targetLvlNum = isChange ? ((prog[st.levelIdx]?.level) || (st.levelIdx + 1)) : (prog.length + 1);
+    const defs = pb.getAvailableClassDefs ? pb.getAvailableClassDefs() : {};
+    const q = String(st.query || '').toLowerCase().trim();
+    const takenNames = new Set(prog.map(r => String(r?.className || '').trim()));
+
+    const entries = Object.entries(defs).map(([name, def]) => {
+      const isPrestige = Boolean(def && (def.isPrestige || def.category === 'Prestige' || Number(def.maxLevel) <= 10 && def.prereq));
+      const isCustom = Boolean(def && def.isCustom);
+      const isCore = CORE_PHB_CLASSES.has(name) || Boolean(def && Array.isArray(def.tags) && def.tags.includes('core') && !isPrestige && !isCustom);
+      const isCurrent = takenNames.has(name);
+      const cap = pb.getPickerClassLevelCap ? pb.getPickerClassLevelCap(name, def, isChange ? st.levelIdx : -1) : { atCap: false, taken: 0, maxLevel: 20 };
+      const prereq = (isPrestige && pb.checkClassPrereqs) ? pb.checkClassPrereqs(name, def) : { hasPrereqs: false, allMet: true, checks: [] };
+      return { name, def, isPrestige, isCustom, isCore, isCurrent, cap, prereq };
+    }).filter(e => {
+      if (q) {
+        const hay = `${e.name} ${e.def?.source || ''} ${e.def?.role || ''}`.toLowerCase();
+        return hay.includes(q);
+      }
+      if (e.isCurrent && st.catFilter !== 'custom') return true;
+      if (st.catFilter === 'core') return e.isCore && !e.isPrestige && !e.isCustom;
+      if (st.catFilter === 'splat') return !e.isCore && !e.isPrestige && !e.isCustom;
+      if (st.catFilter === 'prestige') return e.isPrestige;
+      if (st.catFilter === 'custom') return e.isCustom;
+      return true;
+    });
+
+    entries.sort((a, b) => {
+      if (a.isCurrent !== b.isCurrent) return a.isCurrent ? -1 : 1;
+      if (a.isPrestige !== b.isPrestige) return a.isPrestige ? 1 : -1;
+      if (a.prereq.allMet !== b.prereq.allMet) return a.prereq.allMet ? -1 : 1;
+      return a.name.localeCompare(b.name);
+    });
+
+    const curList = entries.filter(e => e.isCurrent);
+    const newList = entries.filter(e => !e.isCurrent);
+
+    const buildClsRow = (e) => {
+      const d = e.def || {};
+      const babTxt = d.bab >= 1 ? 'Full BAB' : (d.bab >= 0.75 ? '3/4 BAB' : '1/2 BAB');
+      const goodSaves = ['fort', 'ref', 'will'].filter(s => d[s] === 'good').map(s => s.charAt(0).toUpperCase() + s.slice(1));
+      const savesTxt = goodSaves.length ? `Good ${goodSaves.join('/')}` : 'Poor Saves';
+      const nextClsLv = (e.cap?.taken || 0) + (isChange && prog[st.levelIdx]?.className === e.name ? 0 : 1);
+      const isExp = st.expandedKey === e.name;
+
+      let detailHtml = '';
+      if (isExp) {
+        const featsObj = pb.getClassFeaturesForLevel ? pb.getClassFeaturesForLevel(d, nextClsLv) : [];
+        const featNames = (Array.isArray(featsObj) ? featsObj : []).map(x => typeof x === 'string' ? x : (x?.name || '')).filter(Boolean);
+        const prereqHtml = e.prereq.hasPrereqs
+          ? `<div class="calm-v3-chips">${e.prereq.checks.map(c => `<span class="calm-v3-chip">${_escHtml(c.met ? '✓' : '✗')} ${_escHtml(c.text)}</span>`).join('')}</div>`
+          : '';
+        detailHtml = `
+          <div class="calm-m-stat-line">
+            <span><strong>Hit Die:</strong> d${_escHtml(d.hd || 8)}</span>
+            <span><strong>Skills:</strong> ${_escHtml(d.skills || 2)} + INT</span>
+            <span><strong>Next Class Lv:</strong> ${_escHtml(nextClsLv)} / ${_escHtml(e.cap?.maxLevel || 20)}</span>
+          </div>
+          ${prereqHtml}
+          <p class="calm-m-desc-text"><strong>Level ${_escHtml(nextClsLv)} Features:</strong> ${_escHtml(featNames.length ? featNames.join(', ') : 'Standard BAB/Save progression')}</p>
+        `;
+      }
+
+      const ctaLabel = e.cap?.atCap
+        ? 'Max Lv'
+        : (isChange ? 'Select Class' : (e.isCurrent ? `Level Up → ${nextClsLv}` : 'Multiclass Lv 1'));
+
+      return _buildBuildModalRowHtml({
+        title: e.name,
+        subtitle: `${babTxt} · ${savesTxt} · ${d.skills || 2} + INT Skill Pts${d.source ? ` · ${d.source}` : ''}`,
+        metaBadges: [
+          { label: `d${d.hd || 8}`, cls: 'calm-num' },
+          e.isPrestige ? { label: e.prereq.allMet ? 'Prestige' : 'Prereqs', cls: e.prereq.allMet ? '' : 'is-warn' } : null,
+          e.isCurrent ? { label: `Lv ${e.cap?.taken || 1}`, cls: 'is-accent' } : null
+        ].filter(Boolean),
+        rowAction: 'calm-lvlup:toggle-expand',
+        rowData: { className: e.name },
+        expanded: isExp,
+        detailHtml,
+        ctaLabel,
+        ctaAction: e.cap?.atCap ? '' : 'calm-lvlup:pick',
+        ctaData: { className: e.name },
+        ctaDisabled: Boolean(e.cap?.atCap),
+        ctaCls: 'calm-m-btn-row-cta'
+      });
+    };
+
+    const parts = [];
+    if (curList.length > 0) {
+      parts.push(`<div class="calm-m-group-head">Continue Current Class</div>`);
+      parts.push(...curList.map(buildClsRow));
+    }
+    if (newList.length > 0) {
+      parts.push(`<div class="calm-m-group-head">${curList.length ? 'Multiclass / Add New Class' : 'Classes'}</div>`);
+      parts.push(...newList.map(buildClsRow));
+    }
+
+    const bodyHtml = parts.length > 0
+      ? `<div class="calm-modal-scroll">${parts.join('')}</div>`
+      : `<div class="calm-modal-scroll"><div class="calm-m-empty">No classes match "${_escHtml(st.query)}". Try the Legacy / Rule Master Wizard below.</div></div>`;
+
+    const footerLeftHtml = isChange
+      ? `<button type="button" class="calm-m-btn" data-action="calm-lvlup:legacy">✨ Advanced Level Editor</button>`
+      : `<button type="button" class="calm-m-btn" data-action="calm-lvlup:legacy">🔮 Rule Master / Custom Class</button>`;
+
+    root.UI.Calm.Modal.update(LEVEL_UP_ID, {
+      badge: isChange ? `Edit Lv ${targetLvlNum}` : `Lv ${targetLvlNum} · ${st.plan ? 'PLAN' : 'ACTIVE'}`,
+      bodyHtml,
+      footerLeftHtml
+    });
+  }
+
+  function openLevelUpModal(opts = {}) {
+    if (!isCalmActive()) return false;
+    const doc = _getDoc();
+    const prog = Array.isArray(doc?.levelProgression) ? doc.levelProgression : [];
+    const hasInactive = prog.some(p => p && p.active === false);
+    const mode = opts.mode === 'change' ? 'change' : 'add';
+    const levelIdx = Number(opts.levelIdx) || 0;
+    const isPlan = mode === 'add' ? Boolean(opts.plan || hasInactive) : (prog[levelIdx]?.active === false);
+
+    _state.levelUp = {
+      mode,
+      levelIdx,
+      plan: isPlan,
+      catFilter: 'core',
+      hpMode: 'avg',
+      query: '',
+      expandedKey: ''
+    };
+
+    const modeTrack = mode === 'add'
+      ? _renderSegTrack('calm-lvlup:mode', [
+          { val: '0', label: '✓ Active Level' },
+          { val: '1', label: '○ Plan Only' }
+        ], isPlan ? '1' : '0', 'plan')
+      : '';
+
+    const catTrack = _renderSegTrack('calm-lvlup:cat', [
+      { val: 'core', label: 'Core (11)' },
+      { val: 'splat', label: 'Splatbook' },
+      { val: 'prestige', label: 'Prestige' },
+      { val: 'all', label: 'All' },
+      { val: 'custom', label: 'Custom' }
+    ], 'core', 'cat');
+
+    const hpTrack = _renderSegTrack('calm-lvlup:hp', [
+      { val: 'avg', label: 'HP Avg' },
+      { val: 'max', label: 'HP Max' },
+      { val: 'roll', label: 'HP Roll' }
+    ], 'avg', 'hp');
+
+    root.UI.Calm.Modal.open({
+      id: LEVEL_UP_ID,
+      size: 'lg',
+      icon: mode === 'change' ? '✏️' : '⬆️',
+      title: mode === 'change' ? `Edit Level ${prog[levelIdx]?.level || levelIdx + 1}` : `Add Character Level ${prog.length + 1}`,
+      badge: mode === 'change' ? `Edit Lv ${levelIdx + 1}` : (isPlan ? 'PLAN' : 'ACTIVE'),
+      toolbarHtml: `
+        <div class="calm-m-toolbar-top">
+          <input type="search" id="calm-lvlup-search" class="calm-search-input" placeholder="Search any Base, Variant, or Prestige class (e.g. Warblade, Cleric, Rogue)…" value="" data-input-action="calm-lvlup:search" />
+        </div>
+        <div class="calm-m-toolbar-filters">
+          ${modeTrack}
+          ${catTrack}
+          ${hpTrack}
+        </div>
+      `,
+      bodyHtml: '<div class="calm-modal-scroll"><div class="calm-m-empty">Loading…</div></div>',
+      footerLeftHtml: '',
+      footerRightHtml: `<button type="button" class="calm-m-btn calm-m-btn-primary" data-action="calm-modal:close" data-modal-id="${LEVEL_UP_ID}">Done</button>`
+    });
+
+    _renderLevelUpBodyAndFooter();
+    if (root.SrdCompendium && typeof root.SrdCompendium.ensureTypesLoaded === 'function') {
+      root.SrdCompendium.ensureTypesLoaded(['Class']).then(() => {
+        if (isOpen(LEVEL_UP_ID)) _renderLevelUpBodyAndFooter();
+      }).catch(err => {
+        if (typeof root.reportError === 'function') root.reportError('sheet_modals:levelUpLoad', err);
+      });
+    }
+    return true;
+  }
+
+  // ===========================================================================
+  // 8. BUILD: FEAT & BONUS ABILITY PICKER (`lg` 760x680)
+  // ===========================================================================
+  function _renderFeatPickerBodyAndFooter() {
+    const pb = _getProgBridge();
+    const doc = _getDoc();
+    if (!pb || !doc) return;
+    const st = _state.featPicker;
+    const prog = Array.isArray(doc.levelProgression) ? doc.levelProgression : [];
+    const row = prog[st.levelIdx] || prog[0] || { level: 1, className: 'Class' };
+    const q = String(st.query || '').toLowerCase().trim();
+
+    let catalog = [];
+    let activeSlotContract = null;
+    if (st.category === 'Warlock Invocation' && typeof pb.getAllWarlockInvocations === 'function') {
+      catalog = pb.getAllWarlockInvocations().map(inv => ({
+        ...inv,
+        category: 'Warlock Invocation',
+        benefit: inv.desc || inv.benefit || '',
+        prereq: inv.prereq || `Warlock Level ${inv.minLevel || 1}`
+      }));
+    } else if (st.category === 'Class Bonus Feat' && typeof pb.getBonusFeatSlotInfo === 'function') {
+      const slotInfo = pb.getBonusFeatSlotInfo(st.levelIdx);
+      catalog = Array.isArray(slotInfo?.pool) ? slotInfo.pool : [];
+      activeSlotContract = slotInfo?.contract || null;
+    } else if (typeof pb.getCombinedFeatCatalog === 'function') {
+      catalog = pb.getCombinedFeatCatalog(true) || [];
+    }
+
+    const evaluated = catalog.filter(item => {
+      if (!item || !item.name) return false;
+      if (st.category === 'Class Bonus Feat' && !activeSlotContract && typeof pb.getBonusFeatSlotInfo !== 'function') {
+        const c = String(item.category || '').toLowerCase();
+        const tags = Array.isArray(item.tags) ? item.tags.join(' ').toLowerCase() : '';
+        if (!c.includes('fighter') && !c.includes('bonus') && !c.includes('martial') && !tags.includes('fighter')) return false;
+      } else if (st.category === 'Flaw') {
+        if (String(item.type || '').toLowerCase() !== 'flaw' && String(item.category || '').toLowerCase() !== 'flaw') return false;
+      } else if (st.category === 'Trait') {
+        if (String(item.type || '').toLowerCase() !== 'trait' && String(item.category || '').toLowerCase() !== 'trait') return false;
+      } else if (st.category === 'Skill Trick') {
+        if (String(item.type || '').toLowerCase() !== 'skill trick' && String(item.category || '').toLowerCase() !== 'skill trick') return false;
+      }
+      if (q) {
+        const hay = `${item.name} ${item.category || ''} ${item.benefit || ''} ${item.description || ''} ${item.prereq || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    }).map(item => {
+      const pEval = pb.checkFeatPrereqs ? pb.checkFeatPrereqs(item, 0, st.levelIdx, activeSlotContract) : { allMet: true, hasPrereqs: false, checks: [] };
+      return { item, pEval };
+    }).filter(x => {
+      if (st.eligibleOnly && (!x.pEval.allMet || x.pEval.isAlreadyKnownFromClass || x.pEval.isAlreadyTaken)) return false;
+      return true;
+    });
+
+    evaluated.sort((a, b) => {
+      const aQ = a.pEval.allMet && !a.pEval.isAlreadyKnownFromClass && !a.pEval.isAlreadyTaken;
+      const bQ = b.pEval.allMet && !b.pEval.isAlreadyKnownFromClass && !b.pEval.isAlreadyTaken;
+      if (aQ !== bQ) return aQ ? -1 : 1;
+      return String(a.item.name || '').localeCompare(String(b.item.name || ''));
+    });
+
+    const limit = st.showAll ? evaluated.length : 80;
+    const visible = evaluated.slice(0, limit);
+
+    const rowsHtml = visible.map(({ item, pEval }) => {
+      const key = String(item.id || item.name);
+      const isOwned = Boolean(pEval.isAlreadyKnownFromClass || pEval.isAlreadyTaken);
+      const isQual = Boolean(pEval.allMet && !isOwned);
+      const allowBypass = st.category === 'Homebrew' || st.category === 'Flaw';
+      const canAdd = !isOwned && (isQual || allowBypass);
+      const isExp = st.expandedKey === key;
+
+      const prereqBadge = isOwned
+        ? { label: 'Owned', cls: '' }
+        : (isQual ? { label: 'Qualified', cls: 'is-accent' } : { label: 'Prereqs Not Met', cls: 'is-warn' });
+
+      let detailHtml = '';
+      if (isExp) {
+        const coreDet = root.UI.Calm.Modal.buildEntryDetailHtml(item, 'feat');
+        const needsTarget = /\(\s*\)|\(.*?\)|weapon|skill|school|energy|ability/i.test(String(item.name || '') + ' ' + String(item.prereq || '')) || (Array.isArray(item.choices) && item.choices.length > 0);
+        const targetBox = needsTarget ? `
+          <div class="calm-m-target-row">
+            <input type="text" class="calm-search-input" placeholder="Optional choice / specialty (e.g. Longsword, Spot)…" value="${_escAttr(st.targetText || '')}" data-input-action="calm-feat:target" />
+          </div>
+        ` : '';
+        detailHtml = `${coreDet}${targetBox}`;
+      }
+
+      return _buildBuildModalRowHtml({
+        title: item.name,
+        subtitle: _cleanDesc(item.shortDescription || item.benefit || item.description || item.source || 'Feat'),
+        metaBadges: [
+          item.category ? { label: item.category } : null,
+          prereqBadge
+        ].filter(Boolean),
+        rowAction: 'calm-feat:toggle-expand',
+        rowData: { key },
+        expanded: isExp,
+        detailHtml,
+        ctaLabel: isOwned ? 'Owned' : (canAdd ? 'Add' : 'Locked'),
+        ctaAction: canAdd ? 'calm-feat:add' : '',
+        ctaData: { featName: item.name, featId: item.id || '' },
+        ctaDisabled: !canAdd,
+        ctaCls: 'calm-m-btn-row-cta'
+      });
+    }).join('');
+
+    const moreBtn = evaluated.length > limit
+      ? `<div style="padding:10px 0;"><button type="button" class="calm-m-btn" style="width:100%;" data-action="calm-feat:show-all">Show All ${_escHtml(evaluated.length)} Matching Entries</button></div>`
+      : '';
+
+    const bodyHtml = visible.length > 0
+      ? `<div class="calm-modal-scroll">${rowsHtml}${moreBtn}</div>`
+      : `<div class="calm-modal-scroll"><div class="calm-m-empty">No matching feats or abilities. Use Legacy / Rule Master below to synthesize custom boons.</div></div>`;
+
+    root.UI.Calm.Modal.update(FEAT_PICKER_ID, {
+      badge: `Lv ${row.level || st.levelIdx + 1} · ${evaluated.length}`,
+      bodyHtml,
+      footerLeftHtml: `<button type="button" class="calm-m-btn" data-action="calm-feat:legacy">✨ Rule Master / Legacy Picker</button>`
+    });
+  }
+
+  function openFeatPickerModal(opts = {}) {
+    if (!isCalmActive()) return false;
+    const doc = _getDoc();
+    const pb = _getProgBridge();
+    const prog = Array.isArray(doc?.levelProgression) ? doc.levelProgression : [];
+    const resolved = (pb && typeof pb.resolveFeatSlotTarget === 'function')
+      ? pb.resolveFeatSlotTarget(opts.levelIdx, opts.category || null, opts.locked)
+      : {
+          levelIdx: Math.max(0, Math.min(prog.length - 1, Number(opts.levelIdx) || 0)),
+          category: opts.category || 'Regular Feat',
+          locked: Boolean(opts.locked),
+          openSlots: []
+        };
+    const levelIdx = resolved.levelIdx;
+    const category = resolved.category;
+    _state.featPicker = {
+      levelIdx,
+      category,
+      locked: Boolean(resolved.locked),
+      openSlots: Array.isArray(resolved.openSlots) ? resolved.openSlots : [],
+      eligibleOnly: false,
+      showAll: false,
+      query: '',
+      expandedKey: '',
+      targetText: ''
+    };
+
+    const cats = [
+      { val: 'Regular Feat', label: 'Feats' },
+      { val: 'Class Bonus Feat', label: 'Class Bonus' },
+      { val: 'Racial Trait', label: 'Racial' },
+      { val: 'Flaw', label: 'Flaw' },
+      { val: 'Trait', label: 'Trait' },
+      { val: 'Skill Trick', label: 'Skill Trick' },
+      { val: 'Warlock Invocation', label: 'Invocation' },
+      { val: 'Homebrew', label: 'Homebrew' }
+    ];
+
+    root.UI.Calm.Modal.open({
+      id: FEAT_PICKER_ID,
+      size: 'lg',
+      icon: '🎖️',
+      title: `Add Feat / Ability — Level ${prog[levelIdx]?.level || levelIdx + 1}`,
+      badge: category,
+      toolbarHtml: `
+        <div class="calm-m-toolbar-top">
+          <input type="search" id="calm-feat-search" class="calm-search-input" placeholder="Search feats, prerequisites, or benefits…" value="" data-input-action="calm-feat:search" />
+        </div>
+        <div class="calm-m-toolbar-filters">
+          ${_renderSegTrack('calm-feat:cat', cats, category, 'cat')}
+          <button type="button" id="calm-feat-elig-btn" class="calm-m-btn" data-action="calm-feat:toggle-eligible">Eligible Only</button>
+        </div>
+      `,
+      bodyHtml: '<div class="calm-modal-scroll"><div class="calm-m-empty">Loading…</div></div>',
+      footerLeftHtml: '',
+      footerRightHtml: `<button type="button" class="calm-m-btn calm-m-btn-primary" data-action="calm-modal:close" data-modal-id="${FEAT_PICKER_ID}">Done</button>`
+    });
+
+    _renderFeatPickerBodyAndFooter();
+    return true;
+  }
+
+  // ===========================================================================
+  // 9. BUILD: CLERIC DOMAIN PICKER (`md` 560px)
+  // ===========================================================================
+  function _renderDomainPickerBodyAndFooter() {
+    const pb = _getProgBridge();
+    const doc = _getDoc();
+    if (!pb || !doc) return;
+    const st = _state.domainPicker;
+    const chosen = pb.getCharacterClericDomains ? pb.getCharacterClericDomains(doc) : [];
+    const curSlotDom = chosen[st.slotIdx] || null;
+    const otherSlotDom = chosen[st.slotIdx === 0 ? 1 : 0] || null;
+    const domains = (root.SrdCompendium && typeof root.SrdCompendium.getAllDomains === 'function')
+      ? root.SrdCompendium.getAllDomains()
+      : [];
+    const spellMap = pb.getDomainSpellsByDomainMap ? pb.getDomainSpellsByDomainMap() : {};
+    const q = String(st.query || '').toLowerCase().trim();
+
+    const rows = domains.filter(d => {
+      if (!d || !d.name) return false;
+      if (!q) return true;
+      const gp = String(d.grants?.grantedPower?.text || d.description || '').toLowerCase();
+      return d.name.toLowerCase().includes(q) || gp.includes(q);
+    }).map(d => {
+      const elig = pb.checkClericDomainEligibility ? pb.checkClericDomainEligibility(d.name, doc) : { eligible: true };
+      return { d, elig };
+    }).sort((a, b) => {
+      if (a.d.name === curSlotDom) return -1;
+      if (b.d.name === curSlotDom) return 1;
+      if (a.elig.eligible !== b.elig.eligible) return a.elig.eligible ? -1 : 1;
+      if (a.elig.inDeityPortfolio !== b.elig.inDeityPortfolio) return a.elig.inDeityPortfolio ? -1 : 1;
+      return a.d.name.localeCompare(b.d.name);
+    });
+
+    const rowsHtml = rows.map(({ d, elig }) => {
+      const isCur = d.name === curSlotDom;
+      const isOther = d.name === otherSlotDom;
+      const canSelect = !isOther && (elig.eligible || st.dmOverride);
+      const isExp = st.expandedKey === d.name;
+      const gp = d.grants?.grantedPower?.text || d.grantedPower?.description || d.description || 'Granted Domain Power';
+      const spells = spellMap[d.name] || d.spells || [];
+      const detailHtml = isExp ? `
+        <p class="calm-m-desc-text"><strong>Granted Power:</strong> ${_escHtml(_cleanDesc(gp))}</p>
+        ${spells.length ? `<div class="calm-v3-chips">${spells.slice(0, 9).map(s => `<span class="calm-v3-chip">${_escHtml(s.level)}: ${_escHtml(s.name)}</span>`).join('')}</div>` : ''}
+      ` : '';
+
+      return _buildBuildModalRowHtml({
+        title: d.name,
+        subtitle: _cleanDesc(gp),
+        metaBadges: [
+          elig.inDeityPortfolio ? { label: 'Deity Portfolio', cls: 'is-accent' } : null,
+          isCur ? { label: 'Selected', cls: 'is-accent' } : null,
+          !elig.eligible ? { label: st.dmOverride ? 'DM Override' : 'Restricted', cls: 'is-warn' } : null
+        ].filter(Boolean),
+        rowAction: 'calm-domain:toggle-expand',
+        rowData: { name: d.name },
+        expanded: isExp,
+        detailHtml,
+        ctaLabel: isCur ? 'Selected' : (isOther ? 'Other Slot' : 'Select'),
+        ctaAction: canSelect && !isCur ? 'calm-domain:pick' : '',
+        ctaData: { name: d.name },
+        ctaDisabled: !canSelect || isCur,
+        ctaCls: 'calm-m-btn-row-cta'
+      });
+    }).join('');
+
+    root.UI.Calm.Modal.update(DOMAIN_PICKER_ID, {
+      badge: `Slot ${st.slotIdx + 1}/2${curSlotDom ? ` · ${curSlotDom}` : ''}`,
+      bodyHtml: `<div class="calm-modal-scroll">${rowsHtml || '<div class="calm-m-empty">Loading domains…</div>'}</div>`,
+      footerLeftHtml: `
+        <div style="display:flex;gap:6px;">
+          ${curSlotDom ? `<button type="button" class="calm-m-btn" data-action="calm-domain:clear">Clear Slot</button>` : ''}
+          <button type="button" class="calm-m-btn" data-action="calm-domain:legacy">Custom / Advanced</button>
+        </div>
+      `
+    });
+  }
+
+  function openClericDomainPickerModal(levelIdx = 0, slotIdx = 0) {
+    if (!isCalmActive()) return false;
+    const pb = _getProgBridge();
+    _state.domainPicker = {
+      levelIdx: Number(levelIdx) || 0,
+      slotIdx: Number(slotIdx) || 0,
+      dmOverride: Boolean(pb && typeof pb.getClericDomainDmOverride === 'function' ? pb.getClericDomainDmOverride() : false),
+      query: '',
+      expandedKey: ''
+    };
+    root.UI.Calm.Modal.open({
+      id: DOMAIN_PICKER_ID,
+      size: 'md',
+      icon: '⚜️',
+      title: `Select Cleric Domain (${_state.domainPicker.slotIdx + 1}/2)`,
+      badge: 'PHB RAW',
+      toolbarHtml: `
+        <div class="calm-m-toolbar-top">
+          <input type="search" id="calm-domain-search" class="calm-search-input" placeholder="Search domains or granted powers…" value="" data-input-action="calm-domain:search" />
+        </div>
+        <div class="calm-m-toolbar-filters">
+          <button type="button" id="calm-domain-dm-btn" class="calm-m-btn${_state.domainPicker.dmOverride ? ' is-active' : ''}" data-action="calm-domain:toggle-dm">DM Override (Unlock All)</button>
+        </div>
+      `,
+      bodyHtml: '<div class="calm-modal-scroll"><div class="calm-m-empty">Loading…</div></div>',
+      footerLeftHtml: '',
+      footerRightHtml: `<button type="button" class="calm-m-btn calm-m-btn-primary" data-action="calm-modal:close" data-modal-id="${DOMAIN_PICKER_ID}">Done</button>`
+    });
+    if (root.SrdCompendium && typeof root.SrdCompendium.ensureTypesLoaded === 'function') {
+      root.SrdCompendium.ensureTypesLoaded(['Domain', 'Spell']).then(() => {
+        if (isOpen(DOMAIN_PICKER_ID)) _renderDomainPickerBodyAndFooter();
+      }).catch(err => {
+        if (typeof root.reportError === 'function') root.reportError('sheet_modals:domainLoad', err);
+      });
+    }
+    _renderDomainPickerBodyAndFooter();
+    return true;
+  }
+
+  // ===========================================================================
+  // 10. BUILD: COMPANION / FAMILIAR / MOUNT MODAL (`md` 560px)
+  // ===========================================================================
+  function _renderCompanionBodyAndFooter() {
+    const pb = _getProgBridge();
+    const doc = _getDoc();
+    if (!pb || !doc) return;
+    const st = _state.companion;
+    const activeComp = pb.getActiveCompanion ? pb.getActiveCompanion(doc) : null;
+    const stats = activeComp && root.RuleEngine && typeof root.RuleEngine.calculateCompanionStats === 'function'
+      ? root.RuleEngine.calculateCompanionStats(doc, activeComp)
+      : null;
+
+    const monsters = (root.SrdCompendium && typeof root.SrdCompendium.getAllLoaded === 'function')
+      ? (root.SrdCompendium.getAllLoaded('Monster') || [])
+      : [];
+    const q = String(st.query || '').toLowerCase().trim();
+    const filtered = monsters.filter(m => {
+      if (!m || !m.name) return false;
+      if (q && !m.name.toLowerCase().includes(q) && !String(m.size || '').toLowerCase().includes(q)) return false;
+      return true;
+    }).slice(0, 60);
+
+    const activeBanner = stats ? `
+      <div class="calm-m-stat-line" style="margin:6px 0 8px;">
+        <span><strong>Bound:</strong> ${_escHtml(stats.customName)} (${_escHtml(stats.baseName)})</span>
+        <span><strong>HD:</strong> ${_escHtml(stats.totalHd)}</span>
+        <span><strong>HP:</strong> ${_escHtml(stats.hp?.max ?? 0)}</span>
+        <span><strong>AC:</strong> ${_escHtml(stats.ac?.total ?? 10)}</span>
+      </div>
+    ` : '';
+
+    const rowsHtml = filtered.map(m => {
+      const mid = String(m.id || m.name);
+      const isBound = Boolean(activeComp && activeComp.baseMonsterId === mid);
+      const isExp = st.expandedKey === mid;
+      return _buildBuildModalRowHtml({
+        title: m.name,
+        subtitle: `${m.size || 'Medium'} ${m.creatureType || 'Animal'} · HD ${m.hitDice || m.hd || '?'} · Speed ${m.speed?.land || m.speed || 30} ft`,
+        metaBadges: [isBound ? { label: 'Active', cls: 'is-accent' } : null].filter(Boolean),
+        rowAction: 'calm-comp:toggle-expand',
+        rowData: { id: mid },
+        expanded: isExp,
+        detailHtml: isExp ? root.UI.Calm.Modal.buildEntryDetailHtml(m, 'monster') : '',
+        ctaLabel: isBound ? 'Active' : 'Bind',
+        ctaAction: isBound ? '' : 'calm-comp:bind',
+        ctaData: { id: mid, name: m.name },
+        ctaDisabled: isBound,
+        ctaCls: 'calm-m-btn-row-cta'
+      });
+    }).join('');
+
+    root.UI.Calm.Modal.update(COMPANION_ID, {
+      badge: stats ? `${stats.totalHd} HD` : 'Unbound',
+      bodyHtml: `<div class="calm-modal-scroll">${activeBanner}${rowsHtml || '<div class="calm-m-empty">Loading creatures…</div>'}</div>`,
+      footerLeftHtml: `
+        <div style="display:flex;gap:6px;">
+          ${activeComp ? `<button type="button" class="calm-m-btn" data-action="calm-comp:dismiss">Dismiss</button>` : ''}
+          <button type="button" class="calm-m-btn" data-action="calm-comp:legacy">🎖️ HD Feats / Skills / AI</button>
+        </div>
+      `
+    });
+  }
+
+  function openCompanionModal(initialTab = 'overview', initialKind = null) {
+    if (!isCalmActive()) return false;
+    const pb = _getProgBridge();
+    const doc = _getDoc();
+    const activeComp = pb && pb.getActiveCompanion ? pb.getActiveCompanion(doc) : null;
+    const kind = initialKind || activeComp?.entityKind || activeComp?.type || 'animal_companion';
+    _state.companion = {
+      tab: initialTab || 'overview',
+      kind,
+      customName: activeComp?.name || '',
+      query: '',
+      expandedKey: ''
+    };
+
+    const kinds = [
+      { val: 'animal_companion', label: '🐺 Animal' },
+      { val: 'familiar', label: '🦉 Familiar' },
+      { val: 'special_mount', label: '🐎 Mount' },
+      { val: 'fiendish_servant', label: '🦇 Servant' }
+    ];
+
+    root.UI.Calm.Modal.open({
+      id: COMPANION_ID,
+      size: 'md',
+      icon: '🐾',
+      title: 'Companion / Familiar / Mount',
+      badge: 'RAW',
+      toolbarHtml: `
+        <div class="calm-m-toolbar-top">
+          <input type="search" id="calm-comp-search" class="calm-search-input" placeholder="Search Wolf, Hawk, Owl, Heavy Warhorse…" value="" data-input-action="calm-comp:search" />
+        </div>
+        <div class="calm-m-toolbar-filters">
+          ${_renderSegTrack('calm-comp:kind', kinds, kind, 'kind')}
+        </div>
+      `,
+      bodyHtml: '<div class="calm-modal-scroll"><div class="calm-m-empty">Loading…</div></div>',
+      footerLeftHtml: '',
+      footerRightHtml: `<button type="button" class="calm-m-btn calm-m-btn-primary" data-action="calm-modal:close" data-modal-id="${COMPANION_ID}">Done</button>`
+    });
+
+    if (root.SrdCompendium && typeof root.SrdCompendium.ensureTypesLoaded === 'function') {
+      root.SrdCompendium.ensureTypesLoaded(['Monster']).then(() => {
+        if (isOpen(COMPANION_ID)) _renderCompanionBodyAndFooter();
+      }).catch(err => {
+        if (typeof root.reportError === 'function') root.reportError('sheet_modals:compLoad', err);
+      });
+    }
+    _renderCompanionBodyAndFooter();
+    return true;
+  }
+
+  // ===========================================================================
+  // 11. BUILD: CUSTOM SKILL (`sm` 460px) & SKILL CONSOLIDATION (`md` 560px)
+  // ===========================================================================
+  function openCustomSkillModal() {
+    if (!isCalmActive()) return false;
+    _state.customSkill = { name: '', stat: 'int', ranks: 0, isClass: true, untrained: false, acp: false };
+    const bodyHtml = `
+      <div class="calm-modal-scroll">
+        <div class="calm-build-rules-form" style="padding:10px 0;">
+          <label class="calm-build-field">
+            <span>Preset Specialty</span>
+            <select class="calm-build-select" data-change-action="calm-csk:preset">
+              <option value="">Custom…</option>
+              <option value="Knowledge (Arcana)|int|false|false">Knowledge (Arcana)</option>
+              <option value="Knowledge (Dungeoneering)|int|false|false">Knowledge (Dungeoneering)</option>
+              <option value="Knowledge (Planes)|int|false|false">Knowledge (The Planes)</option>
+              <option value="Craft (Alchemy)|int|false|false">Craft (Alchemy)</option>
+              <option value="Profession (Sailor)|wis|false|false">Profession (Sailor)</option>
+              <option value="Perform (Oratory)|cha|true|false">Perform (Oratory)</option>
+            </select>
+          </label>
+          <label class="calm-build-field">
+            <span>Skill Name</span>
+            <input type="text" id="calm-csk-name" class="calm-build-input" placeholder="e.g. Knowledge (Psionics)" value="" data-input-action="calm-csk:name" />
+          </label>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+            <label class="calm-build-field">
+              <span>Key Ability</span>
+              <select id="calm-csk-stat" class="calm-build-select" data-change-action="calm-csk:stat">
+                ${['str', 'dex', 'con', 'int', 'wis', 'cha'].map(k => `<option value="${k}"${k === 'int' ? ' selected' : ''}>${k.toUpperCase()}</option>`).join('')}
+              </select>
+            </label>
+            <label class="calm-build-field">
+              <span>Initial Ranks</span>
+              <input type="number" id="calm-csk-ranks" min="0" class="calm-build-input" value="0" data-input-action="calm-csk:ranks" />
+            </label>
+          </div>
+          <label class="calm-build-check"><input type="checkbox" id="calm-csk-class" checked data-change-action="calm-csk:class" /><span>Class Skill (1 pt per rank)</span></label>
+          <label class="calm-build-check"><input type="checkbox" id="calm-csk-untrained" data-change-action="calm-csk:untrained" /><span>Usable Untrained (0 ranks allowed)</span></label>
+          <label class="calm-build-check"><input type="checkbox" id="calm-csk-acp" data-change-action="calm-csk:acp" /><span>Apply Armor Check Penalty (ACP)</span></label>
+        </div>
+      </div>
+    `;
+
+    root.UI.Calm.Modal.open({
+      id: CUSTOM_SKILL_ID,
+      size: 'sm',
+      icon: '🎯',
+      title: 'Add Custom Skill',
+      badge: 'Skill',
+      toolbarHtml: '',
+      bodyHtml,
+      footerLeftHtml: `<button type="button" class="calm-m-btn" data-action="calm-modal:close" data-modal-id="${CUSTOM_SKILL_ID}">Cancel</button>`,
+      footerRightHtml: `<button type="button" class="calm-m-btn calm-m-btn-primary" data-action="calm-csk:save">Add Skill</button>`
+    });
+    return true;
+  }
+
+  function openSkillConsolidationModal() {
+    if (!isCalmActive()) return false;
+    const pb = _getProgBridge();
+    const doc = _getDoc();
+    if (!pb || !doc) return false;
+    const isMerged = doc?.settings?.mergeSkills !== false;
+    _state.skillConsol.merged = isMerged;
+    const groups = pb.getConsolidatedSkillGroups ? pb.getConsolidatedSkillGroups() : [];
+
+    const rowsHtml = groups.map(g => _buildBuildModalRowHtml({
+      title: `${g.icon || '🔗'} ${g.name}`,
+      subtitle: g.compLabels || (g.components || []).join(' + '),
+      metaBadges: [{ label: String(g.stat || 'int').toUpperCase() }],
+      ctaLabel: ''
+    })).join('');
+
+    const modeTrack = _renderSegTrack('calm-scm:mode', [
+      { val: '1', label: `🔗 Consolidated (${groups.length})` },
+      { val: '0', label: '📖 Standard 46 RAW' }
+    ], isMerged ? '1' : '0', 'merged');
+
+    root.UI.Calm.Modal.open({
+      id: SKILL_CONSOL_ID,
+      size: 'md',
+      icon: '🔗',
+      title: 'Skill Consolidation Mode',
+      badge: isMerged ? 'Consolidated' : 'RAW',
+      toolbarHtml: `<div class="calm-m-toolbar-filters">${modeTrack}</div>`,
+      bodyHtml: `<div class="calm-modal-scroll">${rowsHtml}</div>`,
+      footerLeftHtml: `<button type="button" class="calm-m-btn" data-action="calm-scm:legacy">⚙️ Edit Groups</button>`,
+      footerRightHtml: `<button type="button" class="calm-m-btn calm-m-btn-primary" data-action="calm-scm:save">Apply &amp; Done</button>`
+    });
+    return true;
+  }
+
+  // ===========================================================================
+  // 12. BUILD: RACE & TEMPLATES PICKER (`lg` 760x680)
+  // ===========================================================================
+  function _renderRaceTemplateBodyAndFooter() {
+    const hb = _bridges.hud || null;
+    const doc = _getDoc();
+    if (!hb || !doc) return;
+    const st = _state.raceTpl;
+    const q = String(st.query || '').toLowerCase().trim();
+    const curRace = String(doc.race || 'Human').trim();
+    const activeTpls = Array.isArray(doc.templates) ? doc.templates : [];
+    const activeTplSet = new Set();
+    activeTpls.forEach(t => {
+      if (!t) return;
+      if (typeof t === 'object') {
+        if (t.id) activeTplSet.add(String(t.id).toLowerCase().trim());
+        if (t.name) activeTplSet.add(String(t.name).toLowerCase().trim());
+      } else {
+        activeTplSet.add(String(t).toLowerCase().trim());
+      }
+    });
+
+    const engineTplEntries = (root.RuleEngine && typeof root.RuleEngine.getCharacterActiveTemplateEntries === 'function')
+      ? root.RuleEngine.getCharacterActiveTemplateEntries(doc)
+      : [];
+    const resolvedTplNames = engineTplEntries.length >= activeTpls.length
+      ? engineTplEntries.map(t => t && t.name).filter(Boolean)
+      : activeTpls.map(t => {
+          const raw = typeof t === 'object' ? (t.id || t.name || '') : String(t);
+          const entry = hb.resolveTemplate ? hb.resolveTemplate(raw) : null;
+          return (entry && entry.name) || (typeof t === 'object' && t.name) || raw;
+        }).filter(Boolean);
+
+    const tplCountLabel = resolvedTplNames.length ? `Templates: ${resolvedTplNames.join(', ')}` : 'No Templates';
+    const banner = `
+      <div class="calm-m-subbanner">
+        <span><strong>Race:</strong> ${_escHtml(curRace)} · ${_escHtml(tplCountLabel)}</span>
+      </div>
+    `;
+
+    let rowsHtml = '';
+    if (st.tab === 'races') {
+      const list = (hb.getAllRaces ? hb.getAllRaces() : []).filter(r => {
+        if (!r || !r.name) return false;
+        if (!q) return true;
+        return `${r.name} ${r.category || ''} ${(r.tags || []).join(' ')}`.toLowerCase().includes(q);
+      });
+      rowsHtml = list.map(r => {
+        const entry = (hb.resolveRace ? hb.resolveRace(r.id || r.name) : null) || r;
+        const isCur = curRace.toLowerCase() === String(r.name).toLowerCase();
+        const isExp = st.expandedKey === `r:${r.name}`;
+        const la = Number(entry?.levelAdjustment) || 0;
+        const speed = entry?.baseSpeed || r.speed || 30;
+        const size = entry?.size || r.size || 'Medium';
+        const detailHtml = isExp
+          ? root.UI.Calm.Modal.buildEntryDetailHtml(entry, 'race', [
+              { label: 'Size', val: size },
+              { label: 'Speed', val: `${speed} ft` },
+              la ? { label: 'LA', val: `+${la}` } : null
+            ].filter(Boolean))
+          : '';
+        return _buildBuildModalRowHtml({
+          title: `${r.icon || '🧬'} ${r.name}`,
+          subtitle: `${size} · Speed ${speed} ft${r.category ? ` · ${r.category}` : ''}`,
+          metaBadges: [
+            isCur ? { label: 'Selected', cls: 'is-accent' } : null,
+            la > 0 ? { label: `LA +${la}`, cls: 'is-warn' } : null
+          ].filter(Boolean),
+          rowAction: 'calm-rt:toggle-expand',
+          rowData: { key: `r:${r.name}` },
+          expanded: isExp,
+          detailHtml,
+          ctaLabel: isCur ? 'Selected' : 'Select',
+          ctaAction: isCur ? '' : 'calm-rt:select-race',
+          ctaData: { race: r.name },
+          ctaDisabled: isCur,
+          ctaCls: 'calm-m-btn-row-cta'
+        });
+      }).join('');
+    } else {
+      const list = (hb.getAllTemplates ? hb.getAllTemplates() : []).filter(t => {
+        if (!t || !t.name) return false;
+        if (!q) return true;
+        return `${t.name} ${t.category || ''} ${t.shortDescription || ''} ${(t.tags || []).join(' ')}`.toLowerCase().includes(q);
+      });
+      rowsHtml = list.map(t => {
+        const tid = String(t.id || t.name);
+        const isOn = activeTplSet.has(tid.toLowerCase()) || activeTplSet.has(String(t.name).toLowerCase());
+        const isExp = st.expandedKey === `t:${tid}`;
+        const la = Number(t.levelAdjustment) || 0;
+        const cr = Number(t.crIncrease) || 0;
+        const detailHtml = isExp ? root.UI.Calm.Modal.buildEntryDetailHtml(t, 'template') : '';
+        return _buildBuildModalRowHtml({
+          title: `${isOn ? '✅' : '🧬'} ${t.name}`,
+          subtitle: _cleanDesc(t.shortDescription || t.category || 'Character Template'),
+          metaBadges: [
+            isOn ? { label: 'Active', cls: 'is-accent' } : null,
+            la > 0 ? { label: `LA +${la}` } : null,
+            cr > 0 ? { label: `CR +${cr}` } : null
+          ].filter(Boolean),
+          rowAction: 'calm-rt:toggle-expand',
+          rowData: { key: `t:${tid}` },
+          expanded: isExp,
+          detailHtml,
+          ctaLabel: isOn ? 'Remove' : 'Add',
+          ctaAction: 'calm-rt:toggle-template',
+          ctaData: { id: tid },
+          ctaCls: isOn ? 'calm-m-btn-danger' : 'calm-m-btn-row-cta'
+        });
+      }).join('');
+    }
+
+    root.UI.Calm.Modal.update(RACE_TPL_ID, {
+      badge: `${curRace}${activeTpls.length ? ` + ${activeTpls.length}` : ''}`,
+      bodyHtml: `<div class="calm-modal-scroll">${banner}${rowsHtml || '<div class="calm-m-empty">Loading entries…</div>'}</div>`,
+      footerLeftHtml: `<button type="button" class="calm-m-btn" data-action="calm-rt:legacy">🔮 Rule Master AI / Legacy</button>`
+    });
+  }
+
+  function openRaceTemplateModal(initialTab = 'races') {
+    if (!isCalmActive()) return false;
+    _state.raceTpl = {
+      tab: initialTab === 'templates' ? 'templates' : 'races',
+      query: '',
+      expandedKey: ''
+    };
+    const tabs = _renderSegTrack('calm-rt:tab', [
+      { val: 'races', label: '🧬 Races' },
+      { val: 'templates', label: '⚡ Templates' }
+    ], _state.raceTpl.tab, 'tab');
+
+    root.UI.Calm.Modal.open({
+      id: RACE_TPL_ID,
+      size: 'lg',
+      icon: '🧬',
+      title: 'Race & Character Templates',
+      badge: 'RAW',
+      toolbarHtml: `
+        <div class="calm-m-toolbar-top">
+          <input type="search" id="calm-rt-search" class="calm-search-input" placeholder="Search Human, Elf, Warforged, Half-Dragon, Lichen…" value="" data-input-action="calm-rt:search" />
+        </div>
+        <div class="calm-m-toolbar-filters">${tabs}</div>
+      `,
+      bodyHtml: '<div class="calm-modal-scroll"><div class="calm-m-empty">Loading…</div></div>',
+      footerLeftHtml: '',
+      footerRightHtml: `<button type="button" class="calm-m-btn calm-m-btn-primary" data-action="calm-modal:close" data-modal-id="${RACE_TPL_ID}">Done</button>`
+    });
+
+    if (root.SrdCompendium && typeof root.SrdCompendium.ensureTypesLoaded === 'function') {
+      root.SrdCompendium.ensureTypesLoaded(['Race', 'Template']).then(() => {
+        if (isOpen(RACE_TPL_ID)) _renderRaceTemplateBodyAndFooter();
+      }).catch(err => {
+        if (typeof root.reportError === 'function') root.reportError('sheet_modals:raceTplLoad', err);
+      });
+    }
+    _renderRaceTemplateBodyAndFooter();
+    return true;
+  }
+
+  // ===========================================================================
+  // 13. BUILD: ABILITY SCORES MODAL (`md` 560px — Point Buy | 4d6 Roll | Manual)
+  // ===========================================================================
+  function _getPointBuySpent(scores) {
+    const hb = _bridges.hud || null;
+    return ['str', 'dex', 'con', 'int', 'wis', 'cha'].reduce((acc, k) => {
+      const s = Number(scores[k]) || 10;
+      if (hb && typeof hb.getPointBuyCost === 'function') {
+        return acc + hb.getPointBuyCost(s);
+      }
+      if (s <= 8) return acc;
+      if (s >= 18) return acc + 16;
+      return acc + (POINT_BUY_COSTS[s] ?? 0);
+    }, 0);
+  }
+
+  function _renderAbilityScoresBodyAndFooter() {
+    const st = _state.abilityModal;
+    const stats = [
+      { key: 'str', code: 'STR', name: 'Strength' },
+      { key: 'dex', code: 'DEX', name: 'Dexterity' },
+      { key: 'con', code: 'CON', name: 'Constitution' },
+      { key: 'int', code: 'INT', name: 'Intelligence' },
+      { key: 'wis', code: 'WIS', name: 'Wisdom' },
+      { key: 'cha', code: 'CHA', name: 'Charisma' }
+    ];
+
+    let modeBarHtml = '';
+    if (st.mode === 'pointbuy') {
+      const spent = _getPointBuySpent(st.scores);
+      const rem = st.budget - spent;
+      const budgets = [25, 28, 32, 36].map(b => `<button type="button" class="calm-m-btn${st.budget === b ? ' is-active' : ''}" data-action="calm-abm:budget" data-budget="${b}">${b} Pts</button>`).join('');
+      modeBarHtml = `
+        <div class="calm-abm-top">
+          <div class="calm-abm-budgets">${budgets}</div>
+          <span class="calm-m-pill${rem < 0 ? ' is-warn' : ' is-accent'} calm-num">Spent ${spent} / ${st.budget} (${rem >= 0 ? `${rem} left` : `Over ${Math.abs(rem)}`})</span>
+        </div>
+      `;
+    } else if (st.mode === 'roll') {
+      const chips = st.rollPool.map((val, i) => `
+        <button type="button" class="calm-abm-chip${st.selectedPoolIdx === i ? ' is-selected' : ''}" data-action="calm-abm:pick-chip" data-idx="${i}">
+          <span class="calm-num">${val}</span>
+        </button>
+      `).join('');
+      modeBarHtml = `
+        <div class="calm-abm-top">
+          <button type="button" class="calm-m-btn calm-m-btn-row-cta" data-action="calm-abm:roll-pool">⚡ Roll 6× (4d6 Drop Lowest)</button>
+          ${st.rollPool.length === 6 ? `<button type="button" class="calm-m-btn" data-action="calm-abm:auto-assign">Auto-Assign</button>` : ''}
+        </div>
+        <div class="calm-abm-pool">${chips || '<span class="calm-muted">Click Roll 6× above, then click a rolled chip and a target stat below.</span>'}</div>
+      `;
+    }
+
+    const rowsHtml = stats.map(sm => {
+      const val = Number(st.scores[sm.key]) || 10;
+      const mod = Math.floor((val - 10) / 2);
+      const modTxt = `${mod >= 0 ? '+' : ''}${mod}`;
+      const canAssign = st.mode === 'roll' && st.selectedPoolIdx >= 0 && st.rollPool[st.selectedPoolIdx] !== undefined;
+      return `
+        <div class="calm-abm-row">
+          <div class="calm-abm-stat">
+            <strong>${sm.code}</strong>
+            <span>${sm.name}</span>
+          </div>
+          ${canAssign
+            ? `<button type="button" class="calm-m-btn calm-m-btn-row-cta" data-action="calm-abm:assign-stat" data-stat="${sm.key}">Assign (${st.rollPool[st.selectedPoolIdx]})</button>`
+            : `<div class="calm-build-stepper">
+                 <button type="button" class="calm-step-btn" data-action="calm-abm:delta" data-stat="${sm.key}" data-delta="-1" aria-label="Decrease ${sm.name}">−</button>
+                 <span class="calm-step-val calm-num">${val}</span>
+                 <button type="button" class="calm-step-btn" data-action="calm-abm:delta" data-stat="${sm.key}" data-delta="1" aria-label="Increase ${sm.name}">+</button>
+               </div>`
+          }
+          <span class="calm-abm-mod calm-num">${modTxt}</span>
+        </div>
+      `;
+    }).join('');
+
+    root.UI.Calm.Modal.update(ABILITY_SCORES_ID, {
+      badge: st.mode === 'pointbuy' ? `${st.budget} Pt Buy` : (st.mode === 'roll' ? '4d6 Drop Low' : 'Manual'),
+      bodyHtml: `<div class="calm-modal-scroll">${modeBarHtml}<div class="calm-abm-grid">${rowsHtml}</div></div>`,
+      footerLeftHtml: `<button type="button" class="calm-m-btn" data-action="calm-abm:reset">↺ Standard 10s</button>`
+    });
+  }
+
+  function openAbilityScoresModal(initialMode = 'pointbuy') {
+    if (!isCalmActive()) return false;
+    const hb = _bridges.hud || null;
+    const curScores = {};
+    ['str', 'dex', 'con', 'int', 'wis', 'cha'].forEach(k => {
+      curScores[k] = hb && hb.getBaseAbility ? hb.getBaseAbility(k) : 10;
+    });
+    const mode = ['pointbuy', 'roll', 'manual'].includes(initialMode) ? initialMode : 'pointbuy';
+    _state.abilityModal = {
+      mode,
+      budget: 28,
+      scores: curScores,
+      rollPool: [],
+      selectedPoolIdx: -1
+    };
+
+    const modeTrack = _renderSegTrack('calm-abm:mode', [
+      { val: 'pointbuy', label: 'Point Buy' },
+      { val: 'roll', label: '4d6 Roll' },
+      { val: 'manual', label: 'Manual' }
+    ], mode, 'mode');
+
+    root.UI.Calm.Modal.open({
+      id: ABILITY_SCORES_ID,
+      size: 'md',
+      icon: '⚡',
+      title: 'Base Ability Scores',
+      badge: 'D&D 3.5e',
+      toolbarHtml: `<div class="calm-m-toolbar-filters">${modeTrack}</div>`,
+      bodyHtml: '<div class="calm-modal-scroll"><div class="calm-m-empty">Loading…</div></div>',
+      footerLeftHtml: '',
+      footerRightHtml: `
+        <button type="button" class="calm-m-btn" data-action="calm-modal:close" data-modal-id="${ABILITY_SCORES_ID}">Cancel</button>
+        <button type="button" class="calm-m-btn calm-m-btn-primary" data-action="calm-abm:apply">Apply Base Scores</button>
+      `
+    });
+    _renderAbilityScoresBodyAndFooter();
+    return true;
+  }
+
+  // ===========================================================================
+  // 14. BUILD: PORTRAIT EDITOR (`sm` 460px)
+  // ===========================================================================
+  function _renderPortraitBodyAndFooter() {
+    const hb = _bridges.hud || null;
+    const pst = hb && hb.getPortraitState ? hb.getPortraitState() : { portrait: '', fit: 'cover', position: '50% 20%' };
+    const hasImg = Boolean(pst.portrait);
+    const previewInner = hasImg
+      ? `<img src="${_escAttr(pst.portrait)}" alt="Portrait Preview" style="object-fit:${_escAttr(pst.fit)};object-position:${_escAttr(pst.position)};" />`
+      : `<span class="calm-muted">No custom portrait set</span>`;
+
+    const bodyHtml = `
+      <div class="calm-modal-scroll">
+        <div class="calm-port-preview">${previewInner}</div>
+        <div class="calm-port-controls">
+          <input type="file" id="calm-port-file-input" accept="image/*" hidden data-change-action="calm-port:upload-file" />
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="calm-m-btn calm-m-btn-row-cta" data-action="calm-port:trigger-upload">📁 Upload Image</button>
+            ${hasImg ? `<button type="button" class="calm-m-btn calm-m-btn-danger" data-action="calm-port:remove">Remove</button>` : ''}
+          </div>
+          <label class="calm-build-field">
+            <span>Or Image URL</span>
+            <div style="display:flex;gap:6px;">
+              <input type="url" id="calm-port-url-input" class="calm-build-input" placeholder="https://example.com/hero.jpg" value="${_escAttr(_state.portrait.urlInput || (hasImg && !pst.portrait.startsWith('data:') ? pst.portrait : ''))}" data-input-action="calm-port:url-input" />
+              <button type="button" class="calm-m-btn" data-action="calm-port:apply-url">Set</button>
+            </div>
+          </label>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+            <div style="display:flex;gap:6px;">
+              <button type="button" class="calm-m-btn${pst.fit === 'cover' ? ' is-active' : ''}" data-action="calm-port:fit" data-fit="cover">Cover</button>
+              <button type="button" class="calm-m-btn${pst.fit === 'contain' ? ' is-active' : ''}" data-action="calm-port:fit" data-fit="contain">Contain</button>
+            </div>
+            <div style="display:flex;gap:6px;">
+              <button type="button" class="calm-m-btn" data-action="calm-port:pos" data-x="50" data-y="15">Top</button>
+              <button type="button" class="calm-m-btn" data-action="calm-port:pos" data-x="50" data-y="50">Center</button>
+              <button type="button" class="calm-m-btn" data-action="calm-port:pos" data-x="50" data-y="85">Bottom</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+    root.UI.Calm.Modal.update(PORTRAIT_ID, { bodyHtml });
+  }
+
+  function openPortraitModal() {
+    if (!isCalmActive()) return false;
+    _state.portrait = { urlInput: '' };
+    root.UI.Calm.Modal.open({
+      id: PORTRAIT_ID,
+      size: 'sm',
+      icon: '🖼️',
+      title: 'Character Portrait',
+      badge: 'Avatar',
+      toolbarHtml: '',
+      bodyHtml: '<div class="calm-modal-scroll">Loading…</div>',
+      footerLeftHtml: '',
+      footerRightHtml: `<button type="button" class="calm-m-btn calm-m-btn-primary" data-action="calm-modal:close" data-modal-id="${PORTRAIT_ID}">Done</button>`
+    });
+    _renderPortraitBodyAndFooter();
+    return true;
+  }
+
+  // ===========================================================================
   // DELEGATED ACTIONS REGISTRATION
   // ===========================================================================
   function _registerActions() {
@@ -1713,6 +2882,435 @@
       close(WILD_SHAPE_ID);
       cb.assumeWildShape(data.monsterId, data.monsterName || data.monsterId);
     });
+
+    // 7. Build: Level-Up / Change Class actions
+    root.Actions.register('calm-lvlup:search', (el) => {
+      _state.levelUp.query = el ? el.value : '';
+      _renderLevelUpBodyAndFooter();
+    });
+    root.Actions.register('calm-lvlup:mode', (el, data) => {
+      _state.levelUp.plan = data?.plan === '1';
+      const wrap = el ? el.closest('.calm-seg-track') : null;
+      if (wrap) wrap.querySelectorAll('.calm-seg-btn').forEach(b => {
+        const on = b.getAttribute('data-plan') === (data?.plan || '0');
+        b.classList.toggle('is-active', on);
+        b.classList.toggle('active', on);
+      });
+      _renderLevelUpBodyAndFooter();
+    });
+    root.Actions.register('calm-lvlup:cat', (el, data) => {
+      _state.levelUp.catFilter = data?.cat || 'all';
+      const wrap = el ? el.closest('.calm-seg-track') : null;
+      if (wrap) wrap.querySelectorAll('.calm-seg-btn').forEach(b => {
+        const on = b.getAttribute('data-cat') === _state.levelUp.catFilter;
+        b.classList.toggle('is-active', on);
+        b.classList.toggle('active', on);
+      });
+      _renderLevelUpBodyAndFooter();
+    });
+    root.Actions.register('calm-lvlup:hp', (el, data) => {
+      _state.levelUp.hpMode = data?.hp || 'avg';
+      const wrap = el ? el.closest('.calm-seg-track') : null;
+      if (wrap) wrap.querySelectorAll('.calm-seg-btn').forEach(b => {
+        const on = b.getAttribute('data-hp') === _state.levelUp.hpMode;
+        b.classList.toggle('is-active', on);
+        b.classList.toggle('active', on);
+      });
+    });
+    root.Actions.register('calm-lvlup:toggle-expand', (el, data, ev) => {
+      if (ev && ev.target && ev.target.closest && ev.target.closest('.calm-m-row-cta')) return;
+      const cn = String(data?.className || '');
+      _state.levelUp.expandedKey = (_state.levelUp.expandedKey === cn) ? '' : cn;
+      _renderLevelUpBodyAndFooter();
+    });
+    root.Actions.register('calm-lvlup:pick', (_el, data, ev) => {
+      if (ev) ev.stopPropagation();
+      const pb = _getProgBridge();
+      const cn = data?.className;
+      if (!pb || !cn) return;
+      const ok = _state.levelUp.mode === 'change'
+        ? pb.changeLevelClass(_state.levelUp.levelIdx, cn, { hpMode: _state.levelUp.hpMode })
+        : pb.addLevelWithClass(cn, { plan: _state.levelUp.plan, hpMode: _state.levelUp.hpMode });
+      if (ok) {
+        close(LEVEL_UP_ID);
+        if (root.Sheet?.build?.scheduleRender) root.Sheet.build.scheduleRender();
+      }
+    });
+    root.Actions.register('calm-lvlup:legacy', () => {
+      const pb = _getProgBridge();
+      close(LEVEL_UP_ID);
+      if (!pb) return;
+      if (_state.levelUp.mode === 'change') pb.openLegacyChangeClass(_state.levelUp.levelIdx);
+      else pb.openLegacyLevelUp(_state.levelUp.plan);
+    });
+
+    // 8. Build: Feat Picker actions
+    root.Actions.register('calm-feat:search', (el) => {
+      _state.featPicker.query = el ? el.value : '';
+      _state.featPicker.showAll = false;
+      _renderFeatPickerBodyAndFooter();
+    });
+    root.Actions.register('calm-feat:cat', (el, data) => {
+      const nextCat = data?.cat || 'Regular Feat';
+      _state.featPicker.category = nextCat;
+      if (Array.isArray(_state.featPicker.openSlots) && _state.featPicker.openSlots.length > 0) {
+        _state.featPicker.locked = _state.featPicker.openSlots.includes(nextCat);
+      }
+      _state.featPicker.showAll = false;
+      const wrap = el ? el.closest('.calm-seg-track') : null;
+      if (wrap) wrap.querySelectorAll('.calm-seg-btn').forEach(b => {
+        const on = b.getAttribute('data-cat') === _state.featPicker.category;
+        b.classList.toggle('is-active', on);
+        b.classList.toggle('active', on);
+      });
+      _renderFeatPickerBodyAndFooter();
+    });
+    root.Actions.register('calm-feat:toggle-eligible', (el) => {
+      _state.featPicker.eligibleOnly = !_state.featPicker.eligibleOnly;
+      if (el) el.classList.toggle('is-active', _state.featPicker.eligibleOnly);
+      _renderFeatPickerBodyAndFooter();
+    });
+    root.Actions.register('calm-feat:show-all', () => {
+      _state.featPicker.showAll = true;
+      _renderFeatPickerBodyAndFooter();
+    });
+    root.Actions.register('calm-feat:toggle-expand', (_el, data, ev) => {
+      if (ev && ev.target && ev.target.closest && ev.target.closest('.calm-m-row-cta')) return;
+      const k = String(data?.key || '');
+      _state.featPicker.expandedKey = (_state.featPicker.expandedKey === k) ? '' : k;
+      _state.featPicker.targetText = '';
+      _renderFeatPickerBodyAndFooter();
+    });
+    root.Actions.register('calm-feat:target', (el) => {
+      _state.featPicker.targetText = el ? el.value : '';
+    });
+    root.Actions.register('calm-feat:add', (_el, data, ev) => {
+      if (ev) ev.stopPropagation();
+      const pb = _getProgBridge();
+      const fn = data?.featName;
+      if (!pb || !fn) return;
+      const ok = pb.addFeatToLevel(_state.featPicker.levelIdx, fn, {
+        category: _state.featPicker.category,
+        locked: _state.featPicker.locked,
+        targetText: _state.featPicker.targetText
+      });
+      if (ok) {
+        close(FEAT_PICKER_ID);
+        if (root.Sheet?.build?.scheduleRender) root.Sheet.build.scheduleRender();
+      }
+    });
+    root.Actions.register('calm-feat:legacy', () => {
+      const pb = _getProgBridge();
+      close(FEAT_PICKER_ID);
+      if (pb) pb.openLegacyQuickFeat(_state.featPicker.levelIdx, _state.featPicker.category, _state.featPicker.locked);
+    });
+
+    // 9. Build: Domain Picker actions
+    root.Actions.register('calm-domain:search', (el) => {
+      _state.domainPicker.query = el ? el.value : '';
+      _renderDomainPickerBodyAndFooter();
+    });
+    root.Actions.register('calm-domain:toggle-dm', (el) => {
+      _state.domainPicker.dmOverride = !_state.domainPicker.dmOverride;
+      const pb = _getProgBridge();
+      if (pb && typeof pb.setClericDomainDmOverride === 'function') {
+        pb.setClericDomainDmOverride(_state.domainPicker.dmOverride);
+      }
+      if (el) el.classList.toggle('is-active', _state.domainPicker.dmOverride);
+      _renderDomainPickerBodyAndFooter();
+    });
+    root.Actions.register('calm-domain:toggle-expand', (_el, data, ev) => {
+      if (ev && ev.target && ev.target.closest && ev.target.closest('.calm-m-row-cta')) return;
+      const n = String(data?.name || '');
+      _state.domainPicker.expandedKey = (_state.domainPicker.expandedKey === n) ? '' : n;
+      _renderDomainPickerBodyAndFooter();
+    });
+    root.Actions.register('calm-domain:pick', (_el, data, ev) => {
+      if (ev) ev.stopPropagation();
+      const pb = _getProgBridge();
+      if (!pb || !data?.name) return;
+      pb.selectClericDomainForSlot(_state.domainPicker.levelIdx, _state.domainPicker.slotIdx, data.name);
+      close(DOMAIN_PICKER_ID);
+      if (root.Sheet?.build?.scheduleRender) root.Sheet.build.scheduleRender();
+    });
+    root.Actions.register('calm-domain:clear', () => {
+      const pb = _getProgBridge();
+      if (pb) pb.clearClericDomainSlot(_state.domainPicker.slotIdx);
+      _renderDomainPickerBodyAndFooter();
+      if (root.Sheet?.build?.scheduleRender) root.Sheet.build.scheduleRender();
+    });
+    root.Actions.register('calm-domain:legacy', () => {
+      const pb = _getProgBridge();
+      close(DOMAIN_PICKER_ID);
+      if (pb) pb.openLegacyDomain(_state.domainPicker.levelIdx, _state.domainPicker.slotIdx);
+    });
+
+    // 10. Build: Companion actions
+    root.Actions.register('calm-comp:search', (el) => {
+      _state.companion.query = el ? el.value : '';
+      _renderCompanionBodyAndFooter();
+    });
+    root.Actions.register('calm-comp:kind', (el, data) => {
+      _state.companion.kind = data?.kind || 'animal_companion';
+      const wrap = el ? el.closest('.calm-seg-track') : null;
+      if (wrap) wrap.querySelectorAll('.calm-seg-btn').forEach(b => {
+        const on = b.getAttribute('data-kind') === _state.companion.kind;
+        b.classList.toggle('is-active', on);
+        b.classList.toggle('active', on);
+      });
+      _renderCompanionBodyAndFooter();
+    });
+    root.Actions.register('calm-comp:toggle-expand', (_el, data, ev) => {
+      if (ev && ev.target && ev.target.closest && ev.target.closest('.calm-m-row-cta')) return;
+      const id = String(data?.id || '');
+      _state.companion.expandedKey = (_state.companion.expandedKey === id) ? '' : id;
+      _renderCompanionBodyAndFooter();
+    });
+    root.Actions.register('calm-comp:bind', (_el, data, ev) => {
+      if (ev) ev.stopPropagation();
+      const pb = _getProgBridge();
+      if (!pb || !data?.id) return;
+      pb.bindCompanion({
+        entityKind: _state.companion.kind,
+        baseMonsterId: data.id,
+        name: _state.companion.customName || data.name || data.id
+      });
+      close(COMPANION_ID);
+      if (root.Sheet?.build?.scheduleRender) root.Sheet.build.scheduleRender();
+    });
+    root.Actions.register('calm-comp:dismiss', () => {
+      const pb = _getProgBridge();
+      close(COMPANION_ID);
+      if (pb) pb.dismissCompanion();
+    });
+    root.Actions.register('calm-comp:legacy', () => {
+      const pb = _getProgBridge();
+      close(COMPANION_ID);
+      if (pb) pb.openLegacyCompanion('feats', _state.companion.kind);
+    });
+
+    // 11. Build: Custom Skill & Skill Consolidation actions
+    root.Actions.register('calm-csk:preset', (el) => {
+      const parts = String(el?.value || '').split('|');
+      if (!parts[0]) return;
+      _state.customSkill.name = parts[0];
+      _state.customSkill.stat = parts[1] || 'int';
+      _state.customSkill.untrained = parts[2] === 'true';
+      _state.customSkill.acp = parts[3] === 'true';
+      const nEl = document.getElementById('calm-csk-name');
+      const sEl = document.getElementById('calm-csk-stat');
+      const uEl = document.getElementById('calm-csk-untrained');
+      const aEl = document.getElementById('calm-csk-acp');
+      if (nEl) nEl.value = _state.customSkill.name;
+      if (sEl) sEl.value = _state.customSkill.stat;
+      if (uEl) uEl.checked = _state.customSkill.untrained;
+      if (aEl) aEl.checked = _state.customSkill.acp;
+    });
+    root.Actions.register('calm-csk:name', (el) => { _state.customSkill.name = el ? el.value : ''; });
+    root.Actions.register('calm-csk:stat', (el) => { _state.customSkill.stat = el ? el.value : 'int'; });
+    root.Actions.register('calm-csk:ranks', (el) => { _state.customSkill.ranks = Number(el?.value) || 0; });
+    root.Actions.register('calm-csk:class', (el) => { _state.customSkill.isClass = Boolean(el?.checked); });
+    root.Actions.register('calm-csk:untrained', (el) => { _state.customSkill.untrained = Boolean(el?.checked); });
+    root.Actions.register('calm-csk:acp', (el) => { _state.customSkill.acp = Boolean(el?.checked); });
+    root.Actions.register('calm-csk:save', () => {
+      const ib = _bridges.inventory || null;
+      if (!ib || typeof ib.saveCustomSkillDirect !== 'function') return;
+      if (!String(_state.customSkill.name || '').trim()) {
+        if (typeof root.showToast === 'function') root.showToast('Please enter a skill name.', 'error');
+        return;
+      }
+      if (ib.saveCustomSkillDirect(_state.customSkill)) {
+        close(CUSTOM_SKILL_ID);
+        if (root.Sheet?.build?.scheduleRender) root.Sheet.build.scheduleRender();
+      }
+    });
+    root.Actions.register('calm-scm:mode', (el, data) => {
+      _state.skillConsol.merged = data?.merged === '1';
+      const wrap = el ? el.closest('.calm-seg-track') : null;
+      if (wrap) wrap.querySelectorAll('.calm-seg-btn').forEach(b => {
+        const on = b.getAttribute('data-merged') === (data?.merged || '1');
+        b.classList.toggle('is-active', on);
+        b.classList.toggle('active', on);
+      });
+    });
+    root.Actions.register('calm-scm:save', () => {
+      const pb = _getProgBridge();
+      if (pb && typeof pb.saveSkillConsolidation === 'function') {
+        pb.saveSkillConsolidation(_state.skillConsol.merged);
+      }
+      close(SKILL_CONSOL_ID);
+      if (root.Sheet?.build?.scheduleRender) root.Sheet.build.scheduleRender();
+    });
+    root.Actions.register('calm-scm:legacy', () => {
+      const pb = _getProgBridge();
+      close(SKILL_CONSOL_ID);
+      if (pb && typeof pb.openLegacyConsolidation === 'function') pb.openLegacyConsolidation();
+    });
+
+    // 12. Build: Race & Templates actions
+    root.Actions.register('calm-rt:search', (el) => {
+      _state.raceTpl.query = el ? el.value : '';
+      _renderRaceTemplateBodyAndFooter();
+    });
+    root.Actions.register('calm-rt:tab', (el, data) => {
+      _state.raceTpl.tab = data?.tab === 'templates' ? 'templates' : 'races';
+      const wrap = el ? el.closest('.calm-seg-track') : null;
+      if (wrap) wrap.querySelectorAll('.calm-seg-btn').forEach(b => {
+        const on = b.getAttribute('data-tab') === _state.raceTpl.tab;
+        b.classList.toggle('is-active', on);
+        b.classList.toggle('active', on);
+      });
+      _renderRaceTemplateBodyAndFooter();
+    });
+    root.Actions.register('calm-rt:toggle-expand', (_el, data, ev) => {
+      if (ev && ev.target && ev.target.closest && ev.target.closest('.calm-m-row-cta')) return;
+      const k = String(data?.key || '');
+      _state.raceTpl.expandedKey = (_state.raceTpl.expandedKey === k) ? '' : k;
+      _renderRaceTemplateBodyAndFooter();
+    });
+    root.Actions.register('calm-rt:select-race', (_el, data, ev) => {
+      if (ev) ev.stopPropagation();
+      const hb = _bridges.hud || null;
+      if (hb && hb.applyRace && data?.race) {
+        hb.applyRace(data.race);
+        _renderRaceTemplateBodyAndFooter();
+        if (root.Sheet?.build?.scheduleRender) root.Sheet.build.scheduleRender();
+      }
+    });
+    root.Actions.register('calm-rt:toggle-template', (_el, data, ev) => {
+      if (ev) ev.stopPropagation();
+      const hb = _bridges.hud || null;
+      if (hb && hb.toggleTemplate && data?.id) {
+        hb.toggleTemplate(data.id);
+        _renderRaceTemplateBodyAndFooter();
+        if (root.Sheet?.build?.scheduleRender) root.Sheet.build.scheduleRender();
+      }
+    });
+    root.Actions.register('calm-rt:legacy', () => {
+      const hb = _bridges.hud || null;
+      close(RACE_TPL_ID);
+      if (hb && hb.openLegacyProfileModal) hb.openLegacyProfileModal('identity');
+    });
+
+    // 13. Build: Ability Scores actions
+    root.Actions.register('calm-abm:mode', (el, data) => {
+      _state.abilityModal.mode = ['pointbuy', 'roll', 'manual'].includes(data?.mode) ? data.mode : 'pointbuy';
+      _state.abilityModal.selectedPoolIdx = -1;
+      const wrap = el ? el.closest('.calm-seg-track') : null;
+      if (wrap) wrap.querySelectorAll('.calm-seg-btn').forEach(b => {
+        const on = b.getAttribute('data-mode') === _state.abilityModal.mode;
+        b.classList.toggle('is-active', on);
+        b.classList.toggle('active', on);
+      });
+      _renderAbilityScoresBodyAndFooter();
+    });
+    root.Actions.register('calm-abm:budget', (_el, data) => {
+      _state.abilityModal.budget = Number(data?.budget) || 28;
+      _renderAbilityScoresBodyAndFooter();
+    });
+    root.Actions.register('calm-abm:delta', (_el, data) => {
+      const k = data?.stat;
+      const d = Number(data?.delta) || 0;
+      if (!k || !d) return;
+      const cur = Number(_state.abilityModal.scores[k]) || 10;
+      const minV = _state.abilityModal.mode === 'pointbuy' ? 8 : 3;
+      const maxV = _state.abilityModal.mode === 'pointbuy' ? 18 : 45;
+      _state.abilityModal.scores[k] = Math.max(minV, Math.min(maxV, cur + d));
+      _renderAbilityScoresBodyAndFooter();
+    });
+    root.Actions.register('calm-abm:roll-pool', () => {
+      const pool = [];
+      for (let i = 0; i < 6; i++) {
+        const rolls = [0, 0, 0, 0].map(() => Math.floor(Math.random() * 6) + 1).sort((a, b) => a - b);
+        pool.push(rolls[1] + rolls[2] + rolls[3]);
+      }
+      pool.sort((a, b) => b - a);
+      _state.abilityModal.rollPool = pool;
+      _state.abilityModal.selectedPoolIdx = 0;
+      _renderAbilityScoresBodyAndFooter();
+    });
+    root.Actions.register('calm-abm:pick-chip', (_el, data) => {
+      const idx = Number(data?.idx);
+      _state.abilityModal.selectedPoolIdx = (_state.abilityModal.selectedPoolIdx === idx) ? -1 : idx;
+      _renderAbilityScoresBodyAndFooter();
+    });
+    root.Actions.register('calm-abm:assign-stat', (_el, data) => {
+      const k = data?.stat;
+      const idx = _state.abilityModal.selectedPoolIdx;
+      const val = _state.abilityModal.rollPool[idx];
+      if (!k || val === undefined) return;
+      _state.abilityModal.scores[k] = val;
+      _state.abilityModal.rollPool.splice(idx, 1);
+      _state.abilityModal.selectedPoolIdx = _state.abilityModal.rollPool.length > 0 ? 0 : -1;
+      _renderAbilityScoresBodyAndFooter();
+    });
+    root.Actions.register('calm-abm:auto-assign', () => {
+      const sorted = [..._state.abilityModal.rollPool].sort((a, b) => b - a);
+      ['str', 'dex', 'con', 'int', 'wis', 'cha'].forEach((k, i) => {
+        if (sorted[i] !== undefined) _state.abilityModal.scores[k] = sorted[i];
+      });
+      _state.abilityModal.rollPool = [];
+      _state.abilityModal.selectedPoolIdx = -1;
+      _renderAbilityScoresBodyAndFooter();
+    });
+    root.Actions.register('calm-abm:reset', () => {
+      _state.abilityModal.scores = { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 };
+      _state.abilityModal.rollPool = [];
+      _state.abilityModal.selectedPoolIdx = -1;
+      _renderAbilityScoresBodyAndFooter();
+    });
+    root.Actions.register('calm-abm:apply', () => {
+      const hb = _bridges.hud || null;
+      if (hb && hb.setAllBaseAbilities) hb.setAllBaseAbilities(_state.abilityModal.scores);
+      close(ABILITY_SCORES_ID);
+      if (root.Sheet?.build?.scheduleRender) root.Sheet.build.scheduleRender();
+    });
+
+    // 14. Build: Portrait actions
+    root.Actions.register('calm-port:trigger-upload', () => {
+      document.getElementById('calm-port-file-input')?.click();
+    });
+    root.Actions.register('calm-port:upload-file', async (el) => {
+      const file = el?.files?.[0];
+      const hb = _bridges.hud || null;
+      if (file && hb && hb.uploadPortraitFile) {
+        await hb.uploadPortraitFile(file);
+        _renderPortraitBodyAndFooter();
+      }
+    });
+    root.Actions.register('calm-port:url-input', (el) => {
+      _state.portrait.urlInput = el ? el.value : '';
+    });
+    root.Actions.register('calm-port:apply-url', () => {
+      const hb = _bridges.hud || null;
+      const inp = document.getElementById('calm-port-url-input');
+      const val = inp ? inp.value.trim() : _state.portrait.urlInput.trim();
+      if (hb && hb.setPortraitUrl) {
+        hb.setPortraitUrl(val);
+        _renderPortraitBodyAndFooter();
+      }
+    });
+    root.Actions.register('calm-port:fit', (_el, data) => {
+      const hb = _bridges.hud || null;
+      if (hb && hb.setPortraitFit && data?.fit) {
+        hb.setPortraitFit(data.fit);
+        _renderPortraitBodyAndFooter();
+      }
+    });
+    root.Actions.register('calm-port:pos', (_el, data) => {
+      const hb = _bridges.hud || null;
+      if (hb && hb.setPortraitPosition) {
+        hb.setPortraitPosition(Number(data?.x) || 50, Number(data?.y) || 20);
+        _renderPortraitBodyAndFooter();
+      }
+    });
+    root.Actions.register('calm-port:remove', async () => {
+      const hb = _bridges.hud || null;
+      if (hb && hb.removePortrait) {
+        await hb.removePortrait();
+        _renderPortraitBodyAndFooter();
+      }
+    });
   }
 
   if (typeof document !== 'undefined') {
@@ -1732,9 +3330,19 @@
       SLOT_EQUIP: SLOT_EQUIP_ID,
       READY_MANEUVER: READY_MNV_ID,
       SUBSYSTEM: SUBSYS_ID,
-      WILD_SHAPE: WILD_SHAPE_ID
+      WILD_SHAPE: WILD_SHAPE_ID,
+      LEVEL_UP: LEVEL_UP_ID,
+      FEAT_PICKER: FEAT_PICKER_ID,
+      DOMAIN_PICKER: DOMAIN_PICKER_ID,
+      COMPANION: COMPANION_ID,
+      CUSTOM_SKILL: CUSTOM_SKILL_ID,
+      SKILL_CONSOL: SKILL_CONSOL_ID,
+      RACE_TPL: RACE_TPL_ID,
+      ABILITY_SCORES: ABILITY_SCORES_ID,
+      PORTRAIT: PORTRAIT_ID
     },
     registerBridge,
+    getBridge: (name) => _bridges[String(name)] || null,
     isCalmActive,
     isOpen,
     close,
@@ -1745,6 +3353,15 @@
     openSlotEquipModal,
     openReadyManeuverModal,
     openSubsysPickerModal,
-    openWildShapeModal
+    openWildShapeModal,
+    openLevelUpModal,
+    openFeatPickerModal,
+    openClericDomainPickerModal,
+    openCompanionModal,
+    openCustomSkillModal,
+    openSkillConsolidationModal,
+    openRaceTemplateModal,
+    openAbilityScoresModal,
+    openPortraitModal
   };
 })(typeof window !== 'undefined' ? window : globalThis);

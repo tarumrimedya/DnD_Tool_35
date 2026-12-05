@@ -6993,6 +6993,23 @@
     const prog = doc.levelProgression;
     const mode = String(payload.mode || '').trim();
     const idx = payload.levelIndex !== undefined && payload.levelIndex !== null ? Number(payload.levelIndex) : -1;
+    const applyRowHpDelta = function (delta, preserveCurrent) {
+      if (!delta || !Number.isFinite(delta)) return;
+      if (!doc.hp) doc.hp = { current: 10, max: 10, temp: 0, nonlethal: 0 };
+      if (doc.hp.baseMax === undefined || doc.hp.baseMax === null) {
+        doc.hp.baseMax = Math.max(1, (Number(doc.hp.max) || 0) - (Number(doc.hp.conBonusHp) || 0));
+      }
+      doc.hp.baseMax = Math.max(1, (Number(doc.hp.baseMax) || 0) + delta);
+      doc.hp.max = Math.max(1, doc.hp.baseMax + (Number(doc.hp.conBonusHp) || 0));
+      const curBefore = Number(doc.hp.current);
+      if (preserveCurrent) {
+        if (Number.isFinite(curBefore)) {
+          doc.hp.current = curBefore;
+        }
+      } else if (Number.isFinite(curBefore) && curBefore > doc.hp.max) {
+        doc.hp.current = doc.hp.max;
+      }
+    };
 
     if (mode === 'add') {
       const nextLvl = prog.length + 1;
@@ -7026,6 +7043,9 @@
         }
       }
       prog.push(rowData);
+      if (rowData.active !== false) {
+        applyRowHpDelta(Math.max(0, Number(rowData.hpGain) || 0), true);
+      }
       const activeRows = prog.filter(r => r && r.active !== false);
       if (activeRows.length > 0) {
         doc.level = activeRows.length;
@@ -7055,6 +7075,9 @@
       if (statToRevert && row.active !== false && doc.baseAbilities && doc.baseAbilities[statToRevert] !== undefined) {
         doc.baseAbilities[statToRevert] = Math.max(1, Number(doc.baseAbilities[statToRevert]) - 1);
       }
+      if (row.active !== false) {
+        applyRowHpDelta(-Math.max(0, Number(row.hpGain) || 0), false);
+      }
       prog.splice(idx, 1);
       prog.forEach(function (p, i) { p.level = i + 1; });
       setStoreOutcome(stateObj, { status: 'level_row_removed', levelIndex: idx });
@@ -7074,6 +7097,7 @@
           }
         }
         row.active = true;
+        applyRowHpDelta(Math.max(0, Number(row.hpGain) || 0), true);
         const statKey = extractLevelStatIncreaseKey(row);
         if (statKey && doc.baseAbilities && doc.baseAbilities[statKey] !== undefined) {
           doc.baseAbilities[statKey] = Number(doc.baseAbilities[statKey]) + 1;
@@ -7086,6 +7110,7 @@
           }
         }
         row.active = false;
+        applyRowHpDelta(-Math.max(0, Number(row.hpGain) || 0), false);
         const statKey = extractLevelStatIncreaseKey(row);
         if (statKey && doc.baseAbilities && doc.baseAbilities[statKey] !== undefined) {
           doc.baseAbilities[statKey] = Math.max(1, Number(doc.baseAbilities[statKey]) - 1);

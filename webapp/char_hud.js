@@ -4915,8 +4915,22 @@
       initModalTemplatesFromCharacter();
     }
 
-    function openProfileEditModal(focusSection = 'identity') {
-      openStatDistributionModal('identity');
+    function openProfileEditModal(focusSection = 'identity', opts = null) {
+      if (!(opts && opts.forceLegacy) && window.CalmModals && typeof window.CalmModals.isCalmActive === 'function' && window.CalmModals.isCalmActive()) {
+        if (['abilities', 'pointbuy', 'roll', 'manual'].includes(focusSection) && typeof window.CalmModals.openAbilityScoresModal === 'function') {
+          window.CalmModals.openAbilityScoresModal(focusSection);
+          return;
+        }
+        if (focusSection === 'portrait' && typeof window.CalmModals.openPortraitModal === 'function') {
+          window.CalmModals.openPortraitModal();
+          return;
+        }
+        if (typeof window.CalmModals.openRaceTemplateModal === 'function') {
+          window.CalmModals.openRaceTemplateModal(focusSection === 'template' ? 'templates' : 'races');
+          return;
+        }
+      }
+      openStatDistributionModal(focusSection === 'template' ? 'identity' : (focusSection || 'identity'));
       if (focusSection === 'template') {
         setTimeout(() => {
           const container = document.getElementById('template-custom-dropdown-container');
@@ -9271,6 +9285,7 @@
 
     function openStatDistributionModal(initialMode = null) {
       if (!character) return;
+      if (typeof window.ensureModalsMounted === 'function') window.ensureModalsMounted();
       const modal = document.getElementById('stat-distribution-modal');
       populateProfileInputs();
 
@@ -9909,6 +9924,64 @@ function renderManualStatsPanel() {
       }
     }
 
+    function syncDivineIdentity() {
+      if (!character) return;
+      if (typeof syncClericDomainsToCharacterSpecialAbilities === 'function') {
+        syncClericDomainsToCharacterSpecialAbilities();
+      }
+      if (typeof resolveClericEnergyPolicy === 'function' && character.spellcasting) {
+        const policy = resolveClericEnergyPolicy(character);
+        if (policy.forcedMode) {
+          character.spellcasting.clericSpontaneousMode = policy.forcedMode;
+        }
+      }
+    }
+
+    function applyRaceToCharacter(newRace) {
+      if (!character || !newRace) return false;
+      const trimmed = String(newRace).trim();
+      if (!trimmed || trimmed.toLowerCase().includes('other')) return false;
+      const oldRace = character.race;
+      character.race = trimmed;
+
+      const raceObj = typeof resolveRaceEntry === 'function' ? resolveRaceEntry(trimmed, true) : null;
+      if (raceObj) {
+        if (!character.size || (oldRace && oldRace.toLowerCase() !== trimmed.toLowerCase())) {
+          if (raceObj.size) character.size = raceObj.size;
+        }
+        if (!character.baseSpeed || (oldRace && oldRace.toLowerCase() !== trimmed.toLowerCase())) {
+          if (raceObj.baseSpeed) character.baseSpeed = raceObj.baseSpeed;
+        }
+        if (!Array.isArray(character.specialAbilities)) character.specialAbilities = [];
+        if (oldRace && oldRace.toLowerCase() !== trimmed.toLowerCase()) {
+          character.specialAbilities = character.specialAbilities.filter(a => {
+            const src = typeof a === 'object' && a.source ? a.source.toLowerCase() : '';
+            return !src.includes('race') || src.includes(trimmed.toLowerCase());
+          });
+        }
+        if (Array.isArray(raceObj.traits)) {
+          raceObj.traits.forEach(t => {
+            const traitFullName = `${t.name} (${raceObj.name})`;
+            const alreadyExists = character.specialAbilities.some(a => {
+              const aName = (typeof a === 'string' ? a : (a.name || '')).toLowerCase();
+              return aName === traitFullName.toLowerCase() || aName === t.name.toLowerCase();
+            });
+            if (!alreadyExists) {
+              character.specialAbilities.push({
+                name: traitFullName,
+                source: `${raceObj.name} Race`,
+                benefit: t.desc || '',
+                action: 'Passive',
+                duration: 'Continuous',
+                active: true
+              });
+            }
+          });
+        }
+      }
+      return true;
+    }
+
     async function saveStatDistribution() {
       if (!character) return;
 
@@ -9935,55 +10008,7 @@ function renderManualStatsPanel() {
       if (newName) character.name = newName;
 
       const newRace = getVal('profile-edit-race');
-      if (newRace && !newRace.toLowerCase().includes('other')) {
-        const oldRace = character.race;
-        character.race = newRace;
-
-        // Auto-sync racial traits into character.specialAbilities
-        const raceObj = resolveRaceEntry(newRace, true);
-
-        if (raceObj) {
-          if (!character.size || (oldRace && oldRace.toLowerCase() !== newRace.toLowerCase())) {
-            if (raceObj.size) character.size = raceObj.size;
-          }
-          if (!character.baseSpeed || (oldRace && oldRace.toLowerCase() !== newRace.toLowerCase())) {
-            if (raceObj.baseSpeed) character.baseSpeed = raceObj.baseSpeed;
-          }
-
-          if (!Array.isArray(character.specialAbilities)) character.specialAbilities = [];
-
-          // Clean up any traits from an old race if race was changed
-          if (oldRace && oldRace.toLowerCase() !== newRace.toLowerCase()) {
-            character.specialAbilities = character.specialAbilities.filter(a => {
-              const src = typeof a === 'object' && a.source ? a.source.toLowerCase() : '';
-              return !src.includes('race') || src.includes(newRace.toLowerCase());
-            });
-          }
-
-          // Add new race traits (duplicate-safe)
-          if (Array.isArray(raceObj.traits)) {
-            raceObj.traits.forEach(t => {
-              const traitFullName = `${t.name} (${raceObj.name})`;
-              const alreadyExists = character.specialAbilities.some(a => {
-                const aName = (typeof a === 'string' ? a : (a.name || '')).toLowerCase();
-                return aName === traitFullName.toLowerCase() || aName === t.name.toLowerCase();
-              });
-              if (!alreadyExists) {
-                character.specialAbilities.push({
-                  name: traitFullName,
-                  source: `${raceObj.name} Race`,
-                  benefit: t.desc || '',
-                  action: 'Passive',
-                  duration: 'Continuous',
-                  active: true
-                });
-              }
-            });
-          }
-
-          // Racial ability modifiers are handled dynamically and automatically by RuleEngine.recalculateCharacter()
-        }
-      }
+      applyRaceToCharacter(newRace);
 
       // 1.5. Persist Selected Character Templates & Sync Template Special Abilities
       character.templates = Array.isArray(_modalSelectedTemplates) ? [..._modalSelectedTemplates] : [];
@@ -9998,15 +10023,7 @@ function renderManualStatsPanel() {
       if (newDeity !== undefined) character.deity = newDeity;
 
       // Sync Cleric Domains, War Domain Favored Weapon, and Spontaneous Channel (Cure/Inflict) when Alignment or Deity changes
-      if (typeof syncClericDomainsToCharacterSpecialAbilities === 'function') {
-        syncClericDomainsToCharacterSpecialAbilities();
-      }
-      if (typeof resolveClericEnergyPolicy === 'function' && character.spellcasting) {
-        const policy = resolveClericEnergyPolicy(character);
-        if (policy.forcedMode) {
-          character.spellcasting.clericSpontaneousMode = policy.forcedMode;
-        }
-      }
+      syncDivineIdentity();
 
       const newSize = document.getElementById('profile-edit-size')?.value;
       if (newSize) character.size = newSize;
@@ -11109,6 +11126,161 @@ function renderManualStatsPanel() {
       });
       window.Actions.register('hud:remove-periodic-effect', (el, data, event) => {
         removePeriodicHpEffect(data.effId || '');
+      });
+    }
+
+    if (typeof window !== 'undefined' && window.CalmModals && typeof window.CalmModals.registerBridge === 'function') {
+      window.CalmModals.registerBridge('hud', {
+        getBaseAbility: (statKey) => getCharacterBaseAbility(statKey),
+        getPointBuyCost: (score) => (typeof getPointBuyCost === 'function' ? getPointBuyCost(Number(score) || 10) : 0),
+        updateIdentityField: (field, value) => {
+          if (!character || !field) return;
+          if (field === 'age' || field === 'baseSpeed') {
+            const n = parseInt(value, 10);
+            if (!isNaN(n)) character[field] = n;
+          } else {
+            character[field] = value;
+          }
+          if (field === 'alignment' || field === 'deity') {
+            syncDivineIdentity();
+          }
+          saveStateToStorage(true);
+          renderAll();
+        },
+        adjustBaseAbility: (statKey, delta) => {
+          if (!character || !statKey) return;
+          const k = String(statKey).toLowerCase();
+          const cur = getCharacterBaseAbility(k);
+          const next = Math.max(1, Math.min(45, cur + (Number(delta) || 0)));
+          if (next === cur) return;
+          const nextBase = {};
+          ['str', 'dex', 'con', 'int', 'wis', 'cha'].forEach(sk => {
+            nextBase[sk] = (sk === k) ? next : getCharacterBaseAbility(sk);
+          });
+          let usedStore = false;
+          if (window.CharStore && typeof window.CharStore.dispatch === 'function') {
+            window.CharStore.dispatch({
+              type: 'progression/setAbilityScores',
+              payload: { baseAbilities: nextBase },
+              meta: { label: `Adjust Base ${k.toUpperCase()} (${next})` }
+            });
+            usedStore = true;
+          } else {
+            if (!character.baseAbilities) character.baseAbilities = {};
+            character.baseAbilities[k] = next;
+          }
+          if (!usedStore) saveStateToStorage(true);
+          renderAll({ skipRecompute: usedStore });
+        },
+        applySetting: (key, value) => {
+          if (!character) return;
+          if (!character.settings) character.settings = {};
+          character.settings[key] = value;
+          saveStateToStorage(true);
+          renderAll();
+        },
+        openProfileEditModal: (section) => openProfileEditModal(section || 'identity'),
+        openLegacyProfileModal: (section) => openProfileEditModal(section || 'identity', { forceLegacy: true }),
+        getAllRaces: () => (typeof getAllRacesForSpotlight === 'function' ? getAllRacesForSpotlight() : []),
+        resolveRace: (nameOrId) => (typeof resolveRaceEntry === 'function' ? resolveRaceEntry(nameOrId, true) : null),
+        getAllTemplates: () => (typeof getAllTemplatesForSpotlight === 'function' ? getAllTemplatesForSpotlight() : []),
+        resolveTemplate: (nameOrId) => (typeof resolveTemplateEntry === 'function' ? resolveTemplateEntry(nameOrId) : null),
+        getAllDeities: () => (typeof getAllDeitiesForSpotlight === 'function' ? getAllDeitiesForSpotlight() : []),
+        applyRace: (raceName) => {
+          if (!applyRaceToCharacter(raceName)) return false;
+          saveStateToStorage(true);
+          renderAll();
+          return true;
+        },
+        toggleTemplate: (templateId) => {
+          if (!character || !templateId) return false;
+          if (!Array.isArray(character.templates)) character.templates = [];
+          const tmpl = typeof resolveTemplateEntry === 'function' ? resolveTemplateEntry(templateId) : null;
+          const matchKeys = new Set([String(templateId).toLowerCase().trim()]);
+          if (tmpl?.id) matchKeys.add(String(tmpl.id).toLowerCase().trim());
+          if (tmpl?.name) matchKeys.add(String(tmpl.name).toLowerCase().trim());
+          let removed = false;
+          const next = character.templates.filter(item => {
+            if (!item) return false;
+            const rawId = typeof item === 'object' ? (item.id || '') : item;
+            const rawName = typeof item === 'object' ? (item.name || '') : '';
+            const hit = (rawId && matchKeys.has(String(rawId).toLowerCase().trim())) ||
+                        (rawName && matchKeys.has(String(rawName).toLowerCase().trim()));
+            if (hit) {
+              removed = true;
+              return false;
+            }
+            return true;
+          });
+          if (!removed) {
+            next.push(tmpl?.id || templateId);
+          }
+          character.templates = next;
+          if (typeof syncCharacterTemplateAbilities === 'function') syncCharacterTemplateAbilities();
+          saveStateToStorage(true);
+          renderAll();
+          return true;
+        },
+        setAllBaseAbilities: (nextBase) => {
+          if (!character || !nextBase) return false;
+          const clean = {};
+          ['str', 'dex', 'con', 'int', 'wis', 'cha'].forEach(sk => {
+            const v = Number(nextBase[sk]);
+            clean[sk] = Number.isFinite(v) ? Math.max(1, Math.min(45, Math.round(v))) : getCharacterBaseAbility(sk);
+          });
+          let usedStore = false;
+          if (window.CharStore && typeof window.CharStore.dispatch === 'function') {
+            window.CharStore.dispatch({
+              type: 'progression/setAbilityScores',
+              payload: { baseAbilities: clean },
+              meta: { label: 'Apply Base Ability Scores' }
+            });
+            usedStore = true;
+          } else {
+            character.baseAbilities = clean;
+          }
+          if (!usedStore) saveStateToStorage(true);
+          renderAll({ skipRecompute: usedStore });
+          return true;
+        },
+        getPortraitState: () => ({
+          portrait: character?.portrait || '',
+          fit: character?.portraitFit || 'cover',
+          position: character?.portraitPosition || '50% 20%'
+        }),
+        uploadPortraitFile: async (file) => {
+          if (!file) return;
+          await handlePortraitFileUpload({ target: { files: [file] } });
+        },
+        setPortraitUrl: (url) => {
+          if (!character) return false;
+          const clean = String(url || '').trim();
+          if (!clean) {
+            delete character.portrait;
+            delete character.portraitPosition;
+            delete character.portraitFit;
+          } else {
+            const isSafeHttp = /^https?:\/\//i.test(clean);
+            const isSafeDataImg = /^data:image\/(png|jpeg|jpg|gif|webp|avif|svg\+xml);base64,[a-z0-9+/=\s]+$/i.test(clean);
+            const isSafeRelImg = /^(?!\/\/)[a-zA-Z0-9_./-]+\.(png|jpe?g|gif|webp|svg)(\?.*)?$/i.test(clean);
+            if (!isSafeHttp && !isSafeDataImg && !isSafeRelImg) {
+              if (typeof showToast === 'function') {
+                showToast('Portrait URL must be http(s), data:image, or a local image path.', 'error', { wrap: true });
+              }
+              return false;
+            }
+            character.portrait = clean;
+            initPortraitSettings();
+          }
+          applyPortraitSettings();
+          renderCharacterProfile();
+          saveStateToStorage(true);
+          return true;
+        },
+        setPortraitFit: (fit) => { setPortraitFitPreset(fit); },
+        setPortraitPosition: (x, y) => { setPortraitPositionPercent(x, y); },
+        removePortrait: async () => { await removeCharacterPortrait(); },
+        openSettingsModal: () => openSettingsModal()
       });
     }
 

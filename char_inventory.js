@@ -4,7 +4,11 @@
     // ====================================================
     // CUSTOM SKILL MODAL & TEMPLATE LOGIC
     // ====================================================
-    function openCustomSkillModal() {
+    function openCustomSkillModal(opts = null) {
+      if (!(opts && opts.forceLegacy) && window.CalmModals && typeof window.CalmModals.isCalmActive === 'function' && window.CalmModals.isCalmActive() && typeof window.CalmModals.openCustomSkillModal === 'function') {
+        window.CalmModals.openCustomSkillModal();
+        return;
+      }
       const modal = document.getElementById('custom-skill-modal');
       if (!modal) return;
       const tSel = document.getElementById('csk-template-select');
@@ -318,7 +322,9 @@
       let localSkillCtx = null;
       displayItems.forEach(item => {
         const statMod = RuleEngine.getAbilityMod(character.abilities?.[item.stat] || 10);
-        const acpVal = item.acp ? Math.min(0, Number(character.acBreakdown?.acp) || 0) : 0;
+        const acpVal = (typeof RuleEngine !== 'undefined' && typeof RuleEngine.computeSkillAcp === 'function')
+          ? RuleEngine.computeSkillAcp(item, character)
+          : (item.acp ? Math.min(0, Number(character.acBreakdown?.acp) || 0) : 0);
 
         // Scope & Stacking Aware Item/Buff Bonus Calculation (Single-Pass Pre-Derived via sheet.skillsBonusMap)
         const evalSkillObj = (precomputedSkillMap && precomputedSkillMap[item.key])
@@ -9569,7 +9575,68 @@
           openForgeForSlotItem: (slotKey) => openForgeForSlotItem(slotKey),
           openNewItemCrafter: (qName, catKey) => actionsApi.invoke('inventory:open-item-forge', { query: qName, category: catKey }),
           searchAiPoolItem: (query) => searchAiForPoolItem(query),
-          getCategoryIcon: (cat) => getGearCategoryIcon(cat)
+          getCategoryIcon: (cat) => getGearCategoryIcon(cat),
+          saveCustomSkillDirect: (payload) => {
+            if (!character || !payload || !String(payload.name || '').trim()) {
+              if (typeof showToast === 'function') showToast('Please enter a valid skill name.', 'error', { wrap: true });
+              return false;
+            }
+            const name = String(payload.name).trim();
+            if (typeof ensureAllSkills === 'function') ensureAllSkills(character);
+            const key = name.toLowerCase().replace(/[^a-z0-9]/g, '_');
+            const existing = (character.skills || []).find(s => s.key === key || (s.name || '').toLowerCase() === name.toLowerCase());
+            const isCoreMatch = (typeof DND35_CORE_SKILLS !== 'undefined' && Array.isArray(DND35_CORE_SKILLS) &&
+              DND35_CORE_SKILLS.some(c => c.key === key || String(c.name || '').toLowerCase() === name.toLowerCase())) ||
+              (existing && existing.isCustom !== true);
+            if (isCoreMatch) {
+              if (typeof showToast === 'function') {
+                showToast(`Cannot overwrite core skill "${(existing && existing.name) || name}". Adjust it in the Skills Matrix or choose another name.`, 'error', { wrap: true });
+              }
+              return false;
+            }
+            const stat = payload.stat || 'int';
+            let ranks = Math.max(0, parseInt(payload.ranks, 10) || 0);
+            const isClass = Boolean(payload.isClass);
+            const untrained = Boolean(payload.untrained);
+            const acp = Boolean(payload.acp);
+            const activeLvls = Array.isArray(character.levelProgression)
+              ? character.levelProgression.filter(r => r && r.active !== false).length
+              : 0;
+            const rhd = (typeof RuleEngine !== 'undefined' && typeof RuleEngine.getCharacterRacialHd === 'function')
+              ? RuleEngine.getCharacterRacialHd(character)
+              : 0;
+            const effLvl = Math.max(1, (activeLvls || Number(character.level) || 1) + rhd);
+            const maxRank = isClass ? (effLvl + 3) : Math.floor((effLvl + 3) / 2);
+            if (ranks > maxRank) {
+              ranks = maxRank;
+              if (typeof showToast === 'function') {
+                showToast(`Skill rank capped at ${maxRank} (Level ${effLvl} ${isClass ? 'Class' : 'Cross-Class'} max).`, 'warning', { wrap: true });
+              }
+            }
+            if (ranks > 0) {
+              const isMerged = character.settings?.mergeSkills !== false;
+              const totalPts = typeof calculateTotalSkillPoints === 'function' ? calculateTotalSkillPoints(character) : 0;
+              const spentPts = typeof calculateSpentSkillPoints === 'function' ? calculateSpentSkillPoints(character, isMerged) : 0;
+              const prevCost = existing ? (Number(existing.ranks) || 0) * (existing.isClass ? 1 : 2) : 0;
+              const nextCost = ranks * (isClass ? 1 : 2);
+              if ((spentPts - prevCost + nextCost) > totalPts) {
+                const avail = Math.max(0, totalPts - (spentPts - prevCost));
+                if (typeof showToast === 'function') {
+                  showToast(`Insufficient skill points! This rank requires ${nextCost} points, but only ${avail} remain. Starting rank set to 0.`, 'error', { wrap: true });
+                }
+                ranks = 0;
+              }
+            }
+            if (existing) {
+              Object.assign(existing, { name, stat, isClass, untrained, acp, ranks });
+            } else {
+              character.skills.push({ key, name, stat, ranks, misc: 0, acp, untrained, isClass, isCustom: true });
+            }
+            saveStateToStorage(true);
+            renderAll();
+            return true;
+          },
+          openLegacyCustomSkill: () => openCustomSkillModal({ forceLegacy: true })
         });
       }
     })();

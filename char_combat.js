@@ -15367,11 +15367,46 @@
     // ====================================================
     // 🎨 DICE COLOR & BUTTON COORDINATION SYSTEM
     // ====================================================
+    function closeDiceMaterialMenu() {
+      const menu = document.getElementById('calm-dice-material-menu');
+      const btn = document.getElementById('calm-dice-material-btn');
+      if (menu) menu.setAttribute('hidden', '');
+      if (btn) btn.setAttribute('aria-expanded', 'false');
+    }
+
+    let _diceMenuDismissBound = false;
+    function bindDiceMaterialDismiss() {
+      if (_diceMenuDismissBound || typeof document === 'undefined') return;
+      _diceMenuDismissBound = true;
+      document.addEventListener('click', (ev) => {
+        const menu = document.getElementById('calm-dice-material-menu');
+        if (!menu || menu.hasAttribute('hidden')) return;
+        if (ev && ev.target && ev.target.closest && ev.target.closest('.calm-dice-mat-wrap')) return;
+        closeDiceMaterialMenu();
+      });
+      document.addEventListener('keydown', (ev) => {
+        if (ev && ev.key === 'Escape') {
+          closeDiceMaterialMenu();
+          if (_diceHexPanelOpen) {
+            _diceHexPanelOpen = false;
+            syncDiceCustomPopoverUI();
+          }
+        }
+      });
+    }
+
     function toggleDiceColorPopover(event) {
       if (event) event.stopPropagation();
       const popover = document.getElementById('dice-color-popover');
       if (popover) {
-        popover.classList.toggle('hidden');
+        const isHiddenNow = popover.classList.toggle('hidden');
+        if (isHiddenNow) {
+          closeDiceMaterialMenu();
+          _diceHexPanelOpen = false;
+        } else {
+          bindDiceMaterialDismiss();
+          syncDiceCustomPopoverUI();
+        }
       }
     }
 
@@ -15462,13 +15497,137 @@
       if (d20Count) { d20Count.style.color = ''; }
     }
 
+    let _activeDiceColorRole = 'body';
+    let _diceHexPanelOpen = false;
+    let _diceHexTab = 'standard';
+    const DICE_MATERIAL_SHORT_LABELS = {
+      metal: 'Forged Metal · Ultra Heavy',
+      obsidian: 'Polished Obsidian · Heavy',
+      crystal: 'Arcane Crystal · Medium-Heavy',
+      bone: 'Ancient Ivory Bone · Medium',
+      resin: 'Liquid Resin · Light',
+      wood: 'Carved Hardwood · Ultra Light'
+    };
+
+    function _diceHslToHex(h, s, l) {
+      const sn = s / 100;
+      const ln = l / 100;
+      const a = sn * Math.min(ln, 1 - ln);
+      const f = (n) => {
+        const k = (n + h / 30) % 12;
+        const c = ln - a * Math.max(-1, Math.min(k - 3, 9 - k, 1));
+        return Math.round(255 * c).toString(16).padStart(2, '0');
+      };
+      return `#${f(0)}${f(8)}${f(4)}`;
+    }
+
+    function _diceHexPts(cx, cy, r) {
+      const pts = [];
+      for (let i = 0; i < 6; i++) {
+        const ang = (Math.PI / 180) * (60 * i - 30);
+        pts.push(`${(cx + r * Math.cos(ang)).toFixed(2)},${(cy + r * Math.sin(ang)).toFixed(2)}`);
+      }
+      return pts.join(' ');
+    }
+
+    function _renderDiceHexHoneycomb(activeColor) {
+      const host = document.getElementById('calm-dice-hex-standard');
+      if (!host) return;
+      const s = 8.4;
+      const dx = Math.sqrt(3) * s;
+      const dy = 1.5 * s;
+      const cx0 = 112;
+      const cy0 = 98;
+      const maxR = 6;
+      const cells = [];
+
+      for (let r = -maxR; r <= maxR; r++) {
+        const q1 = Math.max(-maxR, -r - maxR);
+        const q2 = Math.min(maxR, -r + maxR);
+        for (let q = q1; q <= q2; q++) {
+          const dist = Math.max(Math.abs(q), Math.abs(r), Math.abs(q + r));
+          const x = cx0 + dx * (q + r / 2);
+          const y = cy0 + dy * r;
+          let hex = '#ffffff';
+          if (dist > 0) {
+            const px = x - cx0;
+            const py = y - cy0;
+            const hue = ((Math.atan2(py, px) * 180) / Math.PI + 300) % 360;
+            const lightMap = [100, 88, 78, 67, 55, 42, 29];
+            const satMap = [0, 90, 93, 95, 96, 92, 86];
+            hex = _diceHslToHex(hue, satMap[dist] || 90, lightMap[dist] || 50);
+          }
+          cells.push({ x, y, r: s * 0.98, hex });
+        }
+      }
+
+      // Bottom White, 13-step Grayscale Honeycomb, and Black Hex (matching Office Standard palette)
+      cells.push({ x: 30, y: 218, r: 15.5, hex: '#ffffff' });
+      const topGrays = ['#ededed', '#d4d4d4', '#bababa', '#9e9e9e', '#828282', '#666666'];
+      const botGrays = ['#e0e0e0', '#c7c7c7', '#adadad', '#919191', '#757575', '#525252', '#262626'];
+      const gStart = 66;
+      const gStep = dx * 0.98;
+      topGrays.forEach((hex, idx) => {
+        cells.push({ x: gStart + gStep * (idx + 0.5), y: 211, r: s * 0.96, hex });
+      });
+      botGrays.forEach((hex, idx) => {
+        cells.push({ x: gStart + gStep * idx, y: 211 + dy * 0.96, r: s * 0.96, hex });
+      });
+      cells.push({ x: 194, y: 218, r: 15.5, hex: '#000000' });
+
+      const actNorm = String(activeColor || '').toLowerCase().trim();
+      let selectedCell = null;
+      const polyHtml = cells.map(c => {
+        const pts = _diceHexPts(c.x, c.y, c.r);
+        if (!selectedCell && c.hex.toLowerCase() === actNorm) selectedCell = c;
+        return `<polygon class="calm-hex-cell" points="${pts}" fill="${c.hex}" data-action="combat:pick-dice-palette-color" data-color="${c.hex}" data-color-name="${c.hex.toUpperCase()}"><title>${c.hex.toUpperCase()}</title></polygon>`;
+      }).join('');
+      const selOverlay = selectedCell
+        ? `<polygon class="calm-hex-ring" points="${_diceHexPts(selectedCell.x, selectedCell.y, selectedCell.r)}" /><polygon class="calm-hex-ring-inner" points="${_diceHexPts(selectedCell.x, selectedCell.y, Math.max(2, selectedCell.r - 1.2))}" />`
+        : '';
+      host.innerHTML = `<svg class="calm-hex-svg" viewBox="0 0 224 242" role="img" aria-label="Hexagonal color palette">${polyHtml}${selOverlay}</svg>`;
+    }
+
+    function _applyRoleColorValue(color) {
+      const clean = String(color || '').trim();
+      if (!/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(clean)) return false;
+      const role = _activeDiceColorRole || 'body';
+      if (role === 'body') {
+        try { if (typeof localStorage !== 'undefined') localStorage.setItem('dnd_dice_color', clean); } catch (err) {
+          if (typeof reportError === 'function') reportError('char_combat:pickDicePaletteColor', err);
+        }
+        document.documentElement.style.setProperty('--calm-dice-color', clean);
+        if (window.Dice3D && typeof window.Dice3D.setDiceColor === 'function') window.Dice3D.setDiceColor(clean);
+        updateDiceColorUI(clean);
+      } else if (role === 'edge' && window.Dice3D && typeof window.Dice3D.setEdgeColor === 'function') {
+        window.Dice3D.setEdgeColor(clean);
+        const cfg = typeof window.Dice3D.getConfig === 'function' ? window.Dice3D.getConfig() : null;
+        updateDiceColorUI((cfg && cfg.bodyColor) || '#851316');
+      } else if (role === 'text' && window.Dice3D && typeof window.Dice3D.setTextColor === 'function') {
+        window.Dice3D.setTextColor(clean);
+        const cfg = typeof window.Dice3D.getConfig === 'function' ? window.Dice3D.getConfig() : null;
+        updateDiceColorUI((cfg && cfg.bodyColor) || '#851316');
+      } else if (role === 'swirl' && window.Dice3D && typeof window.Dice3D.setSwirlColor === 'function') {
+        window.Dice3D.setSwirlColor(clean);
+      }
+      syncDiceCustomPopoverUI();
+      return true;
+    }
+
     function syncDiceCustomPopoverUI() {
       const cfg = (window.Dice3D && typeof window.Dice3D.getConfig === 'function')
         ? window.Dice3D.getConfig()
         : { material: 'obsidian', bodyColor: '#851316', swirlColor: '#072a36', edgeColor: '#f5a623', textColor: '#f5a623' };
 
+      const matKey = cfg.material || 'obsidian';
       const matSel = document.getElementById('dice-material-select');
-      if (matSel) matSel.value = cfg.material || 'obsidian';
+      if (matSel) matSel.value = matKey;
+      const matLbl = document.getElementById('calm-dice-material-label');
+      if (matLbl) matLbl.textContent = DICE_MATERIAL_SHORT_LABELS[matKey] || matKey;
+      document.querySelectorAll('#calm-dice-material-menu .calm-dice-mat-opt').forEach(btn => {
+        btn.classList.toggle('is-active', btn.getAttribute('data-material') === matKey);
+      });
+
       const bodyIn = document.getElementById('dice-custom-color-input');
       if (bodyIn && cfg.bodyColor) bodyIn.value = cfg.bodyColor;
       const edgeIn = document.getElementById('dice-edge-color-input');
@@ -15477,11 +15636,53 @@
       if (textIn && cfg.textColor) textIn.value = cfg.textColor;
       const swirlIn = document.getElementById('dice-swirl-color-input');
       if (swirlIn && cfg.swirlColor) swirlIn.value = cfg.swirlColor;
+
+      const dotMap = { body: cfg.bodyColor, edge: cfg.edgeColor, text: cfg.textColor, swirl: cfg.swirlColor };
+      Object.entries(dotMap).forEach(([role, col]) => {
+        const dot = document.getElementById(`dice-role-dot-${role}`);
+        if (dot && col) dot.style.backgroundColor = col;
+      });
+      if (_activeDiceColorRole === 'swirl' && matKey !== 'resin') _activeDiceColorRole = 'body';
+      document.querySelectorAll('#dice-color-popover .calm-dice-role-btn').forEach(btn => {
+        const isAct = btn.getAttribute('data-role') === _activeDiceColorRole;
+        btn.classList.toggle('is-active', isAct);
+        btn.setAttribute('aria-selected', isAct ? 'true' : 'false');
+      });
       const swirlWrap = document.getElementById('dice-swirl-color-wrap');
       if (swirlWrap) {
-        swirlWrap.classList.toggle('hidden', cfg.material !== 'resin');
-        swirlWrap.classList.toggle('flex', cfg.material === 'resin');
+        swirlWrap.classList.toggle('hidden', matKey !== 'resin');
       }
+
+      const activeCol = String(dotMap[_activeDiceColorRole] || '#851316');
+      const hexPanel = document.getElementById('calm-dice-hex-panel');
+      if (hexPanel) {
+        if (_diceHexPanelOpen) hexPanel.removeAttribute('hidden');
+        else hexPanel.setAttribute('hidden', '');
+      }
+      document.querySelectorAll('#calm-dice-hex-panel .calm-dice-hex-tab').forEach(tBtn => {
+        const isAct = tBtn.getAttribute('data-tab') === _diceHexTab;
+        tBtn.classList.toggle('is-active', isAct);
+        tBtn.setAttribute('aria-selected', isAct ? 'true' : 'false');
+      });
+      const stdPane = document.getElementById('calm-dice-hex-standard');
+      const cusPane = document.getElementById('calm-dice-hex-custom');
+      if (stdPane) {
+        if (_diceHexTab === 'standard') stdPane.removeAttribute('hidden');
+        else stdPane.setAttribute('hidden', '');
+      }
+      if (cusPane) {
+        if (_diceHexTab === 'custom') cusPane.removeAttribute('hidden');
+        else cusPane.setAttribute('hidden', '');
+      }
+      if (_diceHexPanelOpen && _diceHexTab === 'standard') {
+        _renderDiceHexHoneycomb(activeCol);
+      }
+      const natCol = document.getElementById('calm-dice-native-color');
+      const hexTxt = document.getElementById('calm-dice-hex-input');
+      const custPrev = document.getElementById('calm-dice-custom-preview');
+      if (natCol && /^#[0-9a-f]{6}$/i.test(activeCol)) natCol.value = activeCol;
+      if (hexTxt) hexTxt.value = activeCol.toUpperCase();
+      if (custPrev) custPrev.style.backgroundColor = activeCol;
     }
 
     function selectDiceMaterial(materialId) {
@@ -17977,6 +18178,59 @@
           window.Dice3D.setSwirlColor(el.value);
           syncDiceCustomPopoverUI();
         }
+      });
+      Actions.register('combat:toggle-dice-material-menu', (el, data, event) => {
+        bindDiceMaterialDismiss();
+        const menu = document.getElementById('calm-dice-material-menu');
+        const btn = document.getElementById('calm-dice-material-btn');
+        if (!menu) return;
+        const willShow = menu.hasAttribute('hidden');
+        if (willShow) menu.removeAttribute('hidden');
+        else menu.setAttribute('hidden', '');
+        if (btn) btn.setAttribute('aria-expanded', willShow ? 'true' : 'false');
+      });
+      Actions.register('combat:pick-dice-material', (el, data, event) => {
+        const mat = data && data.material;
+        if (mat && typeof selectDiceMaterial === 'function') selectDiceMaterial(mat);
+        closeDiceMaterialMenu();
+      });
+      Actions.register('combat:dice-color-role', (el, data, event) => {
+        const role = data && data.role;
+        if (role && ['body', 'edge', 'text', 'swirl'].includes(role)) {
+          if (_diceHexPanelOpen && _activeDiceColorRole === role) {
+            _diceHexPanelOpen = false;
+          } else {
+            _activeDiceColorRole = role;
+            _diceHexPanelOpen = true;
+          }
+          syncDiceCustomPopoverUI();
+        }
+      });
+      Actions.register('combat:dice-picker-tab', (el, data, event) => {
+        const tab = data && data.tab;
+        if (tab === 'standard' || tab === 'custom') {
+          _diceHexTab = tab;
+          syncDiceCustomPopoverUI();
+        }
+      });
+      Actions.register('combat:close-dice-hex-panel', (el, data, event) => {
+        _diceHexPanelOpen = false;
+        syncDiceCustomPopoverUI();
+      });
+      Actions.register('combat:dice-custom-color-input', (el, data, event) => {
+        if (el && el.value) _applyRoleColorValue(el.value);
+      });
+      Actions.register('combat:apply-dice-custom-hex', (el, data, event) => {
+        const inp = document.getElementById('calm-dice-hex-input');
+        let val = inp ? String(inp.value || '').trim() : '';
+        if (val && !val.startsWith('#')) val = `#${val}`;
+        if (!_applyRoleColorValue(val) && typeof showToast === 'function') {
+          showToast('Enter a valid hex color (e.g. #851316).', 'error');
+        }
+      });
+      Actions.register('combat:pick-dice-palette-color', (el, data, event) => {
+        const color = (data && data.color) || (el && el.getAttribute && el.getAttribute('data-color')) || '#851316';
+        _applyRoleColorValue(color);
       });
       Actions.register('combat:spotlight-sample', (el, data, event) => {
         if (data && data.sample && typeof setSpotlightTerminalSample === 'function') {
