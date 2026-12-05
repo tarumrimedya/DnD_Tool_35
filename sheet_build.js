@@ -13,7 +13,6 @@
  *    bands (Class Features, Feats, Bonus & Ability), V3 Rule Blocks, inline stats.
  *  - Card 3 (`skills`): Airy 2-Column Skills Matrix with `★` Class Star,
  *    locked 0-rank trained-only indicator, rank steppers, d20 roll & pin.
- *  - Card 4 (`ledger`): Optional Defense & Math Ledger (hidden by default).
  *  - ZERO `window.<name> =` globals (`Sheet.build` only).
  *  - ZERO inline `on*=` attributes (`Actions.register` delegation only).
  *  - ZERO `U+1F3B2` die emoji (uses `getDiceIconSvg` / polyhedral SVG).
@@ -28,11 +27,10 @@
   const CARD_DEFS = [
     { key: 'identity',    icon: '📜', label: 'Identity & Base Stats',  short: 'Identity',    tone: 'accent' },
     { key: 'progression', icon: '📈', label: 'Level Progression',      short: 'Progression', tone: 'cyan' },
-    { key: 'skills',      icon: '🎯', label: 'Skills Matrix',          short: 'Skills',      tone: 'emerald' },
-    { key: 'ledger',      icon: '🛡️', label: 'Defense & Math Ledger',  short: 'Math Ledger', tone: 'violet' }
+    { key: 'skills',      icon: '🎯', label: 'Skills Matrix',          short: 'Skills',      tone: 'emerald' }
   ];
   const DEFAULT_BUILD_ORDER = CARD_DEFS.map(c => c.key);
-  const DEFAULT_HIDDEN_CARDS = ['ledger'];
+  const DEFAULT_HIDDEN_CARDS = [];
   const CARD_META = {};
   CARD_DEFS.forEach(c => { CARD_META[c.key] = c; });
 
@@ -223,17 +221,10 @@
   function _getCardLayout(doc) {
     if (root.UI && root.UI.Calm && root.UI.Calm.Layout) {
       const cfg = root.UI.Calm.Layout.load(STORAGE_BUILD_LAYOUT_KEY, doc, DEFAULT_BUILD_ORDER);
-      // First-time default: keep Defense & Math Ledger hidden unless user explicitly enabled it
-      try {
-        const charKey = (doc && (doc.id || doc.name)) ? String(doc.id || doc.name).toLowerCase().trim() : 'default';
-        const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_BUILD_LAYOUT_KEY) : null;
-        const parsed = raw ? JSON.parse(raw) : null;
-        if (!parsed || !parsed[charKey]) {
-          cfg.hidden = DEFAULT_HIDDEN_CARDS.slice();
-        }
-      } catch (err) {
-        if (typeof root.reportError === 'function') root.reportError('sheet_build:layoutDefault', err);
-      }
+      if (Array.isArray(cfg.order)) cfg.order = cfg.order.filter(id => id !== 'ledger');
+      if (Array.isArray(cfg.hidden)) cfg.hidden = cfg.hidden.filter(id => id !== 'ledger');
+      if (Array.isArray(cfg.preview)) cfg.preview = cfg.preview.filter(id => id !== 'ledger');
+      if (cfg.spans && typeof cfg.spans === 'object') delete cfg.spans.ledger;
       return cfg;
     }
     return { order: DEFAULT_BUILD_ORDER.slice(), spans: {}, hidden: DEFAULT_HIDDEN_CARDS.slice(), preview: [] };
@@ -596,6 +587,9 @@
     const items = [
       `<button type="button" class="calm-pop-menu-btn" data-action="progression:open-quick-feat-picker" data-level-idx="${_escAttr(levelIdx)}"><span>➕ Add Feat / Ability</span></button>`,
       `<button type="button" class="calm-pop-menu-btn" data-action="progression:open-change-level-class" data-level-idx="${_escAttr(levelIdx)}"><span>✏️ Edit Class &amp; HP</span></button>`,
+      levelIdx > 0 && isActive
+        ? `<button type="button" class="calm-pop-menu-btn" data-action="build:reroll-level-hp" data-level-idx="${_escAttr(levelIdx)}"><span>💚 Reroll HP</span></button>`
+        : '',
       levelIdx > 0
         ? `<button type="button" class="calm-pop-menu-btn" data-action="build:toggle-level-active" data-level-idx="${_escAttr(levelIdx)}"><span>🔄 ${isActive ? 'Move to Planned' : 'Activate Level'}</span></button>`
         : '',
@@ -741,6 +735,9 @@
   function _openSkillBreakdownPopover(anchorEl, item, doc) {
     const abMod = _abilityMod(doc?.abilities?.[item.stat] || 10);
     const total = item.ranks + abMod + item.misc + item.acpVal + item.buffMod;
+    const sitRows = Array.isArray(item.situational) && item.situational.length > 0
+      ? `<div class="calm-pop-desc"><strong>✦ Situational:</strong> ${item.situational.map(s => `${_fmtSigned(s.val)} (${_escHtml(s.condition)} · ${_escHtml(s.source)})`).join(' · ')}</div>`
+      : '';
     const body = `
       <div class="calm-pop-subtitle">${item.isClass ? '★ Class Skill (1 pt/rank)' : 'Cross-Class (2 pts/rank)'}${item.untrained === false ? ' · Requires ≥1 rank to roll' : ''}</div>
       <div class="calm-pop-meta-grid calm-num">
@@ -752,8 +749,17 @@
       </div>
       ${item.subtitle ? `<div class="calm-pop-desc">Consolidated: ${_escHtml(item.subtitle)}</div>` : ''}
       ${item.buffBreakdown && item.buffBreakdown.length ? `<div class="calm-pop-desc">Sources: ${_escHtml(item.buffBreakdown.join(' · '))}</div>` : ''}
+      ${sitRows}
     `;
-    _showPopover(anchorEl, `🎯 ${item.name}`, body, 320, 'skillMath');
+    _showPopover(anchorEl, `🎯 ${item.name}`, body, 336, 'skillMath');
+  }
+
+  function _openSkillSparkPopover(anchorEl, item) {
+    const sit = Array.isArray(item?.situational) ? item.situational : [];
+    const body = sit.length > 0
+      ? `<div class="calm-spark-pop-text">${sit.map(s => `<div><strong>${_escHtml(_fmtSigned(s.val))}</strong> (${_escHtml(s.type || 'untyped')}) — ${_escHtml(s.condition)} <span class="calm-muted">· ${_escHtml(s.source)}</span></div>`).join('')}</div>`
+      : '<div class="calm-spark-pop-text">No situational modifiers.</div>';
+    _showPopover(anchorEl, `✦ ${item?.name || 'Skill'} Situational`, body, 330, 'spark');
   }
 
   function _refreshLayoutPopover(doc, anchorEl) {
@@ -788,7 +794,7 @@
         </div>
         <div class="calm-build-cmd-right">
           <button type="button" class="calm-tool-btn calm-build-lvlup-btn" data-action="hud:open-level-up-modal" title="Add active or planned character level">⬆️ + Level Up</button>
-          <button type="button" class="calm-tool-btn" data-action="build:rules-menu" data-calm-pop-toggle="rules" title="Feat Cadence, Fractional BAB/Saves, Skill Rules">⚙ Rules</button>
+          <button type="button" class="calm-tool-btn" data-action="build:rules-menu" title="Table &amp; House Rules (HP, Feats, BAB, Skills, Casting, Combat)">⚙ Rules</button>
           <button type="button" class="calm-utility-btn calm-layout-trigger" data-action="build:layout-menu" data-calm-pop-toggle="layout" title="Customize Build layout">⚙️ Layout</button>
         </div>
       </div>
@@ -920,24 +926,36 @@
     let bodyHtml = '';
     if (!isCollapsed) {
       const abiHtml = STAT_META.map(sm => {
-        const baseVal = hb && typeof hb.getBaseAbility === 'function'
-          ? hb.getBaseAbility(sm.key)
-          : (Number(doc.baseAbilities?.[sm.key] ?? doc.abilities?.[sm.key]) || 10);
-        const totalVal = Number(doc.abilities?.[sm.key]) || baseVal;
-        const mod = _abilityMod(totalVal);
-        const diffNote = totalVal !== baseVal ? ` (Tot ${totalVal})` : '';
+        const rolledVal = hb && typeof hb.getRolledBaseAbility === 'function'
+          ? hb.getRolledBaseAbility(sm.key)
+          : (hb && typeof hb.getBaseAbility === 'function'
+            ? hb.getBaseAbility(sm.key)
+            : (Number(doc.baseAbilities?.[sm.key] ?? doc.abilities?.[sm.key]) || 10));
+        const lvInc = hb && typeof hb.getLevelAbilityIncrease === 'function'
+          ? hb.getLevelAbilityIncrease(sm.key)
+          : 0;
+        const totalVal = Number(doc.abilities?.[sm.key]) || (rolledVal + lvInc);
+        const baseMod = _abilityMod(rolledVal);
+        const totalMod = _abilityMod(totalVal);
+        const lvChipHtml = lvInc > 0
+          ? `<span class="calm-build-abi-lv calm-num" title="Level-up ability increases">+${_escHtml(lvInc)} Lv</span>`
+          : '';
+        const modTitle = `Base ${rolledVal} (${_fmtSigned(baseMod)})${lvInc > 0 ? ` + ${lvInc} Lv` : ''} · Total ${totalVal} (${_fmtSigned(totalMod)})`;
         return `
           <div class="calm-build-abi-row">
             <div class="calm-build-abi-name">
-              <span class="calm-build-abi-code">${_escHtml(sm.code)}</span>
-              <span class="calm-build-abi-full">${_escHtml(sm.name)}${_escHtml(diffNote)}</span>
+              <div class="calm-build-abi-head-row">
+                <span class="calm-build-abi-code">${_escHtml(sm.code)}</span>
+                ${lvChipHtml}
+              </div>
+              <span class="calm-build-abi-full">${_escHtml(sm.name)}</span>
             </div>
             <div class="calm-build-stepper">
               <button type="button" class="calm-step-btn" data-action="build:abi-delta" data-stat-key="${_escAttr(sm.key)}" data-delta="-1" aria-label="Decrease ${_escAttr(sm.name)}">−</button>
-              <span class="calm-step-val calm-num">${_escHtml(baseVal)}</span>
+              <input type="number" inputmode="numeric" min="1" max="45" step="1" class="calm-step-val calm-step-input calm-num" value="${_escAttr(rolledVal)}" data-change-action="build:abi-set" data-stat-key="${_escAttr(sm.key)}" aria-label="${_escAttr(sm.name)} base score" />
               <button type="button" class="calm-step-btn" data-action="build:abi-delta" data-stat-key="${_escAttr(sm.key)}" data-delta="1" aria-label="Increase ${_escAttr(sm.name)}">+</button>
             </div>
-            <span class="calm-build-abi-mod calm-num" title="Total modifier">${_escHtml(_fmtSigned(mod))}</span>
+            <span class="calm-build-abi-mod calm-num" title="${_escAttr(modTitle)}">${_escHtml(_fmtSigned(baseMod))}</span>
           </div>
         `;
       }).join('');
@@ -1290,7 +1308,9 @@
                 <div class="calm-lvl-meta-right">
                   <div class="calm-lvl-metrics calm-num">
                     <span class="calm-muted"><small>HD</small> ${_escHtml(lvl.hd || 'd8')}</span>
-                    <span class="calm-hp-cell" title="HD +${_escHtml(lvl.hpGain || 0)} · CON ${_escHtml(_fmtSigned(conMod))}"><small>HP</small> +${_escHtml(lvl.hpGain || 0)}</span>
+                    ${(!isActive && (lvl.hpPending || Number(lvl.hpGain) <= 0))
+                      ? `<span class="calm-hp-cell calm-muted" title="HP resolves per Table Rules when activated"><small>HP</small> on activation</span>`
+                      : `<span class="calm-hp-cell" title="HD +${_escHtml(lvl.hpGain || 0)} · CON ${_escHtml(_fmtSigned(conMod))}"><small>HP</small> +${_escHtml(lvl.hpGain || 0)}</span>`}
                     <span class="calm-bab-cell"><small>BAB</small> +${_escHtml(rBab)}</span>
                     <span class="calm-lvl-saves" title="Base Fortitude / Reflex / Will"><small>Fort</small> +${_escHtml(rFort)} · <small>Ref</small> +${_escHtml(rRef)} · <small>Will</small> +${_escHtml(rWill)}</span>
                     <span class="calm-pts-cell">${_escHtml(lvl.skillPts || 0)} <small>Skill Pts</small></span>
@@ -1460,6 +1480,8 @@
             ? root.RuleEngine.evaluateSkillBonus(doc, it.key, it.name, it.stat, localCtx || (localCtx = (root.RuleEngine._harvestSkillBonusSources ? root.RuleEngine._harvestSkillBonusSources(doc) : null)))
             : { total: Number(doc?.buffSkillBonus) || 0, breakdown: [] });
       const buffMod = Number(evalObj?.total) || 0;
+      const tempBuffMod = Number(evalObj?.buffTotal) || 0;
+      const situational = Array.isArray(evalObj?.situational) ? evalObj.situational : [];
       const total = it.ranks + abMod + it.misc + acpVal + buffMod;
       const maxRank = it.isClass ? maxClassRank : maxCrossRank;
       const isPinned = pinnedSet.has(String(it.name || '').toLowerCase().trim());
@@ -1468,6 +1490,8 @@
         abMod,
         acpVal,
         buffMod,
+        tempBuffMod,
+        situational,
         buffBreakdown: Array.isArray(evalObj?.breakdown) ? evalObj.breakdown : [],
         total,
         maxRank,
@@ -1499,17 +1523,25 @@
         const locked = (it.untrained === false && it.ranks <= 0);
         const overCap = it.ranks > it.maxRank;
         const bdown = `Ranks ${it.ranks}/${it.maxRank} + ${String(it.stat).toUpperCase()} ${_fmtSigned(it.abMod)}${it.misc + it.buffMod ? ` + Bonus ${_fmtSigned(it.misc + it.buffMod)}` : ''}${it.acpVal ? ` + ACP ${it.acpVal}` : ''}`;
+        const tempBadge = it.tempBuffMod > 0
+          ? `<span class="calm-delta-up calm-num" title="Active temporary buff bonus">↑${_escHtml(it.tempBuffMod)}</span>`
+          : (it.tempBuffMod < 0 ? `<span class="calm-delta-dn calm-num" title="Active debuff / penalty">↓${_escHtml(Math.abs(it.tempBuffMod))}</span>` : '');
+        const sitBadge = it.situational && it.situational.length > 0
+          ? `<button type="button" class="calm-spark" data-action="build:skill-spark" data-skill-key="${_escAttr(it.key)}" title="Situational skill bonus reminder">✦${it.situational.length > 1 ? _escHtml(it.situational.length) : ''}</button>`
+          : '';
+        const badgesHtml = (tempBadge || sitBadge) ? `<span class="calm-skill-badges">${tempBadge}${sitBadge}</span>` : '';
         return `
           <div class="calm-skill-cell">
             <div class="calm-skill-left">
               <button type="button" class="calm-skill-star${it.isClass ? ' is-class' : ''}" data-action="build:skill-toggle-class" data-skill-key="${_escAttr(it.key)}" title="${it.isClass ? 'Class Skill (1 pt/rank)' : 'Cross-Class (2 pts/rank)'}">${it.isClass ? '★' : '☆'}</button>
               <button type="button" class="calm-skill-name" data-action="build:skill-info" data-skill-key="${_escAttr(it.key)}" title="${_escAttr(bdown)}">${_escHtml(it.name)}</button>
+              ${badgesHtml}
             </div>
             <div class="calm-skill-right">
               <span class="calm-skill-stat calm-num">${_escHtml(String(it.stat || 'int').toUpperCase())}</span>
               <div class="calm-build-stepper is-compact">
                 <button type="button" class="calm-step-btn" data-action="build:skill-delta" data-skill-key="${_escAttr(it.key)}" data-delta="-1" aria-label="Decrease ${_escAttr(it.name)}">−</button>
-                <span class="calm-step-val calm-num${overCap ? ' is-over' : ''}">${_escHtml(it.ranks)}</span>
+                <input type="number" inputmode="decimal" min="0" max="${_escAttr(it.maxRank)}" step="${it.isClass ? '1' : '0.5'}" class="calm-step-val calm-step-input calm-num${overCap ? ' is-over' : ''}" value="${_escAttr(it.ranks)}" data-change-action="build:skill-set" data-skill-key="${_escAttr(it.key)}" aria-label="${_escAttr(it.name)} ranks" />
                 <button type="button" class="calm-step-btn" data-action="build:skill-delta" data-skill-key="${_escAttr(it.key)}" data-delta="1" aria-label="Increase ${_escAttr(it.name)}">+</button>
               </div>
               ${locked
@@ -1559,67 +1591,6 @@
             <span class="calm-prep-vital calm-num">Spent ${_escHtml(view.spentPts)} / ${_escHtml(view.totalPts)}</span>
             <span class="calm-prep-vital calm-num calm-skill-rem ${remTone}">${view.remainingPts < 0 ? `Over +${Math.abs(view.remainingPts)}` : `Remaining ${view.remainingPts} Pts`}</span>
             <button type="button" class="calm-collapse-btn" data-action="build:toggle-collapse" data-card="skills" aria-expanded="${isCollapsed ? 'false' : 'true'}">${_escHtml(colLbl)}</button>
-          </div>
-        </div>
-        ${bodyHtml}
-      </section>
-    `;
-  }
-
-  // ---------------------------------------------------------------------------
-  // Card 4 (Optional via Layout): Defense & Math Ledger
-  // ---------------------------------------------------------------------------
-  function _renderLedgerCard(doc, derived, isFirst) {
-    const isCollapsed = Boolean(_state.collapsed.ledger);
-    const colLbl = isFirst ? (isCollapsed ? 'Expand ▾' : 'Collapse ▴') : (isCollapsed ? '▾' : '▴');
-    const acb = derived?.acBreakdown || doc?.acBreakdown || {};
-    const saves = derived?.saves || doc?.saves || { fort: 0, ref: 0, will: 0 };
-    const totalAc = Number(acb.total ?? doc?.ac?.total) || 10;
-    const touchAc = Number(acb.touch ?? doc?.ac?.touch) || 10;
-    const ffAc = Number(acb.flatFooted ?? doc?.ac?.flatFooted) || 10;
-
-    let bodyHtml = '';
-    if (!isCollapsed) {
-      const acRows = [
-        ['Base', '10'],
-        ['Armor Bonus', _fmtSigned(acb.armor || 0)],
-        ['Shield Bonus', _fmtSigned(acb.shield || 0)],
-        ['DEX Modifier', _fmtSigned(acb.dex || 0)],
-        ['Natural Armor', _fmtSigned(acb.natural || 0)],
-        ['Deflection', _fmtSigned(acb.deflection || 0)],
-        ['Dodge / Misc', _fmtSigned((Number(acb.dodge) || 0) + (Number(acb.misc) || 0))]
-      ];
-      bodyHtml = `
-        <div class="calm-build-card-body">
-          <div class="calm-build-ledger-grid">
-            <div class="calm-build-ledger-box">
-              <div class="calm-build-ledger-head"><span>🛡️ Armor Class Breakdown</span><span class="calm-num">Total ${_escHtml(totalAc)}</span></div>
-              ${acRows.map(([k, v]) => `<div class="calm-build-ledger-row"><span>${_escHtml(k)}</span><span class="calm-num">${_escHtml(v)}</span></div>`).join('')}
-              <div class="calm-build-ledger-total"><span>Touch / Flat-Footed / ACP</span><span class="calm-num">${_escHtml(touchAc)} / ${_escHtml(ffAc)} / ${_escHtml(acb.acp || 0)}</span></div>
-            </div>
-            <div class="calm-build-ledger-box">
-              <div class="calm-build-ledger-head"><span>⚡ Combat &amp; Saves Ledger</span><span class="calm-num">RuleEngine</span></div>
-              <div class="calm-build-ledger-row"><span>Base Attack Bonus</span><span class="calm-num">${_escHtml(_fmtSigned(doc?.bab || 0))}</span></div>
-              <div class="calm-build-ledger-row"><span>Fortitude</span><span class="calm-num">${_escHtml(_fmtSigned(saves.fort || 0))}</span></div>
-              <div class="calm-build-ledger-row"><span>Reflex</span><span class="calm-num">${_escHtml(_fmtSigned(saves.ref || 0))}</span></div>
-              <div class="calm-build-ledger-row"><span>Will</span><span class="calm-num">${_escHtml(_fmtSigned(saves.will || 0))}</span></div>
-              <div class="calm-build-ledger-row"><span>Initiative</span><span class="calm-num">${_escHtml(_fmtSigned(doc?.initiative || 0))}</span></div>
-              <div class="calm-build-ledger-row"><span>Grapple</span><span class="calm-num">${_escHtml(_fmtSigned(doc?.grapple || 0))}</span></div>
-            </div>
-          </div>
-        </div>
-      `;
-    }
-
-    return `
-      <section class="calm-stacked-card calm-prep-card tone-violet">
-        <div class="calm-prep-card-head">
-          <div class="calm-prep-head-left">
-            <span class="calm-card-title">🛡️ Defense &amp; Math Ledger</span>
-            <span class="calm-prep-vital">Read-Only Source</span>
-          </div>
-          <div class="calm-prep-head-right">
-            <button type="button" class="calm-collapse-btn" data-action="build:toggle-collapse" data-card="ledger" aria-expanded="${isCollapsed ? 'false' : 'true'}">${_escHtml(colLbl)}</button>
           </div>
         </div>
         ${bodyHtml}
@@ -1710,7 +1681,6 @@
     if (cardId === 'identity') return _renderIdentityCard(doc, isFirst);
     if (cardId === 'progression') return _renderProgressionCard(doc, isFirst);
     if (cardId === 'skills') return _renderSkillsCard(doc, derived, isFirst);
-    if (cardId === 'ledger') return _renderLedgerCard(doc, derived, isFirst);
     return '';
   }
 
@@ -1860,6 +1830,15 @@
       }
     });
 
+    root.Actions.register('build:abi-set', (el, data) => {
+      const statKey = data && data.statKey;
+      const hb = _getBridge('hud');
+      if (hb && typeof hb.setRolledBaseAbility === 'function' && statKey && el) {
+        hb.setRolledBaseAbility(statKey, el.value);
+        scheduleRender(['identity', 'skills', 'nextSteps']);
+      }
+    });
+
     root.Actions.register('build:toggle-planned', () => {
       _state.showPlanned = !_state.showPlanned;
       render(['progression']);
@@ -1937,6 +1916,15 @@
       }
     });
 
+    root.Actions.register('build:reroll-level-hp', (_el, data) => {
+      const pb = _getBridge('progression');
+      _closePopover();
+      if (pb && typeof pb.rerollLevelHp === 'function') {
+        pb.rerollLevelHp(Number(data && data.levelIdx) || 0);
+        scheduleRender();
+      }
+    });
+
     root.Actions.register('build:skill-filter', (_el, data) => {
       _state.skillFilter = (data && data.filter) || 'class';
       try { localStorage.setItem('dnd35_skill_filter', _state.skillFilter); } catch (err) {
@@ -1969,6 +1957,22 @@
       }
     });
 
+    root.Actions.register('build:skill-set', (el, data) => {
+      const pb = _getBridge('progression');
+      if (pb && typeof pb.setSkillRank === 'function' && data?.skillKey && el) {
+        pb.setSkillRank(data.skillKey, el.value);
+        scheduleRender(['skills', 'nextSteps']);
+      }
+    });
+
+    root.Actions.register('build:skill-spark', (el, data, ev) => {
+      if (ev) ev.stopPropagation();
+      const doc = _getDoc();
+      const view = _collectSkillsView(doc, _getDerived(doc));
+      const item = view.items.find(s => s.key === data?.skillKey);
+      if (item) _openSkillSparkPopover(el, item);
+    });
+
     root.Actions.register('build:skill-info', (el, data) => {
       const doc = _getDoc();
       const view = _collectSkillsView(doc, _getDerived(doc));
@@ -1988,6 +1992,11 @@
     });
 
     root.Actions.register('build:rules-menu', (el) => {
+      _closePopover();
+      if (root.CalmModals && typeof root.CalmModals.openTableRulesModal === 'function') {
+        root.CalmModals.openTableRulesModal();
+        return;
+      }
       if (_isPopoverOpenKind('rules')) { _closePopover(); return; }
       _openRulesPopover(el);
     });

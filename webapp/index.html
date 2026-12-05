@@ -22,8 +22,8 @@
   
   <!-- Static Compiled Tailwind CSS (Zero Runtime JIT Overhead) -->
   <link rel="stylesheet" href="tailwind_compiled.css?v=101216d709">
-  <link rel="stylesheet" href="design_tokens.css?v=88e0b79c8f">
-  <link rel="stylesheet" href="styles/sheet_shell.css?v=90a1521b69">
+  <link rel="stylesheet" href="design_tokens.css?v=5ff0fd040a">
+  <link rel="stylesheet" href="styles/sheet_shell.css?v=5a04cf94a8">
 
   <!-- Google Fonts: Cinzel for RPG Dice -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -2488,7 +2488,7 @@
                     <option value="Condition">Condition</option>
                   </select>
                   <button id="btn-inline-ai-search" type="button" data-action="mdb:query-inline-ai-rule" class="h-8 bg-purple-600 hover:bg-purple-500 text-white border border-purple-400/60 font-bold text-xs px-3 sm:px-3.5 rounded-lg shadow transition flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer shrink-0">
-                    <span>🔮</span>
+                    <svg class="rm-wiz-ico" viewBox="0 0 24 24" width="16" height="16" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M12.8 2.2 6.8 13.4h10.4L12.8 2.2Z" fill="#4f46e5" stroke="#312e81" stroke-width="1.2" stroke-linejoin="round"/><path d="M7.6 11.4h8.8l.6 2H7l.6-2Z" fill="#eab308"/><ellipse cx="12" cy="14" rx="8.6" ry="2.2" fill="#3730a3" stroke="#1e1b4b" stroke-width="1.1"/><path d="M8.4 15.6c0 2 1.6 3.5 3.6 3.5s3.6-1.5 3.6-3.5" fill="#f3bd88"/><path d="M7.6 17.6c1.2 2.9 3.1 4.4 4.4 4.4s3.2-1.5 4.4-4.4c-1.4.8-2.9 1.1-4.4 1.1s-3-.3-4.4-1.1Z" fill="#e2e8f0"/><circle cx="10.4" cy="16.4" r=".75" fill="#1e293b"/><circle cx="13.6" cy="16.4" r=".75" fill="#1e293b"/><path d="M12.5 5.4l.45 1.1 1.15.1-.88.75.26 1.12-.98-.6-.98.6.26-1.12-.88-.75 1.15-.1.45-1.1Z" fill="#fde047"/></svg>
                     <span>Craft with Rule Master</span>
                   </button>
                 </div>
@@ -3511,33 +3511,33 @@
   <!-- data-srd-autoinit: srd_compendium.js starts SrdCompendium.init() as soon as it runs. -->
   <script defer src="srd_compendium.js?v=91ec7423fd" data-srd-autoinit></script>
   <script defer src="rulesets/dnd35.js?v=5c2f4c2006"></script>
-  <script defer src="rule_engine.js?v=5f5c54262e"></script>
-  <script defer src="char_store.js?v=d18ae2629f"></script>
+  <script defer src="rule_engine.js?v=5883d105e2"></script>
+  <script defer src="char_store.js?v=5524f2fc1c"></script>
   <script defer src="sheet_shell.js?v=be2dd6315a"></script>
-  <script defer src="sheet_spine.js?v=01af573ccb"></script>
-  <script defer src="sheet_play.js?v=1e8244befb"></script>
+  <script defer src="sheet_spine.js?v=20fa4cba98"></script>
+  <script defer src="sheet_play.js?v=b212709c58"></script>
   <script defer src="sheet_prep.js?v=278823c74b"></script>
-  <script defer src="sheet_gear.js?v=46e0278c40"></script>
-  <script defer src="sheet_build.js?v=36f05b4c22"></script>
-  <script defer src="sheet_modals.js?v=fc5f45b04b"></script>
+  <script defer src="sheet_gear.js?v=5a1120d85f"></script>
+  <script defer src="sheet_build.js?v=1c786042b4"></script>
+  <script defer src="sheet_modals.js?v=883de5613f"></script>
   <script defer src="dev_review_notes.js?v=642612f40e"></script>
   <!-- ui_components.js stays blocking on purpose: it has no dependencies, and while the document is
        still loading it binds the data-action router on DOMContentLoaded, after the outside-click
        listeners the deferred scripts register. Deferring it would bind the router first. -->
-  <script src="ui_components.js?v=912dd36e35"></script>
-  <script defer src="rule_master.js?v=d8c613a0b2"></script>
-  <script defer src="ui_shared.js?v=6ad00de08f"></script>
+  <script src="ui_components.js?v=051598c680"></script>
+  <script defer src="rule_master.js?v=0501a255a0"></script>
+  <script defer src="ui_shared.js?v=a1972d5d95"></script>
   <script defer src="campaign_db.js?v=d1839f3165"></script>
   <script defer src="hub_notes.js?v=af31043a6b"></script>
   <script defer src="app_atlas.js?v=0436b4106f"></script>
-  <script defer src="ai_assistant.js?v=329ca349aa"></script>
+  <script defer src="ai_assistant.js?v=864807bc28"></script>
   <script defer src="dice3d.js?v=ca70e5ef28"></script>
 
-  <script defer src="char_hud.js?v=dfe103c901"></script>
+  <script defer src="char_hud.js?v=74d06a6805"></script>
   <script defer src="char_combat.js?v=b0878ee64f"></script>
-  <script defer src="char_spells.js?v=a70f23aaa9"></script>
-  <script defer src="char_progression.js?v=17f02b0f44"></script>
-  <script defer src="char_inventory.js?v=bcc6d942c5"></script>
+  <script defer src="char_spells.js?v=8e5dc2fdd0"></script>
+  <script defer src="char_progression.js?v=51d4d00da8"></script>
+  <script defer src="char_inventory.js?v=31d8eaea5c"></script>
   <!-- Floating Tooltip for Combat Spells Hover (Tap or click to dismiss) -->
   <div id="combat-spell-hover-tooltip" data-action="combat:hide-spell-tooltip" class="hidden fixed z-[200] pointer-events-auto bg-slate-950/95 border border-purple-500/80 rounded-xl p-3 shadow-2xl w-[340px] max-w-[92vw] text-xs space-y-2 backdrop-blur-md transition-opacity duration-150 text-slate-200 cursor-pointer select-none">
     

@@ -24,6 +24,8 @@
   const RACE_TPL_ID = 'calm-modal-race-templates';
   const ABILITY_SCORES_ID = 'calm-modal-ability-scores';
   const PORTRAIT_ID = 'calm-modal-portrait';
+  const TABLE_RULES_ID = 'calm-modal-table-rules';
+  const SETTINGS_ID = 'calm-modal-settings';
 
   const CORE_PHB_CLASSES = new Set([
     'Barbarian', 'Bard', 'Cleric', 'Druid', 'Fighter',
@@ -80,8 +82,8 @@
       mode: 'add',
       levelIdx: 0,
       plan: false,
+      showCatalog: false,
       catFilter: 'core',
-      hpMode: 'avg',
       query: '',
       expandedKey: ''
     },
@@ -134,6 +136,11 @@
     },
     portrait: {
       urlInput: ''
+    },
+    settings: {
+      tab: 'appearance',
+      apiInput: '',
+      sourcesQuery: ''
     }
   };
 
@@ -144,6 +151,13 @@
     if (name && api && typeof api === 'object') {
       _bridges[String(name)] = api;
     }
+  }
+
+  function _getRmWizardIcon() {
+    if (root.RuleMaster && typeof root.RuleMaster.getWizardIconSvg === 'function') {
+      return root.RuleMaster.getWizardIconSvg('rm-wiz-ico');
+    }
+    return '<svg class="rm-wiz-ico" viewBox="0 0 24 24" width="16" height="16" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M12.8 2.2 6.8 13.4h10.4L12.8 2.2Z" fill="#4f46e5" stroke="#312e81" stroke-width="1.2" stroke-linejoin="round"/><path d="M7.6 11.4h8.8l.6 2H7l.6-2Z" fill="#eab308"/><ellipse cx="12" cy="14" rx="8.6" ry="2.2" fill="#3730a3" stroke="#1e1b4b" stroke-width="1.1"/><path d="M8.4 15.6c0 2 1.6 3.5 3.6 3.5s3.6-1.5 3.6-3.5" fill="#f3bd88"/><path d="M7.6 17.6c1.2 2.9 3.1 4.4 4.4 4.4s3.2-1.5 4.4-4.4c-1.4.8-2.9 1.1-4.4 1.1s-3-.3-4.4-1.1Z" fill="#e2e8f0"/><circle cx="10.4" cy="16.4" r=".75" fill="#1e293b"/><circle cx="13.6" cy="16.4" r=".75" fill="#1e293b"/><path d="M12.5 5.4l.45 1.1 1.15.1-.88.75.26 1.12-.98-.6-.98.6.26-1.12-.88-.75 1.15-.1.45-1.1Z" fill="#fde047"/></svg>';
   }
 
   function _escHtml(v) {
@@ -680,7 +694,7 @@
       badge: hdrMeta.badge,
       toolbarHtml: _buildLearnToolbarHtml(),
       bodyHtml: '<div class="calm-modal-scroll"><div class="calm-m-empty">Loading catalog…</div></div>',
-      footerLeftHtml: `<button type="button" class="calm-m-btn calm-m-btn-ghost" data-action="calm-learn:ai">✨ Craft with Rule Master</button>`,
+      footerLeftHtml: `<button type="button" class="calm-m-btn calm-m-btn-ghost" data-action="calm-learn:ai">${_getRmWizardIcon()} Craft with Rule Master</button>`,
       footerRightHtml: `<button type="button" class="calm-m-btn calm-m-btn-primary" data-action="calm-modal:close" data-modal-id="${LEARN_ID}">Done</button>`,
       onClose: () => {
         root._spellPickerIsDomainSlot = false;
@@ -1046,7 +1060,7 @@
       badge: `${catCounts.all || 0} available`,
       toolbarHtml: _buildAddItemToolbarHtml(catCounts, activeFilter),
       bodyHtml: '<div class="calm-modal-scroll"><div class="calm-m-empty">Loading catalog…</div></div>',
-      footerLeftHtml: `<button type="button" class="calm-m-btn calm-m-btn-ghost" data-action="calm-item:ai">✨ Craft with Rule Master</button>`,
+      footerLeftHtml: `<button type="button" class="calm-m-btn calm-m-btn-ghost" data-action="calm-item:ai">${_getRmWizardIcon()} Craft with Rule Master</button>`,
       footerRightHtml: `<button type="button" class="calm-m-btn calm-m-btn-primary" data-action="calm-modal:close" data-modal-id="${ADD_ITEM_ID}">Done</button>`
     });
 
@@ -1600,6 +1614,10 @@
 
     const curList = entries.filter(e => e.isCurrent);
     const newList = entries.filter(e => !e.isCurrent);
+    const showFullCatalog = Boolean(st.showCatalog || q || isChange || curList.length === 0);
+
+    const catWrap = typeof document !== 'undefined' ? document.getElementById('calm-lvlup-cat-wrap') : null;
+    if (catWrap) catWrap.hidden = !showFullCatalog;
 
     const buildClsRow = (e) => {
       const d = e.def || {};
@@ -1656,8 +1674,17 @@
       parts.push(`<div class="calm-m-group-head">Continue Current Class</div>`);
       parts.push(...curList.map(buildClsRow));
     }
-    if (newList.length > 0) {
-      parts.push(`<div class="calm-m-group-head">${curList.length ? 'Multiclass / Add New Class' : 'Classes'}</div>`);
+    if (!showFullCatalog && !isChange && curList.length > 0) {
+      parts.push(`
+        <div class="calm-lvlup-more-wrap">
+          <button type="button" class="calm-m-btn calm-lvlup-add-new-btn" data-action="calm-lvlup:toggle-catalog">＋ Add New Class (Multiclass / Prestige)</button>
+        </div>
+      `);
+    } else if (newList.length > 0) {
+      const backBtn = (!isChange && curList.length > 0 && !q)
+        ? `<button type="button" class="calm-m-btn calm-lvlup-back-btn" data-action="calm-lvlup:toggle-catalog">← Current Classes Only</button>`
+        : '';
+      parts.push(`<div class="calm-m-group-head calm-lvlup-group-row"><span>${curList.length ? 'Multiclass / Add New Class' : 'Classes'}</span>${backBtn}</div>`);
       parts.push(...newList.map(buildClsRow));
     }
 
@@ -1665,9 +1692,14 @@
       ? `<div class="calm-modal-scroll">${parts.join('')}</div>`
       : `<div class="calm-modal-scroll"><div class="calm-m-empty">No classes match "${_escHtml(st.query)}". Try the Legacy / Rule Master Wizard below.</div></div>`;
 
-    const footerLeftHtml = isChange
-      ? `<button type="button" class="calm-m-btn" data-action="calm-lvlup:legacy">✨ Advanced Level Editor</button>`
-      : `<button type="button" class="calm-m-btn" data-action="calm-lvlup:legacy">🔮 Rule Master / Custom Class</button>`;
+    const hpMethod = doc?.settings?.hpMethod || 'avg';
+    const hpLbl = hpMethod === 'max' ? 'Max' : (hpMethod === 'roll' ? 'Roll' : 'Avg');
+    const footerLeftHtml = `
+      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+        <button type="button" class="calm-m-btn" data-action="calm-lvlup:legacy">${isChange ? '✨ Advanced Level Editor' : '🔮 Rule Master / Custom Class'}</button>
+        <button type="button" class="calm-m-btn" data-action="calm-lvlup:open-rules" title="Change Level-Up HP Rule in Table Rules">💚 HP: ${_escHtml(hpLbl)} · ⚙ Rules</button>
+      </div>
+    `;
 
     root.UI.Calm.Modal.update(LEVEL_UP_ID, {
       badge: isChange ? `Edit Lv ${targetLvlNum}` : `Lv ${targetLvlNum} · ${st.plan ? 'PLAN' : 'ACTIVE'}`,
@@ -1681,16 +1713,18 @@
     const doc = _getDoc();
     const prog = Array.isArray(doc?.levelProgression) ? doc.levelProgression : [];
     const hasInactive = prog.some(p => p && p.active === false);
+    const hasCurrentClasses = prog.some(p => p && p.className);
     const mode = opts.mode === 'change' ? 'change' : 'add';
     const levelIdx = Number(opts.levelIdx) || 0;
     const isPlan = mode === 'add' ? Boolean(opts.plan || hasInactive) : (prog[levelIdx]?.active === false);
+    const showCatalog = mode === 'change' || !hasCurrentClasses;
 
     _state.levelUp = {
       mode,
       levelIdx,
       plan: isPlan,
+      showCatalog,
       catFilter: 'core',
-      hpMode: 'avg',
       query: '',
       expandedKey: ''
     };
@@ -1710,12 +1744,6 @@
       { val: 'custom', label: 'Custom' }
     ], 'core', 'cat');
 
-    const hpTrack = _renderSegTrack('calm-lvlup:hp', [
-      { val: 'avg', label: 'HP Avg' },
-      { val: 'max', label: 'HP Max' },
-      { val: 'roll', label: 'HP Roll' }
-    ], 'avg', 'hp');
-
     root.UI.Calm.Modal.open({
       id: LEVEL_UP_ID,
       size: 'lg',
@@ -1728,8 +1756,7 @@
         </div>
         <div class="calm-m-toolbar-filters">
           ${modeTrack}
-          ${catTrack}
-          ${hpTrack}
+          <div id="calm-lvlup-cat-wrap" ${showCatalog ? '' : 'hidden'}>${catTrack}</div>
         </div>
       `,
       bodyHtml: '<div class="calm-modal-scroll"><div class="calm-m-empty">Loading…</div></div>',
@@ -2419,17 +2446,17 @@
   // ===========================================================================
   // 13. BUILD: ABILITY SCORES MODAL (`md` 560px — Point Buy | 4d6 Roll | Manual)
   // ===========================================================================
-  function _getPointBuySpent(scores) {
+  function _getStatPointBuyCost(val) {
     const hb = _bridges.hud || null;
-    return ['str', 'dex', 'con', 'int', 'wis', 'cha'].reduce((acc, k) => {
-      const s = Number(scores[k]) || 10;
-      if (hb && typeof hb.getPointBuyCost === 'function') {
-        return acc + hb.getPointBuyCost(s);
-      }
-      if (s <= 8) return acc;
-      if (s >= 18) return acc + 16;
-      return acc + (POINT_BUY_COSTS[s] ?? 0);
-    }, 0);
+    const s = Number(val) || 10;
+    if (hb && typeof hb.getPointBuyCost === 'function') return hb.getPointBuyCost(s);
+    if (s <= 8) return 0;
+    if (s >= 18) return 16;
+    return POINT_BUY_COSTS[s] ?? 0;
+  }
+
+  function _getPointBuySpent(scores) {
+    return ['str', 'dex', 'con', 'int', 'wis', 'cha'].reduce((acc, k) => acc + _getStatPointBuyCost(scores[k]), 0);
   }
 
   function _renderAbilityScoresBodyAndFooter() {
@@ -2469,25 +2496,30 @@
       `;
     }
 
+    const isPb = st.mode === 'pointbuy';
+    const minV = isPb ? 8 : 3;
+    const maxV = isPb ? 18 : 45;
     const rowsHtml = stats.map(sm => {
       const val = Number(st.scores[sm.key]) || 10;
       const mod = Math.floor((val - 10) / 2);
       const modTxt = `${mod >= 0 ? '+' : ''}${mod}`;
       const canAssign = st.mode === 'roll' && st.selectedPoolIdx >= 0 && st.rollPool[st.selectedPoolIdx] !== undefined;
+      const costHtml = isPb ? `<span class="calm-abm-cost calm-num" title="Point Buy cost">${_getStatPointBuyCost(val)} pt</span>` : '';
       return `
-        <div class="calm-abm-row">
+        <div class="calm-abm-row${isPb ? ' is-pointbuy' : ''}">
           <div class="calm-abm-stat">
             <strong>${sm.code}</strong>
             <span>${sm.name}</span>
           </div>
           ${canAssign
-            ? `<button type="button" class="calm-m-btn calm-m-btn-row-cta" data-action="calm-abm:assign-stat" data-stat="${sm.key}">Assign (${st.rollPool[st.selectedPoolIdx]})</button>`
+            ? `<button type="button" class="calm-m-btn calm-m-btn-row-cta calm-abm-assign-btn" data-action="calm-abm:assign-stat" data-stat="${sm.key}">Assign (${st.rollPool[st.selectedPoolIdx]})</button>`
             : `<div class="calm-build-stepper">
                  <button type="button" class="calm-step-btn" data-action="calm-abm:delta" data-stat="${sm.key}" data-delta="-1" aria-label="Decrease ${sm.name}">−</button>
-                 <span class="calm-step-val calm-num">${val}</span>
+                 <input type="number" inputmode="numeric" min="${minV}" max="${maxV}" step="1" class="calm-step-val calm-step-input calm-num" value="${val}" data-change-action="calm-abm:set" data-stat="${sm.key}" aria-label="${sm.name} base score" />
                  <button type="button" class="calm-step-btn" data-action="calm-abm:delta" data-stat="${sm.key}" data-delta="1" aria-label="Increase ${sm.name}">+</button>
                </div>`
           }
+          ${costHtml}
           <span class="calm-abm-mod calm-num">${modTxt}</span>
         </div>
       `;
@@ -2505,7 +2537,9 @@
     const hb = _bridges.hud || null;
     const curScores = {};
     ['str', 'dex', 'con', 'int', 'wis', 'cha'].forEach(k => {
-      curScores[k] = hb && hb.getBaseAbility ? hb.getBaseAbility(k) : 10;
+      curScores[k] = hb && hb.getRolledBaseAbility
+        ? hb.getRolledBaseAbility(k)
+        : (hb && hb.getBaseAbility ? hb.getBaseAbility(k) : 10);
     });
     const mode = ['pointbuy', 'roll', 'manual'].includes(initialMode) ? initialMode : 'pointbuy';
     _state.abilityModal = {
@@ -2541,23 +2575,124 @@
   }
 
   // ===========================================================================
-  // 14. BUILD: PORTRAIT EDITOR (`sm` 460px)
+  // 14. BUILD: PORTRAIT EDITOR (`sm` 460px — Interactive Pan & Zoom)
   // ===========================================================================
+  function _parsePortraitPos(posStr) {
+    const m = String(posStr || '50% 20%').match(/(-?\d+(?:\.\d+)?)%\s+(-?\d+(?:\.\d+)?)%/);
+    return {
+      x: m ? Math.max(0, Math.min(100, Number(m[1]))) : 50,
+      y: m ? Math.max(0, Math.min(100, Number(m[2]))) : 20
+    };
+  }
+
+  function _bindPortraitStageInteractions() {
+    if (typeof document === 'undefined') return;
+    const stage = document.getElementById('calm-port-stage');
+    if (!stage || stage.dataset.bound === '1') return;
+    const img = stage.querySelector('img');
+    if (!img) return;
+    stage.dataset.bound = '1';
+
+    let dragging = false;
+    let startClientX = 0;
+    let startClientY = 0;
+    let startPosX = 50;
+    let startPosY = 20;
+    let curX = 50;
+    let curY = 20;
+    let wheelTimer = null;
+
+    const getCurScale = () => {
+      const rng = document.getElementById('calm-port-zoom-range');
+      return Math.max(1, Math.min(3, Number(rng ? rng.value : stage.dataset.scale) || 1));
+    };
+
+    const applyLive = (x, y, s) => {
+      const pos = `${Math.round(x)}% ${Math.round(y)}%`;
+      img.style.objectPosition = pos;
+      img.style.transformOrigin = pos;
+      img.style.transform = `scale(${s})`;
+      stage.dataset.posX = String(Math.round(x));
+      stage.dataset.posY = String(Math.round(y));
+      stage.dataset.scale = String(s);
+    };
+
+    stage.addEventListener('pointerdown', (ev) => {
+      if (ev.button !== undefined && ev.button !== 0) return;
+      dragging = true;
+      startClientX = ev.clientX;
+      startClientY = ev.clientY;
+      const p = _parsePortraitPos(img.style.objectPosition || '50% 20%');
+      startPosX = p.x;
+      startPosY = p.y;
+      curX = startPosX;
+      curY = startPosY;
+      stage.classList.add('is-dragging');
+      if (typeof stage.setPointerCapture === 'function') {
+        try { stage.setPointerCapture(ev.pointerId); } catch (_) {}
+      }
+      ev.preventDefault();
+    });
+
+    stage.addEventListener('pointermove', (ev) => {
+      if (!dragging) return;
+      const rect = stage.getBoundingClientRect();
+      const s = getCurScale();
+      const factor = 100 / Math.max(80, Math.min(rect.width, rect.height) * s * 0.65);
+      curX = Math.max(0, Math.min(100, startPosX - (ev.clientX - startClientX) * factor));
+      curY = Math.max(0, Math.min(100, startPosY - (ev.clientY - startClientY) * factor));
+      applyLive(curX, curY, s);
+    });
+
+    const endDrag = () => {
+      if (!dragging) return;
+      dragging = false;
+      stage.classList.remove('is-dragging');
+      const hb = _bridges.hud || null;
+      if (hb && typeof hb.setPortraitTransform === 'function') {
+        hb.setPortraitTransform(curX, curY, getCurScale());
+      }
+    };
+    stage.addEventListener('pointerup', endDrag);
+    stage.addEventListener('pointercancel', endDrag);
+
+    stage.addEventListener('wheel', (ev) => {
+      ev.preventDefault();
+      const prev = getCurScale();
+      const next = Math.max(1, Math.min(3, Math.round((prev + (ev.deltaY < 0 ? 0.1 : -0.1)) * 100) / 100));
+      const rng = document.getElementById('calm-port-zoom-range');
+      if (rng) rng.value = String(next);
+      const lbl = document.getElementById('calm-port-zoom-val');
+      if (lbl) lbl.textContent = `${Math.round(next * 100)}%`;
+      const p = _parsePortraitPos(img.style.objectPosition || '50% 20%');
+      applyLive(p.x, p.y, next);
+      clearTimeout(wheelTimer);
+      wheelTimer = setTimeout(() => {
+        const hb = _bridges.hud || null;
+        if (hb && typeof hb.setPortraitScale === 'function') hb.setPortraitScale(next);
+      }, 140);
+    }, { passive: false });
+  }
+
   function _renderPortraitBodyAndFooter() {
     const hb = _bridges.hud || null;
-    const pst = hb && hb.getPortraitState ? hb.getPortraitState() : { portrait: '', fit: 'cover', position: '50% 20%' };
+    const pst = hb && hb.getPortraitState ? hb.getPortraitState() : { portrait: '', fit: 'cover', position: '50% 20%', scale: 1 };
     const hasImg = Boolean(pst.portrait);
+    const scale = Math.max(1, Math.min(3, Number(pst.scale) || 1));
+    const parsed = _parsePortraitPos(pst.position);
     const previewInner = hasImg
-      ? `<img src="${_escAttr(pst.portrait)}" alt="Portrait Preview" style="object-fit:${_escAttr(pst.fit)};object-position:${_escAttr(pst.position)};" />`
+      ? `<img src="${_escAttr(pst.portrait)}" alt="Portrait Preview" style="object-fit:${_escAttr(pst.fit)};object-position:${_escAttr(pst.position)};transform:scale(${scale});transform-origin:${_escAttr(pst.position)};" />`
       : `<span class="calm-muted">No custom portrait set</span>`;
 
     const bodyHtml = `
       <div class="calm-modal-scroll">
-        <div class="calm-port-preview">${previewInner}</div>
+        <div id="calm-port-stage" class="calm-port-preview${hasImg ? ' is-draggable' : ''}" data-pos-x="${_escAttr(parsed.x)}" data-pos-y="${_escAttr(parsed.y)}" data-scale="${_escAttr(scale)}">${previewInner}</div>
+        ${hasImg ? `<div class="calm-port-hint">Drag image to pan freely · Scroll or slide to zoom</div>` : ''}
         <div class="calm-port-controls">
           <input type="file" id="calm-port-file-input" accept="image/*" hidden data-change-action="calm-port:upload-file" />
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button type="button" class="calm-m-btn calm-m-btn-row-cta" data-action="calm-port:trigger-upload">📁 Upload Image</button>
+            ${hasImg ? `<button type="button" class="calm-m-btn" data-action="calm-port:reset">↺ Reset View</button>` : ''}
             ${hasImg ? `<button type="button" class="calm-m-btn calm-m-btn-danger" data-action="calm-port:remove">Remove</button>` : ''}
           </div>
           <label class="calm-build-field">
@@ -2567,6 +2702,12 @@
               <button type="button" class="calm-m-btn" data-action="calm-port:apply-url">Set</button>
             </div>
           </label>
+          ${hasImg ? `
+          <div class="calm-port-zoom-row">
+            <span class="calm-muted" style="font-size:11px;font-weight:700;">Zoom</span>
+            <input type="range" id="calm-port-zoom-range" class="calm-port-slider" min="1" max="3" step="0.05" value="${_escAttr(scale)}" data-input-action="calm-port:zoom-live" data-change-action="calm-port:zoom-commit" aria-label="Portrait zoom" />
+            <span id="calm-port-zoom-val" class="calm-num" style="min-width:40px;text-align:right;font-size:11.5px;font-weight:700;">${_escHtml(Math.round(scale * 100))}%</span>
+          </div>` : ''}
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
             <div style="display:flex;gap:6px;">
               <button type="button" class="calm-m-btn${pst.fit === 'cover' ? ' is-active' : ''}" data-action="calm-port:fit" data-fit="cover">Cover</button>
@@ -2582,6 +2723,7 @@
       </div>
     `;
     root.UI.Calm.Modal.update(PORTRAIT_ID, { bodyHtml });
+    _bindPortraitStageInteractions();
   }
 
   function openPortraitModal() {
@@ -2599,6 +2741,431 @@
       footerRightHtml: `<button type="button" class="calm-m-btn calm-m-btn-primary" data-action="calm-modal:close" data-modal-id="${PORTRAIT_ID}">Done</button>`
     });
     _renderPortraitBodyAndFooter();
+    return true;
+  }
+
+  // ===========================================================================
+  // 15. BUILD: UNIFIED TABLE & HOUSE RULES (`lg` 760px)
+  // ===========================================================================
+  function _renderTableRulesBodyAndFooter() {
+    const hb = _bridges.hud || null;
+    const r = hb && typeof hb.getTableRulesState === 'function' ? hb.getTableRulesState() : {
+      hpMethod: 'avg',
+      featMode: 'Standard 3.5e (1, 3, 6, 9, 12, 15, 18)',
+      babSaveSystem: 'standard',
+      mergeSkills: true,
+      clMode: 'Class Level',
+      casterType: 'spontaneous',
+      ignoreAsf: true,
+      noCritConfirm: true,
+      maneuverCrit: false,
+      critCapMin: 15,
+      keenImpCritStacking: 'stack_diminishing',
+      precisionDamageRule: 'once_per_turn'
+    };
+
+    const bodyHtml = `
+      <div class="calm-modal-scroll">
+        <div class="calm-rules-grid">
+          <section class="calm-rules-card">
+            <div class="calm-rules-card-head">
+              <span>📈 Progression &amp; Hit Points</span>
+            </div>
+            <div class="calm-rules-body">
+              <label class="calm-build-field">
+                <span>HP Gain on Level Up</span>
+                <select class="calm-build-select" data-change-action="calm-rules:set" data-ns="settings" data-key="hpMethod">
+                  <option value="avg"${r.hpMethod === 'avg' ? ' selected' : ''}>Average (Half HD + 1 · Standard)</option>
+                  <option value="max"${r.hpMethod === 'max' ? ' selected' : ''}>Max Hit Die Every Level</option>
+                  <option value="roll"${r.hpMethod === 'roll' ? ' selected' : ''}>Roll Hit Die (RAW 3.5e)</option>
+                </select>
+              </label>
+              <label class="calm-build-field">
+                <span>Feat Cadence</span>
+                <select class="calm-build-select" data-change-action="calm-rules:set" data-ns="settings" data-key="featMode">
+                  <option value="Standard 3.5e (1, 3, 6, 9, 12, 15, 18)"${r.featMode === 'Standard 3.5e (1, 3, 6, 9, 12, 15, 18)' ? ' selected' : ''}>Standard 3.5e (1, 3, 6, 9, 12, 15, 18)</option>
+                  <option value="Every 2 Levels (1, 3, 5, 7, 9, 11, 13, 15, 17, 19)"${String(r.featMode).startsWith('Every 2') ? ' selected' : ''}>Every 2 Levels (1, 3, 5, 7, 9, 11, 13, 15, 17, 19)</option>
+                  <option value="Every 4 Levels (1, 4, 8, 12, 16, 20)"${String(r.featMode).startsWith('Every 4') ? ' selected' : ''}>Every 4 Levels (1, 4, 8, 12, 16, 20)</option>
+                  <option value="All Free / Custom"${String(r.featMode).startsWith('All Free') ? ' selected' : ''}>All Free / Custom (Every Level)</option>
+                </select>
+              </label>
+              <label class="calm-build-field">
+                <span>BAB &amp; Base Saves</span>
+                <select class="calm-build-select" data-change-action="calm-rules:set" data-ns="settings" data-key="babSaveSystem">
+                  <option value="standard"${r.babSaveSystem === 'standard' ? ' selected' : ''}>Standard Core 3.5e (RAW)</option>
+                  <option value="fractional"${r.babSaveSystem === 'fractional' ? ' selected' : ''}>Fractional (Unearthed Arcana)</option>
+                </select>
+              </label>
+            </div>
+          </section>
+
+          <section class="calm-rules-card">
+            <div class="calm-rules-card-head">
+              <span>🎯 Skills System</span>
+            </div>
+            <div class="calm-rules-body">
+              <div class="calm-build-field">
+                <span>Skill Consolidation Mode</span>
+                <div class="calm-seg-track">
+                  <button type="button" class="calm-seg-btn${r.mergeSkills ? ' active' : ''}" data-action="calm-rules:skill-mode" data-merged="1">Consolidated</button>
+                  <button type="button" class="calm-seg-btn${!r.mergeSkills ? ' active' : ''}" data-action="calm-rules:skill-mode" data-merged="0">RAW 46 Skills</button>
+                </div>
+              </div>
+              <p class="calm-muted" style="font-size:11px;line-height:1.4;margin:0;">Consolidates Athletics, Perception, Stealth, Acrobatics, Social, Lore &amp; Trickery while preserving RAW skill ranks.</p>
+              <button type="button" class="calm-m-btn" data-action="calm-rules:open-skill-groups">🔗 Configure Skill Groups…</button>
+            </div>
+          </section>
+
+          <section class="calm-rules-card">
+            <div class="calm-rules-card-head">
+              <span>🔮 Casting &amp; Arcana</span>
+            </div>
+            <div class="calm-rules-body">
+              <label class="calm-build-field">
+                <span>Caster Level Mode</span>
+                <select class="calm-build-select" data-change-action="calm-rules:set" data-ns="settings" data-key="clMode">
+                  <option value="Class Level"${r.clMode === 'Class Level' ? ' selected' : ''}>Class Level (Strict RAW Class Level)</option>
+                  <option value="Character Level (Homebrew)"${(r.clMode === 'Character Level (Homebrew)' || r.clMode === 'Character Level (DM Boon)') ? ' selected' : ''}>Character Level (DM Boon: CL = Character Level)</option>
+                  <option value="Warlock Boon (Invocations & Eldritch Blast)"${String(r.clMode).startsWith('Warlock Boon') ? ' selected' : ''}>Warlock Boon (CL = Character Level + Invocations)</option>
+                  <option value="Custom"${r.clMode === 'Custom' ? ' selected' : ''}>Custom (Manual)</option>
+                </select>
+              </label>
+              <label class="calm-build-field">
+                <span>Primary Caster Type</span>
+                <select class="calm-build-select" data-change-action="calm-rules:set" data-ns="settings" data-key="casterType">
+                  <option value="spontaneous"${r.casterType === 'spontaneous' ? ' selected' : ''}>🔮 Spontaneous Arcane (Sorcerer, Bard)</option>
+                  <option value="prepared"${r.casterType === 'prepared' ? ' selected' : ''}>📖 Prepared Arcane (Wizard, Wu Jen)</option>
+                  <option value="divine"${r.casterType === 'divine' ? ' selected' : ''}>✨ Divine Prayer (Cleric, Druid, Paladin)</option>
+                  <option value="martial"${r.casterType === 'martial' ? ' selected' : ''}>⚔️ Martial Maneuvers (Tome of Battle / IL)</option>
+                  <option value="warlock"${r.casterType === 'warlock' ? ' selected' : ''}>👁️ Warlock (Invocations &amp; Eldritch Blast)</option>
+                </select>
+              </label>
+              <label class="calm-rules-check">
+                <input type="checkbox" ${r.ignoreAsf ? 'checked' : ''} data-change-action="calm-rules:set" data-ns="settings" data-key="ignoreAsf" />
+                <span>Ignore Arcane Spell Failure (ASF)</span>
+              </label>
+            </div>
+          </section>
+
+          <section class="calm-rules-card">
+            <div class="calm-rules-card-head">
+              <span>⚔️ Combat &amp; Critical Hits</span>
+            </div>
+            <div class="calm-rules-body">
+              <label class="calm-rules-check">
+                <input type="checkbox" ${r.noCritConfirm ? 'checked' : ''} data-change-action="calm-rules:set" data-ns="houseRules" data-key="noCritConfirm" />
+                <span>Auto-Confirm Critical Hits (Skip Confirm Roll)</span>
+              </label>
+              <label class="calm-rules-check">
+                <input type="checkbox" ${r.maneuverCrit ? 'checked' : ''} data-change-action="calm-rules:set" data-ns="houseRules" data-key="maneuverCrit" />
+                <span>Allow Martial Maneuver Bonus Dice to Crit</span>
+              </label>
+              <label class="calm-build-field">
+                <span>Critical Threat Range Cap</span>
+                <select class="calm-build-select" data-change-action="calm-rules:set" data-ns="houseRules" data-key="critCapMin">
+                  <option value="15"${Number(r.critCapMin) === 15 ? ' selected' : ''}>Max 15-20 (DM Cap)</option>
+                  <option value="16"${Number(r.critCapMin) === 16 ? ' selected' : ''}>Max 16-20</option>
+                  <option value="17"${Number(r.critCapMin) === 17 ? ' selected' : ''}>Max 17-20</option>
+                  <option value="18"${Number(r.critCapMin) === 18 ? ' selected' : ''}>Max 18-20</option>
+                  <option value="12"${Number(r.critCapMin) === 12 ? ' selected' : ''}>Max 12-20 (Expanded)</option>
+                  <option value="1"${Number(r.critCapMin) === 1 ? ' selected' : ''}>Uncapped (No Limit)</option>
+                </select>
+              </label>
+              <label class="calm-build-field">
+                <span>Keen &amp; Improved Critical Stacking</span>
+                <select class="calm-build-select" data-change-action="calm-rules:set" data-ns="houseRules" data-key="keenImpCritStacking">
+                  <option value="stack_diminishing"${r.keenImpCritStacking === 'stack_diminishing' ? ' selected' : ''}>House Rule: Stacks (+1 Threat Range)</option>
+                  <option value="none"${r.keenImpCritStacking === 'none' ? ' selected' : ''}>RAW Core 3.5e: Does Not Stack</option>
+                  <option value="full"${r.keenImpCritStacking === 'full' ? ' selected' : ''}>3.0e Legacy: Full Stacking (3×)</option>
+                </select>
+              </label>
+              <label class="calm-build-field">
+                <span>Precision Damage Rule</span>
+                <select class="calm-build-select" data-change-action="calm-rules:set" data-ns="houseRules" data-key="precisionDamageRule">
+                  <option value="once_per_turn"${r.precisionDamageRule === 'once_per_turn' ? ' selected' : ''}>First Hit per Round (Tactical Limit)</option>
+                  <option value="every_hit"${r.precisionDamageRule === 'every_hit' ? ' selected' : ''}>Every Qualifying Hit (Standard RAW 3.5e)</option>
+                </select>
+              </label>
+            </div>
+          </section>
+        </div>
+      </div>
+    `;
+
+    root.UI.Calm.Modal.update(TABLE_RULES_ID, {
+      bodyHtml,
+      footerLeftHtml: `<span class="calm-m-foot-count">Changes apply immediately across Build, Play, Prep &amp; Level Up</span>`
+    });
+  }
+
+  function openTableRulesModal() {
+    if (!isCalmActive()) return false;
+    root.UI.Calm.Modal.open({
+      id: TABLE_RULES_ID,
+      size: 'lg',
+      icon: '⚖️',
+      title: 'Table & House Rules',
+      badge: 'D&D 3.5e',
+      toolbarHtml: '',
+      bodyHtml: '<div class="calm-modal-scroll">Loading…</div>',
+      footerLeftHtml: '',
+      footerRightHtml: `<button type="button" class="calm-m-btn calm-m-btn-primary" data-action="calm-modal:close" data-modal-id="${TABLE_RULES_ID}">Done</button>`
+    });
+    _renderTableRulesBodyAndFooter();
+    return true;
+  }
+
+  // ===========================================================================
+  // 16. SHELL: NATIVE CALM SETTINGS (`lg` 760px)
+  // ===========================================================================
+  function _buildSplatbooksGridData(splatbooks, query) {
+    const q = String(query || '').toLowerCase().trim();
+    const list = Array.isArray(splatbooks) ? splatbooks : [];
+    const books = list.filter(b => {
+      if (!q) return true;
+      return `${b.code || ''} ${b.name || ''} ${b.cat || ''} ${b.note || ''}`.toLowerCase().includes(q);
+    });
+    const html = books.map(b => `
+        <div class="calm-set-book-card">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+            <span class="calm-num" style="font-weight:800;color:var(--spark-amber);">${_escHtml(b.code || '')}</span>
+            <span class="calm-m-pill">${_escHtml(b.cat || '')}</span>
+          </div>
+          <strong style="font-size:11.5px;">${_escHtml(b.name || '')}</strong>
+          <span class="calm-muted" style="font-size:10.5px;">${_escHtml(b.note || '')}</span>
+        </div>
+      `).join('') || '<span class="calm-muted">No matching books.</span>';
+    return { count: books.length, html };
+  }
+
+  function _renderSettingsBodyAndFooter() {
+    const hb = _bridges.hud || null;
+    const st = _state.settings;
+    const ss = hb && typeof hb.getSettingsState === 'function' ? hb.getSettingsState() : {
+      apiKey: '', apiState: 'idle', apiModel: '', campaignName: '', errorLog: [], sourcesCatalog: [], splatbooks: []
+    };
+
+    let bodyInner = '';
+    if (st.tab === 'appearance') {
+      const curTheme = root.Sheet && root.Sheet.theme ? root.Sheet.theme.get() : 'slate';
+      const isCalm = root.Sheet && root.Sheet.shell ? root.Sheet.shell.isCalm() : true;
+      const themes = [
+        { id: 'slate', label: 'A · Muted Slate' },
+        { id: 'obsidian', label: 'B · Obsidian & Bronze' },
+        { id: 'midnight', label: 'C · Midnight Minimal' }
+      ];
+      const diceInstant = Boolean(root.Dice3D && root.Dice3D.instantMode);
+      const diceScale = root.Dice3D && Number.isFinite(root.Dice3D.timeScale) ? root.Dice3D.timeScale : 1.15;
+      const activeSpeed = diceInstant
+        ? 'instant'
+        : (diceScale >= 1.35 ? '1.5' : (diceScale <= 0.9 ? '0.75' : '1.15'));
+      const speedOpts = [
+        { val: 'instant', label: '⚡ Instant (No 3D)' },
+        { val: '1.5', label: 'Fast (1.5×)' },
+        { val: '1.15', label: 'Normal (1.15×)' },
+        { val: '0.75', label: 'Dramatic (0.75×)' }
+      ];
+
+      bodyInner = `
+        <div class="calm-set-stack">
+          <section class="calm-set-card">
+            <div class="calm-set-card-head">
+              <div>
+                <strong>🎨 Sheet Theme &amp; Layout Shell</strong>
+                <span>Switch palette or toggle between Calm Desktop and Classic Sheet.</span>
+              </div>
+              <button type="button" class="calm-set-pill ${isCalm ? 'active' : ''}" data-action="calm:toggle-shell">${isCalm ? '✨ Calm Shell (Active)' : 'Switch to Calm Shell'}</button>
+            </div>
+            <div class="calm-set-pills">
+              ${themes.map(t => `<button type="button" class="calm-set-pill ${curTheme === t.id ? 'active' : ''}" data-action="calm:set-theme" data-theme="${_escAttr(t.id)}">${_escHtml(t.label)}</button>`).join('')}
+            </div>
+          </section>
+
+          <section class="calm-set-card">
+            <div class="calm-set-card-head">
+              <div>
+                <strong>✨ 3D Dice Tray Animation</strong>
+                <span>Controls roll speed or disables 3D animation for instant results.</span>
+              </div>
+            </div>
+            <div class="calm-set-pills calm-set-pills-4">
+              ${speedOpts.map(s => `<button type="button" class="calm-set-pill ${activeSpeed === s.val ? 'active' : ''}" data-action="calm:set-dice-speed" data-speed="${_escAttr(s.val)}">${_escHtml(s.label)}</button>`).join('')}
+            </div>
+          </section>
+
+          <section class="calm-set-card">
+            <div class="calm-set-card-head">
+              <div>
+                <strong>⚖️ Table &amp; House Rules</strong>
+                <span>HP gain policy, Feat cadence, Fractional BAB/Saves, Skill Consolidation, Casting &amp; Crit rules.</span>
+              </div>
+              <button type="button" class="calm-m-btn calm-m-btn-row-cta" data-action="calm-set:open-rules">⚖️ Open Table Rules →</button>
+            </div>
+          </section>
+        </div>
+      `;
+    } else if (st.tab === 'ai') {
+      const keyVal = st.apiInput !== '' ? st.apiInput : (ss.apiKey || '');
+      const statusBadge = ss.apiState === 'connected'
+        ? `<span class="calm-m-pill is-accent">🟢 Connected${ss.apiModel ? ` · ${_escHtml(ss.apiModel)}` : ''}</span>`
+        : (ss.apiState === 'error'
+          ? `<span class="calm-m-pill is-warn">🔴 Connection Error / Invalid Key</span>`
+          : (ss.apiState === 'checking'
+            ? `<span class="calm-m-pill">🔄 Checking Connection…</span>`
+            : `<span class="calm-m-pill">${keyVal ? '🟡 Saved (Not Tested)' : '🟡 No API Key Set'}</span>`));
+
+      bodyInner = `
+        <div class="calm-set-stack">
+          <section class="calm-set-card">
+            <div class="calm-set-card-head">
+              <div>
+                <strong>✨ Google Gemini API Key</strong>
+                <span>Powers Rule Master, Chronicler, and AI Compendium / Rule Crafter.</span>
+              </div>
+              ${statusBadge}
+            </div>
+            <div class="calm-set-api-row">
+              <input type="password" id="calm-set-api-input" class="calm-build-input" placeholder="AIzaSy…" value="${_escAttr(keyVal)}" data-input-action="calm-set:api-input" />
+              <button type="button" class="calm-m-btn calm-m-btn-primary" data-action="calm-set:api-save">Save &amp; Verify</button>
+              <button type="button" class="calm-m-btn" data-action="calm-set:api-verify">Test</button>
+              <button type="button" class="calm-m-btn calm-m-btn-danger" data-action="calm-set:api-clear">Clear</button>
+            </div>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px;flex-wrap:wrap;">
+              <span class="calm-muted" style="font-size:11px;">Stored locally in your browser (never committed).</span>
+              <button type="button" class="calm-m-btn" data-action="calm-set:api-diag">🩺 Run AI Diagnostics</button>
+            </div>
+          </section>
+
+          <section class="calm-set-card">
+            <div class="calm-set-card-head">
+              <div>
+                <strong>🌐 Campaign Link &amp; Cloud Sync</strong>
+                <span>${ss.campaignName ? `Linked to campaign: ${_escHtml(ss.campaignName)}` : 'Active character syncs via the top bar Hub &amp; Save controls.'}</span>
+              </div>
+            </div>
+          </section>
+        </div>
+      `;
+    } else if (st.tab === 'backup') {
+      bodyInner = `
+        <div class="calm-set-stack">
+          <section class="calm-set-card">
+            <div class="calm-set-card-head">
+              <div>
+                <strong>💾 Export JSON Backups</strong>
+                <span>Download portable V3 snapshots for offline archival or sharing.</span>
+              </div>
+            </div>
+            <div class="calm-set-backup-grid">
+              <button type="button" class="calm-m-btn calm-m-btn-row-cta" data-action="calm-set:export-full">📦 Full Bundle (.json)</button>
+              <button type="button" class="calm-m-btn" data-action="calm-set:export-char">🧙 Character Only (.json)</button>
+              <button type="button" class="calm-m-btn" data-action="calm-set:export-db">📚 Custom DB (.json)</button>
+            </div>
+          </section>
+
+          <section class="calm-set-card">
+            <div class="calm-set-card-head">
+              <div>
+                <strong>📥 Restore / Import JSON</strong>
+                <span>Import a character sheet, full backup bundle, or campaign pack JSON.</span>
+              </div>
+              <div>
+                <input type="file" id="calm-set-import-file" accept=".json,application/json" hidden data-change-action="calm-set:import-file" />
+                <button type="button" class="calm-m-btn calm-m-btn-primary" data-action="calm-set:import-trigger">📁 Choose JSON File…</button>
+              </div>
+            </div>
+          </section>
+        </div>
+      `;
+    } else {
+      const q = String(st.sourcesQuery || '').toLowerCase().trim();
+      const sourcesHtml = (ss.sourcesCatalog || []).map(src => {
+        const isExt = src.url && String(src.url).startsWith('http');
+        return `
+          <div class="calm-set-book-card">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+              <strong>${_escHtml(src.priority)}. ${_escHtml(src.name)}</strong>
+              <span class="calm-m-pill is-accent">${_escHtml(src.status || 'Active')}</span>
+            </div>
+            <span class="calm-muted" style="font-size:11px;">${_escHtml(src.scope || '')}</span>
+            <div style="display:flex;align-items:center;justify-content:space-between;font-size:10.5px;margin-top:4px;">
+              <span class="calm-num calm-muted">${_escHtml(src.type || '')}</span>
+              ${isExt ? `<a href="${_escAttr(src.url)}" target="_blank" rel="noopener" style="color:var(--calm-accent);">Open ↗</a>` : `<span style="color:var(--calm-emerald);">⚡ Built-In</span>`}
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      const booksData = _buildSplatbooksGridData(ss.splatbooks, st.sourcesQuery);
+
+      const errs = ss.errorLog || [];
+      const errHtml = errs.length > 0
+        ? `<div class="calm-set-error-list">${errs.map(e => `<div class="calm-set-error-item"><strong>${_escHtml(e.context || e.source || 'Error')}</strong><span>${_escHtml(e.message || String(e))}</span></div>`).join('')}</div>`
+        : `<div class="calm-muted" style="font-size:11.5px;">No recorded runtime or AI errors in this session.</div>`;
+
+      bodyInner = `
+        <div class="calm-set-stack">
+          <section class="calm-set-card">
+            <div class="calm-set-card-head">
+              <div><strong>📚 Active Rule Sources</strong><span>Core 3.5e SRD &amp; indexed compendium packs.</span></div>
+            </div>
+            <div class="calm-set-sources-grid">${sourcesHtml || '<span class="calm-muted">Sources catalog loading…</span>'}</div>
+          </section>
+
+          <section class="calm-set-card">
+            <div class="calm-set-card-head">
+              <div><strong>📖 Splatbooks Reference (<span id="calm-set-books-count">${booksData.count}</span>)</strong></div>
+              <input type="search" class="calm-search-input" style="max-width:220px;height:28px;" placeholder="Filter books…" value="${_escAttr(st.sourcesQuery || '')}" data-input-action="calm-set:sources-search" />
+            </div>
+            <div id="calm-set-books-grid" class="calm-set-sources-grid">${booksData.html}</div>
+          </section>
+
+          <section class="calm-set-card">
+            <div class="calm-set-card-head">
+              <div><strong>🩺 Session Error Log (${errs.length})</strong></div>
+              ${errs.length > 0 ? `<button type="button" class="calm-m-btn" data-action="calm-set:clear-errors">Clear Log</button>` : ''}
+            </div>
+            ${errHtml}
+          </section>
+        </div>
+      `;
+    }
+
+    root.UI.Calm.Modal.update(SETTINGS_ID, {
+      bodyHtml: `<div class="calm-modal-scroll">${bodyInner}</div>`,
+      footerLeftHtml: `<button type="button" class="calm-m-btn" data-action="calm-set:legacy">Legacy Settings View</button>`
+    });
+  }
+
+  function refreshSettingsModal() {
+    if (isOpen(SETTINGS_ID)) _renderSettingsBodyAndFooter();
+  }
+
+  function openSettingsModal(initialTab = 'appearance') {
+    if (!isCalmActive()) return false;
+    const validTabs = ['appearance', 'ai', 'backup', 'sources'];
+    const tab = validTabs.includes(initialTab) ? initialTab : 'appearance';
+    _state.settings = { tab, apiInput: '', sourcesQuery: '' };
+
+    const tabTrack = _renderSegTrack('calm-set:tab', [
+      { val: 'appearance', label: '🎨 Appearance & Dice' },
+      { val: 'ai', label: '✨ Gemini AI' },
+      { val: 'backup', label: '💾 Backup & JSON' },
+      { val: 'sources', label: '📚 Sources & Logs' }
+    ], tab, 'tab');
+
+    root.UI.Calm.Modal.open({
+      id: SETTINGS_ID,
+      size: 'lg',
+      icon: '⚙️',
+      title: 'Sheet Settings',
+      badge: 'Calm Sheet',
+      toolbarHtml: `<div class="calm-m-toolbar-filters">${tabTrack}</div>`,
+      bodyHtml: '<div class="calm-modal-scroll">Loading…</div>',
+      footerLeftHtml: '',
+      footerRightHtml: `<button type="button" class="calm-m-btn calm-m-btn-primary" data-action="calm-modal:close" data-modal-id="${SETTINGS_ID}">Done</button>`
+    });
+    _renderSettingsBodyAndFooter();
     return true;
   }
 
@@ -2886,7 +3453,16 @@
     // 7. Build: Level-Up / Change Class actions
     root.Actions.register('calm-lvlup:search', (el) => {
       _state.levelUp.query = el ? el.value : '';
+      if (_state.levelUp.query.trim()) _state.levelUp.showCatalog = true;
       _renderLevelUpBodyAndFooter();
+    });
+    root.Actions.register('calm-lvlup:toggle-catalog', () => {
+      _state.levelUp.showCatalog = !_state.levelUp.showCatalog;
+      _renderLevelUpBodyAndFooter();
+    });
+    root.Actions.register('calm-lvlup:open-rules', () => {
+      close(LEVEL_UP_ID);
+      openTableRulesModal();
     });
     root.Actions.register('calm-lvlup:mode', (el, data) => {
       _state.levelUp.plan = data?.plan === '1';
@@ -2908,15 +3484,6 @@
       });
       _renderLevelUpBodyAndFooter();
     });
-    root.Actions.register('calm-lvlup:hp', (el, data) => {
-      _state.levelUp.hpMode = data?.hp || 'avg';
-      const wrap = el ? el.closest('.calm-seg-track') : null;
-      if (wrap) wrap.querySelectorAll('.calm-seg-btn').forEach(b => {
-        const on = b.getAttribute('data-hp') === _state.levelUp.hpMode;
-        b.classList.toggle('is-active', on);
-        b.classList.toggle('active', on);
-      });
-    });
     root.Actions.register('calm-lvlup:toggle-expand', (el, data, ev) => {
       if (ev && ev.target && ev.target.closest && ev.target.closest('.calm-m-row-cta')) return;
       const cn = String(data?.className || '');
@@ -2929,8 +3496,8 @@
       const cn = data?.className;
       if (!pb || !cn) return;
       const ok = _state.levelUp.mode === 'change'
-        ? pb.changeLevelClass(_state.levelUp.levelIdx, cn, { hpMode: _state.levelUp.hpMode })
-        : pb.addLevelWithClass(cn, { plan: _state.levelUp.plan, hpMode: _state.levelUp.hpMode });
+        ? pb.changeLevelClass(_state.levelUp.levelIdx, cn)
+        : pb.addLevelWithClass(cn, { plan: _state.levelUp.plan });
       if (ok) {
         close(LEVEL_UP_ID);
         if (root.Sheet?.build?.scheduleRender) root.Sheet.build.scheduleRender();
@@ -3218,6 +3785,20 @@
       _state.abilityModal.scores[k] = Math.max(minV, Math.min(maxV, cur + d));
       _renderAbilityScoresBodyAndFooter();
     });
+    root.Actions.register('calm-abm:set', (el, data) => {
+      const k = data?.stat;
+      if (!k || !el) return;
+      const rawStr = String(el.value ?? '').trim();
+      const parsed = Number(rawStr);
+      if (!rawStr || !Number.isFinite(parsed)) {
+        _renderAbilityScoresBodyAndFooter();
+        return;
+      }
+      const minV = _state.abilityModal.mode === 'pointbuy' ? 8 : 3;
+      const maxV = _state.abilityModal.mode === 'pointbuy' ? 18 : 45;
+      _state.abilityModal.scores[k] = Math.max(minV, Math.min(maxV, Math.round(parsed)));
+      _renderAbilityScoresBodyAndFooter();
+    });
     root.Actions.register('calm-abm:roll-pool', () => {
       const pool = [];
       for (let i = 0; i < 6; i++) {
@@ -3261,7 +3842,7 @@
     });
     root.Actions.register('calm-abm:apply', () => {
       const hb = _bridges.hud || null;
-      if (hb && hb.setAllBaseAbilities) hb.setAllBaseAbilities(_state.abilityModal.scores);
+      if (hb && hb.setAllBaseAbilities) hb.setAllBaseAbilities(_state.abilityModal.scores, { preserveLevelIncreases: true });
       close(ABILITY_SCORES_ID);
       if (root.Sheet?.build?.scheduleRender) root.Sheet.build.scheduleRender();
     });
@@ -3311,6 +3892,153 @@
         _renderPortraitBodyAndFooter();
       }
     });
+    root.Actions.register('calm-port:zoom-live', (el) => {
+      const s = Math.max(1, Math.min(3, Number(el?.value) || 1));
+      const stage = typeof document !== 'undefined' ? document.getElementById('calm-port-stage') : null;
+      const img = stage ? stage.querySelector('img') : null;
+      if (img) {
+        img.style.transform = `scale(${s})`;
+      }
+      if (stage) stage.dataset.scale = String(s);
+      const lbl = typeof document !== 'undefined' ? document.getElementById('calm-port-zoom-val') : null;
+      if (lbl) lbl.textContent = `${Math.round(s * 100)}%`;
+    });
+    root.Actions.register('calm-port:zoom-commit', (el) => {
+      const hb = _bridges.hud || null;
+      const s = Math.max(1, Math.min(3, Number(el?.value) || 1));
+      if (hb && typeof hb.setPortraitScale === 'function') {
+        hb.setPortraitScale(s);
+      }
+    });
+    root.Actions.register('calm-port:reset', () => {
+      const hb = _bridges.hud || null;
+      if (hb && typeof hb.setPortraitFit === 'function') hb.setPortraitFit('cover');
+      if (hb && typeof hb.setPortraitTransform === 'function') {
+        hb.setPortraitTransform(50, 20, 1);
+      }
+      _renderPortraitBodyAndFooter();
+    });
+
+    // 15. Table & House Rules actions
+    root.Actions.register('calm-rules:set', (el, data) => {
+      const hb = _bridges.hud || null;
+      const ns = data?.ns || 'settings';
+      const key = data?.key;
+      if (!hb || typeof hb.applyTableRule !== 'function' || !key || !el) return;
+      const val = el.type === 'checkbox' ? Boolean(el.checked) : el.value;
+      hb.applyTableRule(ns, key, val);
+      _renderTableRulesBodyAndFooter();
+      if (root.Sheet?.build?.scheduleRender) root.Sheet.build.scheduleRender();
+    });
+    root.Actions.register('calm-rules:skill-mode', (_el, data) => {
+      const hb = _bridges.hud || null;
+      if (!hb || typeof hb.applyTableRule !== 'function') return;
+      hb.applyTableRule('settings', 'mergeSkills', data?.merged === '1');
+      _renderTableRulesBodyAndFooter();
+      if (root.Sheet?.build?.scheduleRender) root.Sheet.build.scheduleRender();
+    });
+    root.Actions.register('calm-rules:open-skill-groups', () => {
+      close(TABLE_RULES_ID);
+      openSkillConsolidationModal();
+    });
+
+    // 16. Calm Settings actions
+    root.Actions.register('calm-set:tab', (el, data) => {
+      const next = ['appearance', 'ai', 'backup', 'sources'].includes(data?.tab) ? data.tab : 'appearance';
+      _state.settings.tab = next;
+      const wrap = el ? el.closest('.calm-seg-track') : null;
+      if (wrap) wrap.querySelectorAll('.calm-seg-btn').forEach(b => {
+        const on = b.getAttribute('data-tab') === next;
+        b.classList.toggle('is-active', on);
+        b.classList.toggle('active', on);
+      });
+      _renderSettingsBodyAndFooter();
+    });
+    root.Actions.register('calm-set:open-rules', () => {
+      close(SETTINGS_ID);
+      openTableRulesModal();
+    });
+    root.Actions.register('calm-set:api-input', (el) => {
+      _state.settings.apiInput = el ? el.value : '';
+    });
+    root.Actions.register('calm-set:api-save', async () => {
+      const hb = _bridges.hud || null;
+      const inp = typeof document !== 'undefined' ? document.getElementById('calm-set-api-input') : null;
+      const val = inp ? inp.value : _state.settings.apiInput;
+      if (hb && typeof hb.saveApiKey === 'function') {
+        await hb.saveApiKey(val);
+        _state.settings.apiInput = val;
+        refreshSettingsModal();
+      }
+    });
+    root.Actions.register('calm-set:api-verify', async () => {
+      const hb = _bridges.hud || null;
+      if (hb && typeof hb.verifyApiKey === 'function') {
+        await hb.verifyApiKey();
+        refreshSettingsModal();
+      }
+    });
+    root.Actions.register('calm-set:api-clear', async () => {
+      const hb = _bridges.hud || null;
+      if (hb && typeof hb.clearApiKey === 'function') {
+        await hb.clearApiKey();
+        _state.settings.apiInput = '';
+        refreshSettingsModal();
+      }
+    });
+    root.Actions.register('calm-set:api-diag', () => {
+      const hb = _bridges.hud || null;
+      if (hb && typeof hb.diagnoseApiKey === 'function') hb.diagnoseApiKey();
+    });
+    root.Actions.register('calm-set:export-full', () => {
+      const ib = _bridges.inventory || null;
+      if (ib && typeof ib.exportFullBackup === 'function') ib.exportFullBackup();
+    });
+    root.Actions.register('calm-set:export-char', () => {
+      const ib = _bridges.inventory || null;
+      if (ib && typeof ib.exportCharacter === 'function') ib.exportCharacter();
+    });
+    root.Actions.register('calm-set:export-db', () => {
+      const ib = _bridges.inventory || null;
+      if (ib && typeof ib.exportMasterDb === 'function') ib.exportMasterDb();
+    });
+    root.Actions.register('calm-set:import-trigger', () => {
+      document.getElementById('calm-set-import-file')?.click();
+    });
+    root.Actions.register('calm-set:import-file', (el) => {
+      const file = el?.files?.[0];
+      const ib = _bridges.inventory || null;
+      if (file && ib && typeof ib.importBackupFile === 'function') {
+        ib.importBackupFile(file);
+        close(SETTINGS_ID);
+      }
+    });
+    root.Actions.register('calm-set:sources-search', (el) => {
+      _state.settings.sourcesQuery = el ? el.value : '';
+      const gridEl = typeof document !== 'undefined' ? document.getElementById('calm-set-books-grid') : null;
+      const countEl = typeof document !== 'undefined' ? document.getElementById('calm-set-books-count') : null;
+      if (gridEl) {
+        const hb = _bridges.hud || null;
+        const ss = hb && typeof hb.getSettingsState === 'function' ? hb.getSettingsState() : { splatbooks: [] };
+        const booksData = _buildSplatbooksGridData(ss.splatbooks, _state.settings.sourcesQuery);
+        gridEl.innerHTML = booksData.html;
+        if (countEl) countEl.textContent = String(booksData.count);
+      } else {
+        _renderSettingsBodyAndFooter();
+      }
+    });
+    root.Actions.register('calm-set:clear-errors', () => {
+      const hb = _bridges.hud || null;
+      if (hb && typeof hb.clearErrorLog === 'function') {
+        hb.clearErrorLog();
+        refreshSettingsModal();
+      }
+    });
+    root.Actions.register('calm-set:legacy', () => {
+      const hb = _bridges.hud || null;
+      close(SETTINGS_ID);
+      if (hb && typeof hb.openLegacySettings === 'function') hb.openLegacySettings();
+    });
   }
 
   if (typeof document !== 'undefined') {
@@ -3339,7 +4067,9 @@
       SKILL_CONSOL: SKILL_CONSOL_ID,
       RACE_TPL: RACE_TPL_ID,
       ABILITY_SCORES: ABILITY_SCORES_ID,
-      PORTRAIT: PORTRAIT_ID
+      PORTRAIT: PORTRAIT_ID,
+      TABLE_RULES: TABLE_RULES_ID,
+      SETTINGS: SETTINGS_ID
     },
     registerBridge,
     getBridge: (name) => _bridges[String(name)] || null,
@@ -3362,6 +4092,9 @@
     openSkillConsolidationModal,
     openRaceTemplateModal,
     openAbilityScoresModal,
-    openPortraitModal
+    openPortraitModal,
+    openTableRulesModal,
+    openSettingsModal,
+    refreshSettingsModal
   };
 })(typeof window !== 'undefined' ? window : globalThis);

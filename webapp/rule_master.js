@@ -519,6 +519,12 @@ const RuleMaster = {
       .replace(/'/g, '&#39;');
   },
 
+  /** Compact cobalt-blue pointed-hat wizard SVG icon matching the Rule Master persona (no <defs> IDs). */
+  getWizardIconSvg(cls = 'rm-wiz-ico') {
+    const safeCls = String(cls || 'rm-wiz-ico').replace(/[^a-zA-Z0-9 _-]/g, '').trim() || 'rm-wiz-ico';
+    return `<svg class="${safeCls}" viewBox="0 0 24 24" width="16" height="16" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M12.8 2.2 6.8 13.4h10.4L12.8 2.2Z" fill="#4f46e5" stroke="#312e81" stroke-width="1.2" stroke-linejoin="round"/><path d="M7.6 11.4h8.8l.6 2H7l.6-2Z" fill="#eab308"/><ellipse cx="12" cy="14" rx="8.6" ry="2.2" fill="#3730a3" stroke="#1e1b4b" stroke-width="1.1"/><path d="M8.4 15.6c0 2 1.6 3.5 3.6 3.5s3.6-1.5 3.6-3.5" fill="#f3bd88"/><path d="M7.6 17.6c1.2 2.9 3.1 4.4 4.4 4.4s3.2-1.5 4.4-4.4c-1.4.8-2.9 1.1-4.4 1.1s-3-.3-4.4-1.1Z" fill="#e2e8f0"/><circle cx="10.4" cy="16.4" r=".75" fill="#1e293b"/><circle cx="13.6" cy="16.4" r=".75" fill="#1e293b"/><path d="M12.5 5.4l.45 1.1 1.15.1-.88.75.26 1.12-.98-.6-.98.6.26-1.12-.88-.75 1.15-.1.45-1.1Z" fill="#fde047"/></svg>`;
+  },
+
   /**
    * Escapes a value for a quoted JavaScript string inside an inline handler attribute, as in
    * `RuleMaster.fn('${RuleMaster.escapeJsString(name)}')`. Every character outside a

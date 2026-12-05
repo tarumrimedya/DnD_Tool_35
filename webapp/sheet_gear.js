@@ -244,17 +244,122 @@
     return item;
   }
 
-  function _summarizeItem(item, doc) {
+  function _buildItemMechSummary(item, doc, opts = {}) {
     if (!item || typeof item !== 'object') return '';
     const hydrated = _hydrateItem(item, doc);
-    if (root.UI && root.UI.Calm && typeof root.UI.Calm.summarizeBlocks === 'function') {
-      const res = root.UI.Calm.summarizeBlocks(hydrated, { doc, kind: 'Item' });
-      if (res && res.text && res.text !== 'See details' && res.text !== 'Mechanical rule entry.') {
-        return res.text;
+    const derived = opts.derived || null;
+    const slotKey = opts.slotKey || hydrated.slotKey || '';
+    const cat = String(hydrated.category || '').toLowerCase();
+    const baseParts = [];
+    const v3Parts = [];
+    const seen = new Set();
+    const pushPart = (val, targetArr = baseParts) => {
+      const s = String(val || '').replace(/\s+/g, ' ').trim();
+      if (!s) return;
+      const k = s.toLowerCase();
+      if (seen.has(k)) return;
+      seen.add(k);
+      targetArr.push(s);
+    };
+
+    const enh = Number(hydrated.weapon?.enhancementBonus ?? hydrated.armor?.enhancementBonus ?? hydrated.enhancementBonus ?? 0) || 0;
+    const isArmor = cat === 'armor' || hydrated.type === 'Armor' || slotKey === 'armor';
+    const isShield = cat === 'shield' || hydrated.type === 'Shield' || (hydrated.armor && String(hydrated.armor.armorType || '').toLowerCase() === 'shield');
+    const isWeapon = cat === 'weapon' || hydrated.type === 'Weapon' || Boolean(hydrated.weapon && (hydrated.weapon.damageDice || hydrated.dice || hydrated.damage));
+
+    // 1. Armor / Shield AC + caps
+    if (isArmor || isShield) {
+      const baseAc = hydrated.armor?.armorBonus;
+      let totalAc = baseAc !== undefined && baseAc !== null
+        ? Number(baseAc) + enh
+        : Number(hydrated.acBonus ?? hydrated.armorMeta?.acBonus ?? 0);
+      if (derived?.acBreakdown && hydrated.isActive !== false) {
+        if (isArmor && slotKey === 'armor' && Number(derived.acBreakdown.armor) > 0) {
+          totalAc = Number(derived.acBreakdown.armor);
+        } else if (isShield && slotKey === 'offHand' && Number(derived.acBreakdown.shield) > 0) {
+          totalAc = Number(derived.acBreakdown.shield);
+        }
+      }
+      if (Number.isFinite(totalAc) && totalAc > 0) {
+        pushPart(`AC +${totalAc}`);
+      }
+      const maxDex = hydrated.armor?.maxDex ?? hydrated.maxDex ?? hydrated.armorMeta?.maxDex;
+      if (maxDex !== undefined && maxDex !== null && maxDex !== '' && Number.isFinite(Number(maxDex))) {
+        pushPart(`Max Dex +${Number(maxDex)}`);
+      }
+      const acp = hydrated.armor?.armorCheckPenalty ?? hydrated.checkPenalty ?? hydrated.armorMeta?.acp;
+      if (acp !== undefined && acp !== null && acp !== '' && Number(acp) !== 0) {
+        pushPart(`ACP ${Number(acp)}`);
+      }
+      const asf = hydrated.armor?.arcaneSpellFailure ?? hydrated.spellFailure ?? hydrated.armorMeta?.asf;
+      if (asf !== undefined && asf !== null && asf !== '' && Number(asf) > 0) {
+        pushPart(`ASF ${Number(asf)}%`);
       }
     }
+
+    // 2. Weapon Damage, Crit, Attack Enhancement & Type
+    if (isWeapon && !isShield) {
+      const baseDice = String(hydrated.weapon?.damageDice || hydrated.dice || hydrated.damage || '').trim();
+      if (baseDice) {
+        const hasFlat = /[+-]\s*\d+\s*$/.test(baseDice);
+        const dmgStr = (enh !== 0 && !hasFlat) ? `${baseDice}${_fmtSigned(enh)}` : baseDice;
+        pushPart(dmgStr);
+      }
+      const cMin = Number(hydrated.weapon?.effectiveCritRange || hydrated.weapon?.baseCritRange || hydrated.critRange || hydrated.critMin || hydrated.weaponMeta?.critMin) || 20;
+      const cMult = Number(hydrated.weapon?.critMultiplier || hydrated.critMult || hydrated.weaponMeta?.critMult) || 2;
+      if (baseDice || cMin < 20 || cMult > 2) {
+        pushPart(cMin < 20 ? `${cMin}-20/×${cMult}` : `×${cMult}`);
+      }
+      if (enh !== 0) {
+        pushPart(`${_fmtSigned(enh)} Atk`);
+      }
+      const dmgType = String(hydrated.weapon?.dmgType || hydrated.dmgType || hydrated.damageType || '').trim();
+      if (dmgType) {
+        pushPart(dmgType);
+      }
+    }
+
+    // 3. V3 Rule Blocks (effects[], modes[], powers[]) — skip redundant base attack/armor lines
+    if (root.UI && root.UI.Calm && typeof root.UI.Calm.summarizeBlocks === 'function') {
+      const res = root.UI.Calm.summarizeBlocks(hydrated, { doc, kind: 'Item' });
+      const chips = (res && Array.isArray(res.fullChips)) ? res.fullChips : [];
+      chips.forEach(chip => {
+        const low = String(chip).toLowerCase();
+        if ((isArmor || isShield) && /\b(armor|shield)\b.*bonus|\bac\b/.test(low) && /\+\d+/.test(low)) return;
+        if (isWeapon && enh !== 0 && /^\+\d+\s+enh:\s*attack(\s*,\s*damage)?$/i.test(chip)) return;
+        pushPart(chip, v3Parts);
+      });
+    }
+    if (v3Parts.length === 0 && Array.isArray(hydrated.effects)) {
+      hydrated.effects.forEach(ef => {
+        if (!ef || typeof ef !== 'object') return;
+        if (ef.type === 'effect') {
+          const lbl = String(ef.label || ef.flag || '').trim();
+          if (lbl) pushPart(lbl.length > 52 ? `${lbl.slice(0, 49)}…` : lbl, v3Parts);
+        }
+      });
+    }
+
+    const combined = v3Parts.length >= 2
+      ? baseParts.slice(0, 2).concat(v3Parts.slice(0, 2))
+      : (v3Parts.length === 1
+        ? baseParts.slice(0, 3).concat(v3Parts)
+        : baseParts.slice(0, 4));
+    if (combined.length > 0) {
+      return combined.join(' · ');
+    }
+    return '';
+  }
+
+  function _summarizeItem(item, doc, opts = {}) {
+    if (!item || typeof item !== 'object') return '';
+    const mech = _buildItemMechSummary(item, doc, opts);
+    if (mech) return mech;
+    const hydrated = _hydrateItem(item, doc);
     const raw = String(hydrated.shortDescription || hydrated.benefit || hydrated.effect || hydrated.desc || '').replace(/\s+/g, ' ').trim();
-    return raw.length > 72 ? `${raw.slice(0, 69)}…` : raw;
+    if (raw) return raw.length > 72 ? `${raw.slice(0, 69)}…` : raw;
+    const wt = Number(hydrated.weight ?? hydrated.weightLb) || 0;
+    return wt > 0 ? `${wt} lb` : '';
   }
 
   function _canForgeItem(item) {
@@ -403,19 +508,31 @@
     if (enh > 0 || matLabel) {
       metaRows.push({ label: 'Craft / Material', value: [enh > 0 ? `+${enh}` : '', matLabel].filter(Boolean).join(' · ') });
     }
-    const acVal = item.acBonus ?? item.armor?.armorBonus;
+    const acVal = item.armor?.armorBonus !== undefined
+      ? (Number(item.armor.armorBonus) + enh)
+      : (item.acBonus ?? item.armorBonus);
     if (acVal !== undefined && acVal !== null && Number(acVal) !== 0) {
-      metaRows.push({ label: 'Armor / Shield', value: `${_fmtSigned(Number(acVal))} AC${item.maxDex !== undefined ? ` · Max Dex ${item.maxDex}` : ''}${item.checkPenalty ? ` · ACP ${item.checkPenalty}` : ''}` });
+      const maxDexVal = item.armor?.maxDex ?? item.maxDex;
+      const acpVal = item.armor?.armorCheckPenalty ?? item.checkPenalty;
+      const asfVal = item.armor?.arcaneSpellFailure ?? item.spellFailure;
+      metaRows.push({
+        label: 'Armor / Shield',
+        value: `${_fmtSigned(Number(acVal))} AC${maxDexVal !== undefined && maxDexVal !== null ? ` · Max Dex +${maxDexVal}` : ''}${acpVal ? ` · ACP ${acpVal}` : ''}${asfVal ? ` · ASF ${asfVal}%` : ''}`
+      });
     }
-    if (item.damage || item.dice) {
+    const wDice = item.weapon?.damageDice || item.damage || item.dice;
+    if (wDice) {
       let critStr = '';
-      if (item.critRange || item.critMin) {
-        const rawCrit = String(item.critRange || item.critMin).trim();
-        const rangePart = rawCrit.includes('-') ? rawCrit : `${rawCrit}-20`;
-        const multPart = /[/×x]\s*\d/i.test(rawCrit) ? '' : `/×${item.critMult || 2}`;
+      const rawCritMin = item.weapon?.effectiveCritRange || item.weapon?.baseCritRange || item.critRange || item.critMin;
+      const rawCritMult = item.weapon?.critMultiplier || item.critMult || 2;
+      if (rawCritMin || rawCritMult > 2) {
+        const cStr = rawCritMin ? String(rawCritMin).trim() : '20';
+        const rangePart = cStr.includes('-') ? cStr : (Number(cStr) < 20 ? `${cStr}-20` : '20');
+        const multPart = /[/×x]\s*\d/i.test(cStr) ? '' : `/×${rawCritMult}`;
         critStr = ` (${rangePart}${multPart})`;
       }
-      metaRows.push({ label: 'Damage / Crit', value: `${item.damage || item.dice}${critStr}` });
+      const dmgDisp = (enh !== 0 && !/[+-]\s*\d+\s*$/.test(String(wDice))) ? `${wDice}${_fmtSigned(enh)}` : wDice;
+      metaRows.push({ label: 'Damage / Crit', value: `${dmgDisp}${critStr}` });
     }
     if (item.dailyCharges && typeof item.dailyCharges.max === 'number') {
       metaRows.push({ label: 'Daily Uses', value: `${item.dailyCharges.current}/${item.dailyCharges.max} ${item.dailyCharges.unit || 'charges'}` });
@@ -442,7 +559,7 @@
       ? `<div class="calm-pop-blocks">${blockLines.map(b => `<span class="calm-pop-block-chip">${_escHtml(b)}</span>`).join('')}</div>`
       : (summary ? `<div class="calm-pop-blocks"><span class="calm-pop-block-chip">${_escHtml(summary)}</span></div>` : '');
 
-    const descText = String(item.desc || item.benefit || item.effect || item.shortDescription || 'No detailed description.').trim();
+    const descText = String(item.text || item.description || item.desc || item.benefit || item.effect || item.shortDescription || 'No detailed description.').trim();
 
     const footerButtons = [];
     if (opts.slotKey && _canForgeItem(item)) {
@@ -468,7 +585,7 @@
       <div class="calm-pop-desc">${_escHtml(descText)}</div>
       ${footerButtons.length > 0 ? `<div class="calm-pop-footer">${footerButtons.join('')}</div>` : ''}
     `;
-    _showPopover(anchorEl, `${opts.icon || '🎒'} ${item.name || 'Item'}`, body, 340, 'item');
+    _showPopover(anchorEl, `${opts.icon || '🎒'} ${item.name || 'Item'}`, body, 420, 'item');
   }
 
   // ---------------------------------------------------------------------------
@@ -529,7 +646,7 @@
       || null;
   }
 
-  function _buildSlotCardHtml(def, slotEntry, doc, isTwoHandConflict) {
+  function _buildSlotCardHtml(def, slotEntry, doc, isTwoHandConflict, derived) {
     const isHandSlot = def.col === 'hands';
     const handCls = isHandSlot ? ' is-hand-slot' : '';
     const isOccupied = Boolean(slotEntry && slotEntry.isOccupied);
@@ -549,7 +666,7 @@
     }
 
     const isActive = Boolean(slotEntry.isActive) && !(def.key === 'offHand' && isTwoHandConflict);
-    const summary = _summarizeItem(slotEntry, doc) || `${slotEntry.weight || 0} lb`;
+    const summary = _summarizeItem(slotEntry, doc, { derived, slotKey: def.key }) || `${slotEntry.weight || 0} lb`;
     const dc = slotEntry.dailyCharges;
     const isFilteredOut = !_matchesSearch(slotEntry, def.fullLabel);
 
@@ -691,9 +808,9 @@
       if (_state.entityView === 'companion') {
         bodyHtml = `<div class="calm-gear-card-body">${_renderCompanionGearHtml(doc, derived)}</div>`;
       } else {
-        const leftHtml = HERO_SLOT_DEFS.filter(d => d.col === 'left').map(d => _buildSlotCardHtml(d, slotsByKey[d.key], doc, isTwoHandConflict)).join('');
-        const rightHtml = HERO_SLOT_DEFS.filter(d => d.col === 'right').map(d => _buildSlotCardHtml(d, slotsByKey[d.key], doc, isTwoHandConflict)).join('');
-        const handsHtml = HERO_SLOT_DEFS.filter(d => d.col === 'hands').map(d => _buildSlotCardHtml(d, slotsByKey[d.key], doc, isTwoHandConflict)).join('');
+        const leftHtml = HERO_SLOT_DEFS.filter(d => d.col === 'left').map(d => _buildSlotCardHtml(d, slotsByKey[d.key], doc, isTwoHandConflict, derived)).join('');
+        const rightHtml = HERO_SLOT_DEFS.filter(d => d.col === 'right').map(d => _buildSlotCardHtml(d, slotsByKey[d.key], doc, isTwoHandConflict, derived)).join('');
+        const handsHtml = HERO_SLOT_DEFS.filter(d => d.col === 'hands').map(d => _buildSlotCardHtml(d, slotsByKey[d.key], doc, isTwoHandConflict, derived)).join('');
         bodyHtml = `
           <div class="calm-gear-card-body">
             <div class="calm-slots-2col">
@@ -775,9 +892,9 @@
         const ctaBtnHtml = isConsumable
           ? `<button type="button" class="calm-cast-btn calm-cast-control" data-action="gear:use-pool-item" data-item-id="${_escAttr(pid)}" ${qty <= 0 ? 'disabled' : ''}>Use</button>`
           : (isPackOnly
-            ? `<span class="calm-row-tag">${r.isBelt ? 'Belt Pack' : 'Pack'}</span>`
+            ? `<span class="calm-row-tag calm-gear-pack-tag">${r.isBelt ? 'Belt Pack' : 'Pack'}</span>`
             : `<button type="button" class="calm-cast-btn calm-cast-support" data-action="inventory:equip-pool-item" data-item-id="${_escAttr(pid)}">Equip</button>`);
-        const ctaHtml = `<div class="calm-gear-row-cta">${qtyBadgeHtml}${ctaBtnHtml}</div>`;
+        const ctaHtml = `<div class="calm-gear-row-cta"><span class="calm-row-qty-slot">${qtyBadgeHtml}</span>${ctaBtnHtml}</div>`;
 
         return root.UI.Calm.buildSpellRowHtml({
           name: r.name,

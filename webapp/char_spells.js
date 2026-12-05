@@ -7635,12 +7635,13 @@
 
       const aiBtn = document.getElementById('spell-picker-ai-btn');
       if (aiBtn) {
+        const wizIco = (window.RuleMaster && typeof window.RuleMaster.getWizardIconSvg === 'function')
+          ? window.RuleMaster.getWizardIconSvg('rm-wiz-ico')
+          : '🧙';
         aiBtn.className = isCalm
           ? 'calm-modal-btn-secondary px-2.5 py-1 rounded-lg border font-bold transition flex items-center gap-1 cursor-pointer'
           : `${palette.aiBtn} px-2.5 py-1 rounded-lg border font-bold transition flex items-center gap-1 cursor-pointer`;
-        aiBtn.innerHTML = isCalm
-          ? '<span>🔮</span><span>Craft with Rule Master</span>'
-          : '<span>🧙‍♂️🤖</span><span>Craft with Rule Master</span>';
+        aiBtn.innerHTML = `${wizIco}<span>Craft with Rule Master</span>`;
       }
 
       const srcAutoOpt = document.querySelector('#spell-picker-source-filter option[value="auto"]');
@@ -9724,15 +9725,22 @@
       }
       return result;
     }
-    function onSettingFeatModeChange() {
+    function applyFeatModeSetting(val) {
       if (!character) return;
       if (!character.settings) character.settings = {};
+      const norm = String(val || '').startsWith('Every 2 Levels')
+        ? 'Every 2 Levels (1, 3, 5, 7, 9, 11, 13, 15, 17, 19)'
+        : (val || 'Standard 3.5e (1, 3, 6, 9, 12, 15, 18)');
+      character.settings.featMode = norm;
       const sel = document.getElementById('setting-feat-mode');
-      if (sel) {
-        character.settings.featMode = sel.value;
-        saveStateToStorage(true);
-        renderLevelProgression();
-      }
+      if (sel) sel.value = norm;
+      saveStateToStorage(true);
+      renderLevelProgression();
+    }
+
+    function onSettingFeatModeChange() {
+      const sel = document.getElementById('setting-feat-mode');
+      if (sel) applyFeatModeSetting(sel.value);
     }
 
     function applyCasterLevelRule() {
@@ -10009,127 +10017,145 @@
         casterTypeSel.value = boonSelectVal;
       }
     }
-    function onSettingClModeChange() {
-      if (!character) return;
+    function applyClModeSetting(val) {
+      if (!character || !val) return;
       if (!character.settings) character.settings = {};
+      const normVal = (val === 'Character Level (DM Boon)') ? 'Character Level (Homebrew)' : String(val);
+      character.settings.clMode = normVal;
       const sel = document.getElementById('setting-cl-mode');
-      if (sel) {
-        character.settings.clMode = sel.value;
-        const isWarlock = sel.value.includes('Warlock Boon');
-        character.settings.warlockBoon = isWarlock;
-        const typeSel = document.getElementById('setting-caster-type');
+      if (sel) sel.value = normVal;
+      const isWarlock = normVal.includes('Warlock Boon');
+      character.settings.warlockBoon = isWarlock;
+      const typeSel = document.getElementById('setting-caster-type');
 
-        if (isWarlock) {
-          character.settings.casterType = 'warlock';
-          character.settings.casterTypeExplicit = true;
-          const boons = getSettingsBoonDisciplines(character);
-          if (!boons.includes('warlock')) boons.push('warlock');
-          character.settings.boonDisciplines = boons;
-          if (typeSel) typeSel.value = 'warlock';
-        } else if (sel.value === 'Character Level (Homebrew)') {
-          const chosenType = (typeSel && typeSel.value) ? typeSel.value : (character.settings.casterType || 'spontaneous');
-          const normType = chosenType === 'warlock' ? 'spontaneous' : chosenType;
-          character.settings.casterType = normType;
-          character.settings.casterTypeExplicit = true;
-          const boons = getSettingsBoonDisciplines(character).filter(d => d !== 'warlock');
-          if (!boons.includes(normType)) boons.push(normType);
-          character.settings.boonDisciplines = boons;
-          if (typeSel) typeSel.value = normType;
-        } else {
-          // Class Level (Strict RAW) or Custom
-          character.settings.boonDisciplines = [];
-          character.settings.casterTypeExplicit = false;
-          const autoDisc = resolvePreferredMagicDiscipline(character) || 'spontaneous';
-          character.settings.casterType = autoDisc;
-          if (typeSel) typeSel.value = autoDisc;
-        }
-
-        window._userManualMagicDiscipline = null;
-        delete character._preferredMagicDiscipline;
-        updateCasterTypeUIState();
-        applyCasterLevelRule();
-        autoSelectMagicDisciplineTab(character, true);
-        saveStateToStorage(true);
-        if (typeof updateQuickFeatCategoryWarlockState === 'function') {
-          updateQuickFeatCategoryWarlockState();
-        }
-        renderSpellsCockpit();
-        renderSpellSlots();
-        renderKnownSpells();
-        renderManeuvers();
-        renderLevelProgression();
+      if (isWarlock) {
+        character.settings.casterType = 'warlock';
+        character.settings.casterTypeExplicit = true;
+        const boons = getSettingsBoonDisciplines(character);
+        if (!boons.includes('warlock')) boons.push('warlock');
+        character.settings.boonDisciplines = boons;
+        if (typeSel) typeSel.value = 'warlock';
+      } else if (normVal === 'Character Level (Homebrew)') {
+        const chosenType = (typeSel && typeSel.value) ? typeSel.value : (character.settings.casterType || 'spontaneous');
+        const normType = chosenType === 'warlock' ? 'spontaneous' : chosenType;
+        character.settings.casterType = normType;
+        character.settings.casterTypeExplicit = true;
+        const boons = getSettingsBoonDisciplines(character).filter(d => d !== 'warlock');
+        if (!boons.includes(normType)) boons.push(normType);
+        character.settings.boonDisciplines = boons;
+        if (typeSel) typeSel.value = normType;
+      } else {
+        // Class Level (Strict RAW) or Custom
+        character.settings.boonDisciplines = [];
+        character.settings.casterTypeExplicit = false;
+        const autoDisc = resolvePreferredMagicDiscipline(character) || 'spontaneous';
+        character.settings.casterType = autoDisc;
+        if (typeSel) typeSel.value = autoDisc;
       }
+
+      window._userManualMagicDiscipline = null;
+      delete character._preferredMagicDiscipline;
+      updateCasterTypeUIState();
+      applyCasterLevelRule();
+      autoSelectMagicDisciplineTab(character, true);
+      saveStateToStorage(true);
+      if (typeof updateQuickFeatCategoryWarlockState === 'function') {
+        updateQuickFeatCategoryWarlockState();
+      }
+      renderSpellsCockpit();
+      renderSpellSlots();
+      renderKnownSpells();
+      renderManeuvers();
+      renderLevelProgression();
+    }
+
+    function onSettingClModeChange() {
+      const sel = document.getElementById('setting-cl-mode');
+      if (sel) applyClModeSetting(sel.value);
+    }
+
+    function applyCasterTypeSetting(val) {
+      if (!character || !val) return;
+      if (!character.settings) character.settings = {};
+      const cType = String(val);
+      character.settings.casterType = cType;
+      character.settings.casterTypeExplicit = true;
+      const sel = document.getElementById('setting-caster-type');
+      if (sel) sel.value = cType;
+
+      const boons = getSettingsBoonDisciplines(character);
+      if (!boons.includes(cType)) {
+        boons.push(cType);
+      }
+      character.settings.boonDisciplines = boons;
+
+      const clSel = document.getElementById('setting-cl-mode');
+      const curClMode = String(character.settings.clMode || (clSel ? clSel.value : '') || 'Class Level');
+      if (cType === 'warlock') {
+        character.settings.warlockBoon = true;
+        if (!curClMode.includes('Warlock Boon') && boons.length === 1) {
+          character.settings.clMode = 'Warlock Boon (Invocations & Eldritch Blast)';
+          if (clSel) clSel.value = character.settings.clMode;
+        }
+      } else {
+        if (curClMode.includes('Warlock Boon') || curClMode === 'Class Level') {
+          character.settings.clMode = 'Character Level (Homebrew)';
+          if (clSel) clSel.value = character.settings.clMode;
+        }
+        character.settings.warlockBoon = boons.includes('warlock');
+      }
+
+      window._userManualMagicDiscipline = null;
+      delete character._preferredMagicDiscipline;
+      updateCasterTypeUIState();
+      applyCasterLevelRule();
+      autoSelectMagicDisciplineTab(character, true);
+      saveStateToStorage(true);
+      if (typeof updateQuickFeatCategoryWarlockState === 'function') {
+        updateQuickFeatCategoryWarlockState();
+      }
+      renderSpellsCockpit();
+      renderSpellSlots();
+      renderKnownSpells();
+      renderManeuvers();
+      renderLevelProgression();
     }
 
     function onSettingCasterTypeChange() {
+      const sel = document.getElementById('setting-caster-type');
+      if (sel) applyCasterTypeSetting(sel.value);
+    }
+
+    function applyIgnoreAsfSetting(val) {
       if (!character) return;
       if (!character.settings) character.settings = {};
-      const sel = document.getElementById('setting-caster-type');
-      if (sel) {
-        const cType = sel.value;
-        character.settings.casterType = cType;
-        character.settings.casterTypeExplicit = true;
-
-        const boons = getSettingsBoonDisciplines(character);
-        if (!boons.includes(cType)) {
-          boons.push(cType);
-        }
-        character.settings.boonDisciplines = boons;
-
-        const clSel = document.getElementById('setting-cl-mode');
-        if (cType === 'warlock') {
-          character.settings.warlockBoon = true;
-          if (clSel && !clSel.value.includes('Warlock Boon') && boons.length === 1) {
-            clSel.value = 'Warlock Boon (Invocations & Eldritch Blast)';
-            character.settings.clMode = clSel.value;
-          }
-        } else {
-          if (clSel && (clSel.value.includes('Warlock Boon') || clSel.value === 'Class Level')) {
-            clSel.value = 'Character Level (Homebrew)';
-            character.settings.clMode = clSel.value;
-          }
-          character.settings.warlockBoon = boons.includes('warlock');
-        }
-
-        window._userManualMagicDiscipline = null;
-        delete character._preferredMagicDiscipline;
-        updateCasterTypeUIState();
-        applyCasterLevelRule();
-        autoSelectMagicDisciplineTab(character, true);
-        saveStateToStorage(true);
-        if (typeof updateQuickFeatCategoryWarlockState === 'function') {
-          updateQuickFeatCategoryWarlockState();
-        }
-        renderSpellsCockpit();
-        renderSpellSlots();
-        renderKnownSpells();
-        renderManeuvers();
-        renderLevelProgression();
-      }
+      character.settings.ignoreAsf = Boolean(val);
+      const chk = document.getElementById('setting-ignore-asf');
+      if (chk) chk.checked = character.settings.ignoreAsf;
+      saveStateToStorage(true);
+      renderSpellSlots();
     }
 
     function onSettingIgnoreAsfChange() {
-      if (!character) return;
-      if (!character.settings) character.settings = {};
       const chk = document.getElementById('setting-ignore-asf');
-      if (chk) {
-        character.settings.ignoreAsf = chk.checked;
-        saveStateToStorage(true);
-        renderSpellSlots();
-      }
+      if (chk) applyIgnoreAsfSetting(chk.checked);
+    }
+
+    function applyBabSaveSystemSetting(val) {
+      if (!character || !val) return;
+      if (!character.settings) character.settings = {};
+      character.settings.babSaveSystem = val;
+      const sel = document.getElementById('setting-bab-save-system');
+      if (sel) sel.value = val;
+      recalculateCharacterClassSummary();
+      saveStateToStorage(true);
+      renderLevelProgression();
+      renderAll();
     }
 
     function onSettingBabSaveSystemChange() {
-      if (!character) return;
-      if (!character.settings) character.settings = {};
       const sel = document.getElementById('setting-bab-save-system');
-      if (sel) {
-        character.settings.babSaveSystem = sel.value;
-        recalculateCharacterClassSummary();
-        saveStateToStorage(true);
-        renderLevelProgression();
-        renderAll();
-      }
+      if (sel) applyBabSaveSystemSetting(sel.value);
     }
 
     function sanitizeLevelProgressionActiveGaps() {

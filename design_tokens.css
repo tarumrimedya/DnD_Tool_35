@@ -306,3 +306,11 @@ body[data-sheet-mode="build"] [data-mode-only="play"] {
     display: none !important;
   }
 }
+
+.rm-wiz-ico {
+  width: 15px;
+  height: 15px;
+  display: inline-block;
+  vertical-align: -2px;
+  flex-shrink: 0;
+}

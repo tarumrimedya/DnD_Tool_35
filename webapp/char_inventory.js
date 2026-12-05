@@ -2119,9 +2119,10 @@
       });
 
       if (!Array.isArray(_buffSpotlightResults) || _buffSpotlightResults.length === 0) {
+        const wizIco = (window.RuleMaster && typeof window.RuleMaster.getWizardIconSvg === 'function') ? window.RuleMaster.getWizardIconSvg('rm-wiz-ico') : '🧙';
         dd.innerHTML = `
           <div class="p-3 text-xs text-slate-400 bg-slate-950 flex items-center justify-between gap-2">
-            <span>No local SRD match. Press <b>Enter</b> or click <b>✨ Craft with Rule Master</b> to query 3.5e books!</span>
+            <span>No local SRD match. Press <b>Enter</b> or click <b class="inline-flex items-center gap-1">${wizIco} Craft with Rule Master</b> to query 3.5e books!</span>
           </div>
         `;
         dd.classList.remove('hidden');
@@ -6811,11 +6812,12 @@
 
       // MATCHES FOUND IN SRD + MASTER DB
       const ownedSet = getOwnedItemNamesSet();
+      const wizIco = (window.RuleMaster && typeof window.RuleMaster.getWizardIconSvg === 'function') ? window.RuleMaster.getWizardIconSvg('rm-wiz-ico') : '🧙';
       let html = `
         <div class="flex items-center justify-between text-[11px] text-slate-400 font-bold px-1 mb-1">
           <span>Spotlight Results (${matches.length} items found):</span>
           <button type="button" data-action="inventory:search-ai-pool-item" data-query="${escapedQ}" class="text-amber-400 hover:text-amber-300 underline flex items-center gap-1 font-semibold">
-            <span>🔮 Craft with Rule Master</span>
+            ${wizIco}<span>Craft with Rule Master</span>
           </button>
         </div>
         <div class="space-y-2">
@@ -6823,7 +6825,7 @@
         </div>
         <div class="text-center pt-1">
           <button type="button" data-action="inventory:search-ai-pool-item" data-query="${escapedQ}" class="text-xs text-amber-300 hover:text-amber-200 bg-slate-900 hover:bg-slate-800 border border-amber-500/40 rounded-lg px-3 py-1.5 transition inline-flex items-center gap-1.5 shadow">
-            <span>✨</span>
+            ${wizIco}
             <span>Not what you're looking for? <strong>Craft "${escapedQ}" with Rule Master</strong></span>
           </button>
         </div>
@@ -9636,6 +9638,10 @@
             renderAll();
             return true;
           },
+          exportFullBackup: () => exportFullBundleJson(),
+          exportCharacter: () => exportCharacterJson(),
+          exportMasterDb: () => exportMasterDbJson(),
+          importBackupFile: (file) => handleJsonFileUpload({ target: { files: [file] } }),
           openLegacyCustomSkill: () => openCustomSkillModal({ forceLegacy: true })
         });
       }

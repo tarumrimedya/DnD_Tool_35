@@ -5705,9 +5705,9 @@
         </div>
         <div class="rm-assist-quick-actions">
           <button id="rm-assist-quick-send" class="rm-assist-send" type="submit">Run</button>
-          <button type="button" id="rm-assist-quick-guide" class="rm-assist-iconbtn" title="Interactive User Guide (0 tokens)">❓</button>
-          <button type="button" id="rm-assist-expand" class="rm-assist-iconbtn" title="Expand full chat">⤢ Chat</button>
-          <button type="button" id="rm-assist-quick-close" class="rm-assist-iconbtn" title="Close (Esc)">✕</button>
+          <button type="button" id="rm-assist-quick-guide" class="rm-assist-iconbtn" title="Interactive User Guide (0 tokens)" aria-label="Interactive User Guide"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.2a2.6 2.6 0 0 1 5 .8c0 1.8-2.5 2.2-2.5 3.7"/><circle cx="12" cy="17.2" r=".7" fill="currentColor" stroke="none"/></svg></button>
+          <button type="button" id="rm-assist-expand" class="rm-assist-iconbtn" title="Expand full chat"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><span>Chat</span></button>
+          <button type="button" id="rm-assist-quick-close" class="rm-assist-iconbtn" title="Close (Esc)" aria-label="Close quick bar"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
         </div>
       </form>
     `;

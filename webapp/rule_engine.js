@@ -14685,8 +14685,9 @@ const RuleEngine = {
    * while different bonus types (Competence, Insight, Luck, Morale, Circumstance, Untyped, Racial) stack.
    * Zero heuristic description regexes.
    */
-  _extractPreEvaluatedSkillMods(modifiers, defaultType, ctx) {
+  _extractPreEvaluatedSkillMods(modifiers, defaultType, ctx, character = null) {
     if (!Array.isArray(modifiers) || modifiers.length === 0) return [];
+    const evalChar = character || this._activeCharacter;
     const out = [];
     for (let i = 0; i < modifiers.length; i++) {
       const mod = modifiers[i];
@@ -14694,6 +14695,8 @@ const RuleEngine = {
       const rawTarget = String(mod.target).trim().toLowerCase();
       if (!rawTarget.startsWith('skill.') && !rawTarget.startsWith('skills.') && rawTarget !== 'skills') continue;
       if (rawTarget.endsWith('.abilitymod')) continue;
+      const modWhen = mod.when || (mod.condition && typeof mod.condition === 'object' ? mod.condition : null);
+      if (modWhen && !this.evaluatePredicate(modWhen, evalChar, ctx)) continue;
       const subTarget = rawTarget.replace(/^skills?\./, '').trim();
       const tNorm = subTarget.replace(/[^a-z0-9]/g, '');
       const hasFormula = mod.formula !== undefined && mod.formula !== null && String(mod.formula).trim() !== '';
@@ -14701,7 +14704,8 @@ const RuleEngine = {
       const val = Number(this.evaluateFormula(rawExpr, ctx)) || Number(mod.value) || 0;
       if (val === 0) continue;
       const mType = mod.type || (defaultType === 'competence_item' ? 'competence' : (val < 0 ? 'penalty' : defaultType));
-      out.push({ subTarget, tNorm, val, mType });
+      const strCondition = (typeof mod.condition === 'string' && mod.condition.trim()) ? mod.condition.trim() : null;
+      out.push({ subTarget, tNorm, val, mType, condition: strCondition });
     }
     return out;
   },
@@ -14724,7 +14728,7 @@ const RuleEngine = {
         if (!rawBuff || !rawBuff.active) continue;
         const buff = this.ensureV2Entry(rawBuff);
         const bCtx = { ...evalCtx, cl: Number(buff.casterLevel || charLvl) || charLvl };
-        const mods = this._extractPreEvaluatedSkillMods(buff.modifiers, 'untyped', bCtx);
+        const mods = this._extractPreEvaluatedSkillMods(buff.modifiers, 'untyped', bCtx, character);
         const negLvls = Number(buff.negativeLevels) || 0;
         if (mods.length > 0 || negLvls) {
           buffSources.push({ title: buff.name || 'Buff', mods, negativeLevels: negLvls });
@@ -14737,7 +14741,7 @@ const RuleEngine = {
       if (!rawItem) return null;
       const item = this.ensureV2Entry(rawItem);
       const t1 = item.name || 'Equipped Item';
-      const m1 = this._extractPreEvaluatedSkillMods(item.modifiers, 'competence_item', itemEvalCtx);
+      const m1 = this._extractPreEvaluatedSkillMods(item.modifiers, 'competence_item', itemEvalCtx, character);
       let t2 = t1;
       let m2 = [];
       if (Array.isArray(character.gearPool)) {
@@ -14745,7 +14749,7 @@ const RuleEngine = {
         const pItem = character.gearPool.find(p => p && ((item.id && p.id === item.id) || (p.name && p.name.toLowerCase().trim() === iLow)));
         if (pItem) {
           t2 = item.name || pItem.name;
-          m2 = this._extractPreEvaluatedSkillMods(this.ensureV2Entry(pItem).modifiers, 'competence_item', itemEvalCtx);
+          m2 = this._extractPreEvaluatedSkillMods(this.ensureV2Entry(pItem).modifiers, 'competence_item', itemEvalCtx, character);
         }
       }
       let t3 = t1;
@@ -14753,7 +14757,7 @@ const RuleEngine = {
       const dbEntry = this.getMasterDbEntry(item);
       if (dbEntry) {
         t3 = item.name || dbEntry.name;
-        m3 = this._extractPreEvaluatedSkillMods(dbEntry.modifiers, 'competence_item', itemEvalCtx);
+        m3 = this._extractPreEvaluatedSkillMods(dbEntry.modifiers, 'competence_item', itemEvalCtx, character);
       }
       if (m1.length === 0 && m2.length === 0 && m3.length === 0) return null;
       return { t1, m1, t2, m2, t3, m3 };
@@ -14833,7 +14837,7 @@ const RuleEngine = {
           rawMods = evalWithChoice.modifiers;
         }
       }
-      const mods = this._extractPreEvaluatedSkillMods(rawMods, 'untyped', evalCtx);
+      const mods = this._extractPreEvaluatedSkillMods(rawMods, 'untyped', evalCtx, character);
       if (mods.length > 0) {
         featSources.push({ title: fName, mods });
       }
@@ -14844,7 +14848,7 @@ const RuleEngine = {
     if (character.race) {
       const raceObj = this.getMasterDbEntry(character.race, 'Race');
       if (raceObj && Array.isArray(raceObj.modifiers)) {
-        const rMods = this._extractPreEvaluatedSkillMods(raceObj.modifiers, 'racial', evalCtx);
+        const rMods = this._extractPreEvaluatedSkillMods(raceObj.modifiers, 'racial', evalCtx, character);
         if (rMods.length > 0) extraSources.push({ title: `${raceObj.name || character.race} (Race)`, mods: rMods });
       }
     }
@@ -14852,7 +14856,7 @@ const RuleEngine = {
     for (let i = 0; i < activeTemplates.length; i++) {
       const tmpl = activeTemplates[i];
       if (tmpl && Array.isArray(tmpl.modifiers)) {
-        const tMods = this._extractPreEvaluatedSkillMods(tmpl.modifiers, 'racial', evalCtx);
+        const tMods = this._extractPreEvaluatedSkillMods(tmpl.modifiers, 'racial', evalCtx, character);
         if (tMods.length > 0) extraSources.push({ title: `${tmpl.name} (Template)`, mods: tMods });
       }
     }
@@ -14863,7 +14867,7 @@ const RuleEngine = {
       const domLow = String(dom.name || '').toLowerCase();
       const alreadyApplied = rawAbilityNamesWithMods.some(fn => fn.includes(domLow));
       if (!alreadyApplied) {
-        const dMods = this._extractPreEvaluatedSkillMods(dom.modifiers, 'untyped', evalCtx);
+        const dMods = this._extractPreEvaluatedSkillMods(dom.modifiers, 'untyped', evalCtx, character);
         if (dMods.length > 0) extraSources.push({ title: `${dom.name} Domain`, mods: dMods });
       }
     }
@@ -14894,7 +14898,7 @@ const RuleEngine = {
           essentia: Number(obj.essentia ?? obj.investedEssentia ?? 0) || 0,
           augmentPP: Number(obj.augmentPP || 0) || 0
         };
-        const sMods = this._extractPreEvaluatedSkillMods(v2Sub.modifiers, 'insight', subCtx);
+        const sMods = this._extractPreEvaluatedSkillMods(v2Sub.modifiers, 'insight', subCtx, character);
         if (sMods.length > 0) {
           extraSources.push({ title: v2Sub.name || category, mods: sMods });
         }
@@ -14920,29 +14924,31 @@ const RuleEngine = {
   },
 
   evaluateSkillBonus(character, skillKey, skillName, statName, preHarvested = null) {
-    if (!character) return { total: 0, breakdown: [] };
+    if (!character) return { total: 0, buffTotal: 0, breakdown: [], situational: [] };
     const sName = (skillName || '').toLowerCase().trim();
     const sKey = (skillKey || '').toLowerCase().trim();
     const isKnowledge = sName.startsWith('knowledge') || sKey.startsWith('knowledge');
     const aliases = this.getSkillAliases(sKey, sName, character);
     const baseKeyNorm = sKey.replace(/[^a-z0-9]/g, '');
     const harvested = preHarvested || this._harvestSkillBonusSources(character);
-    if (!harvested) return { total: 0, breakdown: [] };
+    if (!harvested) return { total: 0, buffTotal: 0, breakdown: [], situational: [] };
 
     const buckets = {};
-    const addBonus = (sourceName, val, bType = 'untyped') => {
+    const situational = [];
+    const sitSeen = new Set();
+    const addBonus = (sourceName, val, bType = 'untyped', origin = 'other') => {
       const v = Number(val) || 0;
       if (v === 0) return;
       const type = (bType || 'untyped').toLowerCase().trim();
       if (!buckets[type]) buckets[type] = [];
-      buckets[type].push({ name: sourceName, val: v });
+      buckets[type].push({ name: sourceName, val: v, origin });
     };
 
-    const applyPreEvaluatedMods = (mods, sourceTitle) => {
+    const applyPreEvaluatedMods = (mods, sourceTitle, origin = 'other') => {
       if (!mods || mods.length === 0) return false;
       let matched = false;
       for (let i = 0; i < mods.length; i++) {
-        const { subTarget, tNorm, val, mType } = mods[i];
+        const { subTarget, tNorm, val, mType, condition } = mods[i];
         let applies = false;
         if (subTarget === 'all' || subTarget === 'skills' || tNorm === 'allskills') {
           applies = true;
@@ -14955,7 +14961,21 @@ const RuleEngine = {
           const label = (tNorm && tNorm !== 'all' && tNorm !== baseKeyNorm)
             ? `${sourceTitle} (${subTarget.replace(/_/g, ' ')})`
             : sourceTitle;
-          addBonus(label, val, mType);
+          const condText = condition
+            ? (typeof condition === 'string'
+              ? condition.trim()
+              : String(condition.label || condition.text || condition.summary || '').trim())
+            : '';
+          if (condText) {
+            const sitKey = `${sourceTitle}|${val}|${condText}`.toLowerCase();
+            if (!sitSeen.has(sitKey)) {
+              sitSeen.add(sitKey);
+              situational.push({ source: sourceTitle, label, val, type: mType || 'untyped', condition: condText, origin });
+            }
+            matched = true;
+            continue;
+          }
+          addBonus(label, val, mType, origin);
           matched = true;
         }
       }
@@ -14965,30 +14985,30 @@ const RuleEngine = {
     // 1. Buffs + Negative Levels
     for (let i = 0; i < harvested.buffSources.length; i++) {
       const b = harvested.buffSources[i];
-      const hasSkillMod = applyPreEvaluatedMods(b.mods, b.title);
+      const hasSkillMod = applyPreEvaluatedMods(b.mods, b.title, 'buff');
       if (b.negativeLevels && !hasSkillMod) {
-        addBonus(`${b.title} (-${b.negativeLevels} Lvl)`, -b.negativeLevels, 'penalty');
+        addBonus(`${b.title} (-${b.negativeLevels} Lvl)`, -b.negativeLevels, 'penalty', 'buff');
       }
     }
 
     // 2 & 3. Body Slots + Gear Pool
     for (let i = 0; i < harvested.itemChains.length; i++) {
       const c = harvested.itemChains[i];
-      let handled = applyPreEvaluatedMods(c.m1, c.t1);
-      if (!handled) handled = applyPreEvaluatedMods(c.m2, c.t2);
-      if (!handled) applyPreEvaluatedMods(c.m3, c.t3);
+      let handled = applyPreEvaluatedMods(c.m1, c.t1, 'item');
+      if (!handled) handled = applyPreEvaluatedMods(c.m2, c.t2, 'item');
+      if (!handled) applyPreEvaluatedMods(c.m3, c.t3, 'item');
     }
 
     // 4. Feats & Special Abilities
     for (let i = 0; i < harvested.featSources.length; i++) {
       const f = harvested.featSources[i];
-      applyPreEvaluatedMods(f.mods, f.title);
+      applyPreEvaluatedMods(f.mods, f.title, 'feat');
     }
 
     // 5. Race, Templates, Domains
     for (let i = 0; i < harvested.extraSources.length; i++) {
       const ex = harvested.extraSources[i];
-      applyPreEvaluatedMods(ex.mods, ex.title);
+      applyPreEvaluatedMods(ex.mods, ex.title, 'race');
     }
 
     // 5b. V3 Parametric Skill / Concentration Key Ability Swaps (`skill.<slug>.abilityMod`, `concentration.abilityMod`)
@@ -15012,13 +15032,14 @@ const RuleEngine = {
         const swappedTotal = swRes.value + swRes.addItems.reduce((acc, x) => acc + x.val, 0);
         const delta = swappedTotal - defaultSkMod;
         if (delta !== 0) {
-          addBonus(swRes.label || 'Ability Swap', delta, 'untyped');
+          addBonus(swRes.label || 'Ability Swap', delta, 'untyped', 'swap');
         }
       });
     }
 
     // 6. Resolve Stacking Rules (D&D 3.5e RAW + Consolidated Skill Group Rule)
     let total = 0;
+    let buffTotal = 0;
     const breakdown = [];
     const rs = this.getActiveRuleset(character);
     const isMerged = character?.settings?.mergeSkills !== false;
@@ -15055,25 +15076,28 @@ const RuleEngine = {
         entries.forEach(e => {
           if (e.val > 0) {
             if (!highestPos || e.val > highestPos.val) {
-              highestPos = { name: e.name, val: e.val, type };
+              highestPos = { name: e.name, val: e.val, type, origin: e.origin };
             }
           } else if (e.val < 0) {
             total += e.val;
+            if (e.origin === 'buff') buffTotal += e.val;
             breakdown.push(`${e.name}: ${e.val} (${type})`);
           }
         });
       });
       if (highestPos) {
         total += highestPos.val;
+        if (highestPos.origin === 'buff') buffTotal += highestPos.val;
         breakdown.unshift(`${highestPos.name}: +${highestPos.val} (${highestPos.type})`);
       }
-      return { total, breakdown };
+      return { total, buffTotal, breakdown, situational };
     }
 
     Object.entries(buckets).forEach(([type, entries]) => {
       if (type === 'untyped' || type === 'circumstance' || type === 'penalty' || type === 'racial') {
         entries.forEach(e => {
           total += e.val;
+          if (e.origin === 'buff') buffTotal += e.val;
           breakdown.push(`${e.name}: ${e.val >= 0 ? '+' : ''}${e.val} (${type})`);
         });
       } else {
@@ -15082,11 +15106,12 @@ const RuleEngine = {
           if (e.val > highest.val) highest = e;
         });
         total += highest.val;
+        if (highest.origin === 'buff') buffTotal += highest.val;
         breakdown.push(`${highest.name}: +${highest.val} (${type})`);
       }
     });
 
-    return { total, breakdown };
+    return { total, buffTotal, breakdown, situational };
   },
 
   deriveSkillsBonusMap(character) {

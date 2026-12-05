@@ -501,8 +501,15 @@
       ? (rawComp && rawComp.hd ? `HD ${rawComp.hd}` : 'Comp.')
       : `Lv ${levelNum}`;
     const pAvatar = view.isCompanion
-      ? ((rawComp && rawComp.avatarUrl) ? String(rawComp.avatarUrl) : '')
-      : ((doc && doc.avatarUrl) ? String(doc.avatarUrl) : '');
+      ? ((rawComp && (rawComp.portrait || rawComp.avatarUrl || rawComp.portraitUrl))
+        ? String(rawComp.portrait || rawComp.avatarUrl || rawComp.portraitUrl)
+        : '')
+      : ((doc && (doc.portrait || doc.avatarUrl || doc.portraitUrl))
+        ? String(doc.portrait || doc.avatarUrl || doc.portraitUrl)
+        : '');
+    const pFit = view.isCompanion ? 'cover' : ((doc && doc.portraitFit) ? String(doc.portraitFit) : 'cover');
+    const pPos = view.isCompanion ? '50% 20%' : ((doc && doc.portraitPosition) ? String(doc.portraitPosition) : '50% 20%');
+    const pScale = view.isCompanion ? 1 : Math.max(1, Math.min(3, Number(doc && doc.portraitScale) || 1));
     const pRace = view.isCompanion
       ? ((rawComp && (rawComp.type || rawComp.race)) ? String(rawComp.type || rawComp.race).trim() : 'Companion')
       : ((doc && doc.race) ? String(doc.race).trim() : 'Race Unset');
@@ -510,7 +517,7 @@
       ? ((rawComp && rawComp.role) ? String(rawComp.role).trim() : '')
       : ((derived && derived.meta && derived.meta.classes) || (doc && doc.classes) || ('Level ' + levelNum));
     const portraitMediaHtml = pAvatar
-      ? `<img class="calm-spine-portrait-img" src="${_escAttr(pAvatar)}" alt="${_escAttr(pName)}" />`
+      ? `<img class="calm-spine-portrait-img" src="${_escAttr(pAvatar)}" alt="${_escAttr(pName)}" style="object-fit:${_escAttr(pFit)};object-position:${_escAttr(pPos)};transform:scale(${pScale});transform-origin:${_escAttr(pPos)};" />`
       : `<span class="calm-portrait-empty"><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="8" r="4"/><path d="M5 20a7 7 0 0 1 14 0"/></svg><span>Add Portrait</span></span>`;
 
     if (!document.getElementById('calm-spine-portrait-slot')) {
@@ -1082,6 +1089,9 @@
       _closePopover();
       renderTopbar();
       syncSettingsUi();
+      if (root.CalmModals && typeof root.CalmModals.refreshSettingsModal === 'function') {
+        root.CalmModals.refreshSettingsModal();
+      }
       if (typeof root.showToast === 'function') root.showToast(`Theme switched to ${val}`, 'info');
     });
 
@@ -1093,6 +1103,16 @@
       _syncDatasetFlags();
       _closePopover();
       syncSettingsUi();
+      if (root.CalmModals && typeof root.CalmModals.refreshSettingsModal === 'function') {
+        if (next !== 'calm' && typeof root.CalmModals.close === 'function' && root.CalmModals.IDS?.SETTINGS) {
+          root.CalmModals.close(root.CalmModals.IDS.SETTINGS);
+        } else {
+          root.CalmModals.refreshSettingsModal();
+        }
+      }
+      if (next !== 'calm' && typeof document !== 'undefined' && document.getElementById('rule-crafter-modal')) {
+        if (root.UI && typeof root.UI.closeRuleCrafter === 'function') root.UI.closeRuleCrafter();
+      }
       if (typeof root.renderAll === 'function') root.renderAll({ skipRecompute: true });
       if (typeof root.showToast === 'function') root.showToast(`Layout: ${next === 'calm' ? 'Calm Shell' : 'Classic Sheet'}`, 'info');
     });
@@ -1272,6 +1292,9 @@
         }
       }
       syncSettingsUi();
+      if (root.CalmModals && typeof root.CalmModals.refreshSettingsModal === 'function') {
+        root.CalmModals.refreshSettingsModal();
+      }
       if (typeof root.showToast === 'function') {
         root.showToast(sp === 'instant' ? 'Dice Tray: Instant (No 3D)' : `Dice Speed: ${sp}×`, 'info');
       }

@@ -401,6 +401,13 @@
       const maskedSpan = document.getElementById('settings-masked-key');
       const input = document.getElementById('settings-gemini-api-key');
 
+      const notifyCalmSettings = () => {
+        if (typeof document !== 'undefined' && document.activeElement && document.activeElement.id === 'calm-set-api-input') return;
+        if (window.CalmModals && typeof window.CalmModals.refreshSettingsModal === 'function') {
+          window.CalmModals.refreshSettingsModal();
+        }
+      };
+
       if (input && document.activeElement !== input) {
         input.value = apiKey;
       }
@@ -414,6 +421,7 @@
         if (maskedSpan) {
           maskedSpan.innerHTML = '<span class="text-amber-400">Not Configured (Get Free Key)</span>';
         }
+        notifyCalmSettings();
         return false;
       }
 
@@ -428,6 +436,7 @@
         if (maskedSpan) {
           maskedSpan.innerHTML = `<span class="text-emerald-400 font-bold">🟢 ${masked} (Connected & Active)</span>`;
         }
+        notifyCalmSettings();
         return true;
       }
 
@@ -438,6 +447,7 @@
       if (maskedSpan) {
         maskedSpan.innerHTML = `<span class="text-indigo-300">${masked} (Verifying...)</span>`;
       }
+      notifyCalmSettings();
 
       try {
         const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`);
@@ -461,6 +471,7 @@
         if (maskedSpan) {
           maskedSpan.innerHTML = `<span class="text-emerald-400 font-bold">🟢 ${masked} (Connected • ${models.length} Optimized Models Ready)</span>`;
         }
+        notifyCalmSettings();
         return true;
       } catch (err) {
         _geminiVerifiedState = 'error';
@@ -471,6 +482,7 @@
         if (maskedSpan) {
           maskedSpan.innerHTML = `<span class="text-rose-400 font-bold">🔴 ${masked} (Verification Failed)</span>`;
         }
+        notifyCalmSettings();
         return false;
       }
     }
@@ -2840,7 +2852,12 @@
       });
     }
 
-    function openSettingsModal() {
+    function openSettingsModal(opts = {}) {
+      if (!opts?.forceLegacy && window.Sheet?.shell?.isCalm?.() && window.innerWidth >= 1024 && window.CalmModals && typeof window.CalmModals.openSettingsModal === 'function') {
+        window.CalmModals.openSettingsModal(opts?.tab || 'appearance');
+        verifySettingsGeminiApiKey(false);
+        return;
+      }
       if (typeof window.ensureModalsMounted === 'function') window.ensureModalsMounted();
       const modal = document.getElementById('settings-modal');
       if (!modal) return;
@@ -2908,6 +2925,10 @@
 
     // Direct shortcut to open Settings directly scrolled and highlighted to Masa & Kural Tercihleri
     function openHouseRulesModal() {
+      if (window.Sheet?.shell?.isCalm?.() && window.innerWidth >= 1024 && window.CalmModals && typeof window.CalmModals.openTableRulesModal === 'function') {
+        window.CalmModals.openTableRulesModal();
+        return;
+      }
       openSettingsModal();
       setTimeout(() => {
         const el = document.getElementById('section-house-rules');
@@ -4134,6 +4155,7 @@
         delete character.portrait;
         delete character.portraitPosition;
         delete character.portraitFit;
+        delete character.portraitScale;
       }
       const input = document.getElementById('profile-portrait-file-input');
       if (input) input.value = '';
@@ -4153,6 +4175,26 @@
       if (!character) character = {};
       if (!character.portraitPosition) character.portraitPosition = '50% 20%';
       if (!character.portraitFit) character.portraitFit = 'cover';
+      if (!Number.isFinite(Number(character.portraitScale))) character.portraitScale = 1;
+    }
+
+    function setPortraitScale(scale) {
+      initPortraitSettings();
+      const s = Math.max(1, Math.min(3, Math.round((Number(scale) || 1) * 100) / 100));
+      character.portraitScale = s;
+      saveStateToStorage(true);
+      renderCharacterProfile();
+    }
+
+    function setPortraitTransform(x, y, scale) {
+      initPortraitSettings();
+      const clampedX = Math.max(0, Math.min(100, Math.round(Number(x) || 0)));
+      const clampedY = Math.max(0, Math.min(100, Math.round(Number(y) || 0)));
+      const s = Math.max(1, Math.min(3, Math.round((Number(scale) || 1) * 100) / 100));
+      character.portraitPosition = `${clampedX}% ${clampedY}%`;
+      character.portraitScale = s;
+      saveStateToStorage(true);
+      renderCharacterProfile();
     }
 
     function setPortraitPositionPercent(x, y) {
@@ -4160,7 +4202,6 @@
       const clampedX = Math.max(0, Math.min(100, Math.round(x)));
       const clampedY = Math.max(0, Math.min(100, Math.round(y)));
       character.portraitPosition = `${clampedX}% ${clampedY}%`;
-      applyPortraitSettings();
       saveStateToStorage(true);
       renderCharacterProfile();
     }
@@ -4246,7 +4287,6 @@
     function setPortraitFitPreset(fit) {
       initPortraitSettings();
       character.portraitFit = fit;
-      applyPortraitSettings();
       saveStateToStorage(true);
       renderCharacterProfile();
     }
@@ -4313,6 +4353,9 @@
       if (topAvatarHeroDiv && hasPortrait) {
         topAvatarHeroDiv.style.backgroundPosition = position;
         topAvatarHeroDiv.style.backgroundSize = fit;
+      }
+      if (window.Sheet && window.Sheet.spine && typeof window.Sheet.spine.renderSpine === 'function') {
+        window.Sheet.spine.renderSpine();
       }
     }
 
@@ -9256,6 +9299,41 @@
       rolledDice: [] // [ { id: 0, rolls: [d1, d2, d3, d4], droppedIndex: minIdx, total: 15, assignedTo: 'str' } ]
     };
 
+    function getActiveLevelAbilityIncreaseCount(statKey) {
+      if (!character || !statKey) return 0;
+      const target = String(statKey).toLowerCase().trim();
+      const prog = Array.isArray(character.levelProgression) ? character.levelProgression : [];
+      let count = 0;
+      prog.forEach(r => {
+        if (!r || r.active === false) return;
+        let inc = typeof getLevelStatIncrease === 'function' ? getLevelStatIncrease(r) : null;
+        if (inc) {
+          const mInc = String(inc).toLowerCase().trim().match(/^(str|dex|con|int|wis|cha)/);
+          inc = mInc ? mInc[1] : null;
+        }
+        if (!inc && r.statIncreased) {
+          const s = String(r.statIncreased).toLowerCase().trim();
+          const m = s.match(/^(str|dex|con|int|wis|cha)/);
+          if (m) inc = m[1];
+        }
+        if (!inc && Array.isArray(r.feats)) {
+          for (const f of r.feats) {
+            const fs = String(f || '').toLowerCase();
+            if (fs.includes('+1 stat') || fs.includes('stat:')) {
+              const m = fs.match(/\b(str|dex|con|int|wis|cha)/);
+              if (m) { inc = m[1]; break; }
+            }
+          }
+        }
+        if (inc && inc.toLowerCase() === target) count += 1;
+      });
+      return count;
+    }
+
+    function getCharacterRolledBaseAbility(statKey) {
+      return Math.max(1, getCharacterBaseAbility(statKey) - getActiveLevelAbilityIncreaseCount(statKey));
+    }
+
     function getCharacterBaseAbility(statKey) {
       if (!character) return 10;
       
@@ -11132,6 +11210,8 @@ function renderManualStatsPanel() {
     if (typeof window !== 'undefined' && window.CalmModals && typeof window.CalmModals.registerBridge === 'function') {
       window.CalmModals.registerBridge('hud', {
         getBaseAbility: (statKey) => getCharacterBaseAbility(statKey),
+        getRolledBaseAbility: (statKey) => getCharacterRolledBaseAbility(statKey),
+        getLevelAbilityIncrease: (statKey) => getActiveLevelAbilityIncreaseCount(statKey),
         getPointBuyCost: (score) => (typeof getPointBuyCost === 'function' ? getPointBuyCost(Number(score) || 10) : 0),
         updateIdentityField: (field, value) => {
           if (!character || !field) return;
@@ -11147,12 +11227,50 @@ function renderManualStatsPanel() {
           saveStateToStorage(true);
           renderAll();
         },
+        setRolledBaseAbility: (statKey, targetRolledVal) => {
+          if (!character || !statKey) return;
+          const k = String(statKey).toLowerCase();
+          const rawStr = String(targetRolledVal ?? '').trim();
+          const parsed = Number(rawStr);
+          if (!rawStr || !Number.isFinite(parsed)) {
+            renderAll({ skipRecompute: true });
+            return;
+          }
+          const lvInc = getActiveLevelAbilityIncreaseCount(k);
+          const rolled = Math.max(1, Math.min(45, Math.round(parsed)));
+          const nextStored = Math.max(1, Math.min(45, rolled + lvInc));
+          const curStored = getCharacterBaseAbility(k);
+          if (nextStored === curStored) {
+            renderAll({ skipRecompute: true });
+            return;
+          }
+          const nextBase = {};
+          ['str', 'dex', 'con', 'int', 'wis', 'cha'].forEach(sk => {
+            nextBase[sk] = (sk === k) ? nextStored : getCharacterBaseAbility(sk);
+          });
+          let usedStore = false;
+          if (window.CharStore && typeof window.CharStore.dispatch === 'function') {
+            window.CharStore.dispatch({
+              type: 'progression/setAbilityScores',
+              payload: { baseAbilities: nextBase },
+              meta: { label: `Set Base ${k.toUpperCase()} (${rolled})` }
+            });
+            usedStore = true;
+          } else {
+            if (!character.baseAbilities) character.baseAbilities = {};
+            character.baseAbilities[k] = nextStored;
+          }
+          if (!usedStore) saveStateToStorage(true);
+          renderAll({ skipRecompute: usedStore });
+        },
         adjustBaseAbility: (statKey, delta) => {
           if (!character || !statKey) return;
           const k = String(statKey).toLowerCase();
-          const cur = getCharacterBaseAbility(k);
-          const next = Math.max(1, Math.min(45, cur + (Number(delta) || 0)));
-          if (next === cur) return;
+          const curRolled = getCharacterRolledBaseAbility(k);
+          const lvInc = getActiveLevelAbilityIncreaseCount(k);
+          const nextRolled = Math.max(1, Math.min(45 - lvInc, curRolled + (Number(delta) || 0)));
+          const next = Math.max(1, Math.min(45, nextRolled + lvInc));
+          if (next === getCharacterBaseAbility(k)) return;
           const nextBase = {};
           ['str', 'dex', 'con', 'int', 'wis', 'cha'].forEach(sk => {
             nextBase[sk] = (sk === k) ? next : getCharacterBaseAbility(sk);
@@ -11162,7 +11280,7 @@ function renderManualStatsPanel() {
             window.CharStore.dispatch({
               type: 'progression/setAbilityScores',
               payload: { baseAbilities: nextBase },
-              meta: { label: `Adjust Base ${k.toUpperCase()} (${next})` }
+              meta: { label: `Adjust Base ${k.toUpperCase()} (${nextRolled})` }
             });
             usedStore = true;
           } else {
@@ -11221,12 +11339,14 @@ function renderManualStatsPanel() {
           renderAll();
           return true;
         },
-        setAllBaseAbilities: (nextBase) => {
+        setAllBaseAbilities: (nextBase, opts = {}) => {
           if (!character || !nextBase) return false;
+          const preserveLv = Boolean(opts && opts.preserveLevelIncreases);
           const clean = {};
           ['str', 'dex', 'con', 'int', 'wis', 'cha'].forEach(sk => {
             const v = Number(nextBase[sk]);
-            clean[sk] = Number.isFinite(v) ? Math.max(1, Math.min(45, Math.round(v))) : getCharacterBaseAbility(sk);
+            const lvInc = preserveLv ? getActiveLevelAbilityIncreaseCount(sk) : 0;
+            clean[sk] = Number.isFinite(v) ? Math.max(1, Math.min(45, Math.round(v) + lvInc)) : getCharacterBaseAbility(sk);
           });
           let usedStore = false;
           if (window.CharStore && typeof window.CharStore.dispatch === 'function') {
@@ -11246,7 +11366,8 @@ function renderManualStatsPanel() {
         getPortraitState: () => ({
           portrait: character?.portrait || '',
           fit: character?.portraitFit || 'cover',
-          position: character?.portraitPosition || '50% 20%'
+          position: character?.portraitPosition || '50% 20%',
+          scale: Math.max(1, Math.min(3, Number(character?.portraitScale) || 1))
         }),
         uploadPortraitFile: async (file) => {
           if (!file) return;
@@ -11259,6 +11380,7 @@ function renderManualStatsPanel() {
             delete character.portrait;
             delete character.portraitPosition;
             delete character.portraitFit;
+            delete character.portraitScale;
           } else {
             const isSafeHttp = /^https?:\/\//i.test(clean);
             const isSafeDataImg = /^data:image\/(png|jpeg|jpg|gif|webp|avif|svg\+xml);base64,[a-z0-9+/=\s]+$/i.test(clean);
@@ -11272,15 +11394,137 @@ function renderManualStatsPanel() {
             character.portrait = clean;
             initPortraitSettings();
           }
-          applyPortraitSettings();
           renderCharacterProfile();
           saveStateToStorage(true);
           return true;
         },
         setPortraitFit: (fit) => { setPortraitFitPreset(fit); },
         setPortraitPosition: (x, y) => { setPortraitPositionPercent(x, y); },
+        setPortraitScale: (scale) => { setPortraitScale(scale); },
+        setPortraitTransform: (x, y, scale) => { setPortraitTransform(x, y, scale); },
         removePortrait: async () => { await removeCharacterPortrait(); },
-        openSettingsModal: () => openSettingsModal()
+        getTableRulesState: () => ({
+          hpMethod: character?.settings?.hpMethod || 'avg',
+          featMode: (character?.settings?.featMode && String(character.settings.featMode).startsWith('Every 2 Levels'))
+            ? 'Every 2 Levels (1, 3, 5, 7, 9, 11, 13, 15, 17, 19)'
+            : (character?.settings?.featMode || 'Standard 3.5e (1, 3, 6, 9, 12, 15, 18)'),
+          babSaveSystem: character?.settings?.babSaveSystem || 'standard',
+          mergeSkills: character?.settings?.mergeSkills !== false,
+          clMode: character?.settings?.clMode === 'Character Level (DM Boon)'
+            ? 'Character Level (Homebrew)'
+            : (character?.settings?.clMode || 'Class Level'),
+          casterType: character?.settings?.casterType || 'spontaneous',
+          ignoreAsf: character?.settings?.ignoreAsf !== false,
+          noCritConfirm: character?.houseRules?.noCritConfirm ?? true,
+          maneuverCrit: character?.houseRules?.maneuverCrit ?? false,
+          critCapMin: Number(character?.houseRules?.critCapMin ?? 15),
+          keenImpCritStacking: character?.houseRules?.keenImpCritStacking || 'stack_diminishing',
+          precisionDamageRule: character?.houseRules?.precisionDamageRule || 'once_per_turn'
+        }),
+        applyTableRule: (namespace, key, value) => {
+          if (!character || !key) return false;
+          if (namespace === 'houseRules') {
+            if (!character.houseRules) character.houseRules = {};
+            if (key === 'critCapMin') {
+              onHouseRuleCritCapChange(value);
+            } else if (key === 'keenImpCritStacking') {
+              onHouseRuleKeenStackingChange(value);
+            } else if (key === 'precisionDamageRule') {
+              onHouseRulePrecisionChange(value);
+            } else {
+              character.houseRules[key] = Boolean(value);
+              saveStateToStorage(true);
+              if (typeof recalculateOffense === 'function') recalculateOffense();
+            }
+            renderAll();
+            return true;
+          }
+          if (!character.settings) character.settings = {};
+          if (key === 'mergeSkills') {
+            setHouseRuleSkillConsolidation(Boolean(value));
+            renderAll();
+            return true;
+          }
+          if (key === 'clMode' && typeof applyClModeSetting === 'function') {
+            applyClModeSetting(value);
+            renderAll();
+            return true;
+          }
+          if (key === 'casterType' && typeof applyCasterTypeSetting === 'function') {
+            applyCasterTypeSetting(value);
+            renderAll();
+            return true;
+          }
+          if (key === 'ignoreAsf' && typeof applyIgnoreAsfSetting === 'function') {
+            applyIgnoreAsfSetting(Boolean(value));
+            renderAll();
+            return true;
+          }
+          if (key === 'babSaveSystem' && typeof applyBabSaveSystemSetting === 'function') {
+            applyBabSaveSystemSetting(value);
+            return true;
+          }
+          if (key === 'featMode' && typeof applyFeatModeSetting === 'function') {
+            applyFeatModeSetting(value);
+            renderAll();
+            return true;
+          }
+          let val = value;
+          if (key === 'featMode' && String(val).startsWith('Every 2 Levels')) {
+            val = 'Every 2 Levels (1, 3, 5, 7, 9, 11, 13, 15, 17, 19)';
+          }
+          character.settings[key] = val;
+          if (key === 'casterType' && typeof updateCasterTypeUIState === 'function') {
+            updateCasterTypeUIState();
+          }
+          saveStateToStorage(true);
+          renderAll();
+          return true;
+        },
+        getSettingsState: () => ({
+          apiKey: (localStorage.getItem('gemini_api_key') || '').trim(),
+          apiState: _geminiVerifiedState || 'idle',
+          apiModel: _geminiVerifiedModel || '',
+          campaignName: (character?.campaignName || window._activeCampaignName || ''),
+          errorLog: Array.isArray(window.RuleMaster?.errorLog) ? window.RuleMaster.errorLog.slice(0, 30) : [],
+          sourcesCatalog: Array.isArray(window.RuleMaster?.sourcesCatalog) ? window.RuleMaster.sourcesCatalog : [],
+          splatbooks: Array.isArray(window.RuleMaster?.splatbooks) ? window.RuleMaster.splatbooks : []
+        }),
+        saveApiKey: async (rawKey) => {
+          const val = String(rawKey || '').trim();
+          if (!val) {
+            showToast('Please enter a valid Gemini API key.', 'error', { wrap: true });
+            return { ok: false, state: 'empty', model: '' };
+          }
+          localStorage.setItem('gemini_api_key', val);
+          if (window.RuleMaster) {
+            RuleMaster._cachedTaskModels = {};
+            RuleMaster._discoveredApiModels = null;
+            RuleMaster._cachedModels = null;
+            RuleMaster.updateApiKeyUi();
+          }
+          const ok = await verifySettingsGeminiApiKey(true);
+          if (ok) {
+            showToast('Your Google Gemini API Key has been saved and verified (🟢 Active)!', 'success', { wrap: true });
+          } else {
+            showToast('Key saved, but Google Gemini server could not verify it. Please check your key.', 'warning', { wrap: true });
+          }
+          return { ok, state: _geminiVerifiedState, model: _geminiVerifiedModel };
+        },
+        verifyApiKey: async () => {
+          await verifySettingsGeminiApiKey(true);
+          return { state: _geminiVerifiedState, model: _geminiVerifiedModel };
+        },
+        clearApiKey: async () => { await clearSettingsApiKey(); },
+        diagnoseApiKey: () => diagnoseSettingsApiKey(),
+        clearErrorLog: () => {
+          if (window.RuleMaster && Array.isArray(window.RuleMaster.errorLog)) {
+            window.RuleMaster.errorLog = [];
+          }
+          if (typeof renderErrorLog === 'function') renderErrorLog();
+        },
+        openSettingsModal: (opts) => openSettingsModal(opts),
+        openLegacySettings: () => openSettingsModal({ forceLegacy: true })
       });
     }
 

@@ -1986,7 +1986,7 @@
           <button type="button"
                   data-action="progression:trigger-rm-quick-feat"
                   class="w-full py-2 px-3 rounded-lg bg-gradient-to-r from-purple-700 via-indigo-700 to-purple-800 hover:from-purple-600 hover:to-indigo-600 text-white font-bold text-xs flex items-center justify-center gap-2 border border-purple-400/40 shadow transition cursor-pointer">
-            <span>⚡</span>
+            ${(window.RuleMaster && typeof window.RuleMaster.getWizardIconSvg === 'function') ? window.RuleMaster.getWizardIconSvg('rm-wiz-ico') : '🧙'}
             <span>Craft with Rule Master: "${query || 'New 3.5e Feat'}" (3.5e Compendium)</span>
           </button>
           <div id="quick-feat-ai-status" class="hidden text-xs p-2 rounded-lg"></div>
@@ -4525,7 +4525,7 @@ Output raw JSON only. Do not wrap in markdown quotes.`;
                           data-action="progression:trigger-rm-lvlup-slot" data-slot-idx="${idx}"
                           class="flex-1 sm:flex-initial justify-center h-8 px-2.5 sm:px-3 rounded-lg bg-purple-600 hover:bg-purple-500 text-white border border-purple-400/60 text-xs font-bold transition flex items-center gap-1.5 shrink-0 shadow cursor-pointer"
                           title="Search Compendium or Fetch with Rule Master">
-                    <span>🔮</span>
+                    ${(window.RuleMaster && typeof window.RuleMaster.getWizardIconSvg === 'function') ? window.RuleMaster.getWizardIconSvg('rm-wiz-ico') : '🧙'}
                     <span>Craft with Rule Master</span>
                   </button>
                   <button type="button"
@@ -4906,7 +4906,7 @@ Output raw JSON only. Do not wrap in markdown quotes.`;
             <button type="button"
                     data-action="progression:trigger-rm-lvlup-slot" data-slot-idx="${slotIdx}"
                     class="w-full py-2 px-3 rounded-lg bg-gradient-to-r from-purple-700 via-indigo-700 to-purple-800 hover:from-purple-600 hover:to-indigo-600 text-white font-bold text-xs flex items-center justify-center gap-2 border border-purple-400/40 shadow transition cursor-pointer">
-              <span>✨</span>
+              ${(window.RuleMaster && typeof window.RuleMaster.getWizardIconSvg === 'function') ? window.RuleMaster.getWizardIconSvg('rm-wiz-ico') : '🧙'}
               <span>Craft with Rule Master: "${query || 'New 3.5e Feat'}" (3.5e Compendium)</span>
             </button>
             <div id="lvlup-feat-ai-status-${slotIdx}" class="hidden text-xs p-2 rounded-lg"></div>
@@ -6572,39 +6572,19 @@ Provide complete maxLevel (5 or 10 for prestige class, 20 for base class/variant
       }
 
       const idx = prog.indexOf(firstInactive);
-      if (idx !== -1) {
-        // Enforce sequential progression: all previous levels must be active
-        for (let i = 0; i < idx; i++) {
-          if (prog[i].active === false) {
-            showToast(`Sequential Progression Rule: Level ${i + 1} must be activated before Level ${idx + 1}.\nYou cannot skip levels!`, 'error', { wrap: true });
-            closePlannedLevelChoiceModal();
-            return;
-          }
-        }
+      closePlannedLevelChoiceModal();
+      if (idx === -1) return;
 
-        firstInactive.active = true;
+      const hadPendingHp = Boolean(firstInactive.hpPending || Number(firstInactive.hpGain) <= 0);
+      toggleLevelActive(idx);
 
-        // Apply stat increase if specified
-        const statKey = getLevelStatIncrease(firstInactive);
-        if (statKey && character.baseAbilities && character.baseAbilities[statKey] !== undefined) {
-          character.baseAbilities[statKey] = Number(character.baseAbilities[statKey]) + 1;
-        }
-
-        sanitizeLevelProgressionActiveGaps();
-        recalculateCharacterClassSummary();
-        saveStateToStorage(true);
-        renderLevelProgression();
-        renderAll();
-
-        closePlannedLevelChoiceModal();
-
-        if (typeof showDiceTopToast === 'function') {
-          showDiceTopToast({
-            icon: '⭐',
-            title: 'Level Up Applied',
-            breakdown: `Level ${firstInactive.level} (${firstInactive.className}) is now active.`
-          });
-        }
+      const curProg = character.levelProgression || prog;
+      if (!hadPendingHp && curProg[idx] && curProg[idx].active !== false && typeof showDiceTopToast === 'function') {
+        showDiceTopToast({
+          icon: '⭐',
+          title: 'Level Up Applied',
+          breakdown: `Level ${firstInactive.level} (${firstInactive.className}) is now active.`
+        });
       }
     }
 
@@ -7029,19 +7009,46 @@ Provide complete maxLevel (5 or 10 for prestige class, 20 for base class/variant
         }
       }
 
+      const wasInactive = prog[idx].active === false;
+      const needsHpResolution = wasInactive && Boolean(prog[idx].hpPending || Number(prog[idx].hpGain) <= 0);
+      const hdNum = parseInt(String(prog[idx].hd || 'd8').replace(/\D/g, ''), 10) || 8;
+      const hpMethod = character?.settings?.hpMethod || 'avg';
+      const resolvedHp = needsHpResolution
+        ? ((idx === 0 || hpMethod === 'max')
+          ? hdNum
+          : (hpMethod === 'avg' ? (Math.floor(hdNum / 2) + 1) : (Math.floor(Math.random() * hdNum) + 1)))
+        : null;
+
       const usedStore = (typeof CharStore !== 'undefined' && typeof CharStore.dispatch === 'function');
       if (usedStore) {
-        CharStore.dispatch({
-          type: 'progression/updateLevelRow',
-          payload: { mode: 'toggleActive', levelIndex: idx },
-          meta: { label: `${prog[idx].active === false ? 'Activate' : 'Deactivate'} Level ${idx + 1}` }
-        });
+        if (needsHpResolution) {
+          CharStore.dispatch({
+            type: 'store/batch',
+            payload: {
+              actions: [
+                { type: 'progression/updateLevelRow', payload: { mode: 'toggleActive', levelIndex: idx } },
+                { type: 'progression/updateLevelRow', payload: { mode: 'setHp', levelIndex: idx, hpGain: resolvedHp } }
+              ]
+            },
+            meta: { label: `Activate Level ${idx + 1} (+${resolvedHp} HP)` }
+          });
+        } else {
+          CharStore.dispatch({
+            type: 'progression/updateLevelRow',
+            payload: { mode: 'toggleActive', levelIndex: idx },
+            meta: { label: `${wasInactive ? 'Activate' : 'Deactivate'} Level ${idx + 1}` }
+          });
+        }
       } else {
-        if (prog[idx].active === false) {
+        if (wasInactive) {
           prog[idx].active = true;
           const statKey = getLevelStatIncrease(prog[idx]);
           if (statKey && character.baseAbilities && character.baseAbilities[statKey] !== undefined) {
             character.baseAbilities[statKey] = Number(character.baseAbilities[statKey]) + 1;
+          }
+          if (needsHpResolution) {
+            prog[idx].hpGain = resolvedHp;
+            prog[idx].hpPending = false;
           }
         } else {
           prog[idx].active = false;
@@ -7052,9 +7059,19 @@ Provide complete maxLevel (5 or 10 for prestige class, 20 for base class/variant
         }
       }
 
+      const curProg = character.levelProgression || prog;
+      if (needsHpResolution && curProg[idx] && curProg[idx].active !== false && typeof showDiceTopToast === 'function') {
+        showDiceTopToast({
+          icon: '💚',
+          title: `Level ${idx + 1} Activated`,
+          breakdown: `Resolved HP +${resolvedHp} (d${hdNum} ${hpMethod.toUpperCase()}) + CON`,
+          total: `+${resolvedHp} HP`
+        });
+      }
+
       sanitizeLevelProgressionActiveGaps();
-      if (prog[idx] && prog[idx].active === false && typeof window.pruneOrphanedLevelAbilitiesAndFeats === 'function') {
-        window.pruneOrphanedLevelAbilitiesAndFeats(character, prog[idx]);
+      if (curProg[idx] && curProg[idx].active === false && typeof window.pruneOrphanedLevelAbilitiesAndFeats === 'function') {
+        window.pruneOrphanedLevelAbilitiesAndFeats(character, curProg[idx]);
       }
       recalculateCharacterClassSummary();
       if (!usedStore) saveStateToStorage(true);
@@ -9913,13 +9930,14 @@ Provide complete maxLevel (5 or 10 for prestige class, 20 for base class/variant
         const totalPts = calculateTotalSkillPoints(character);
         const spentPts = calculateSpentSkillPoints(character, isMerged);
         const pointCost = isClass ? 1 : 2;
+        const totalCost = Math.round(delta * pointCost * 10) / 10;
 
-        if (spentPts + pointCost > totalPts) {
-          const excess = (spentPts + pointCost) - totalPts;
+        if (spentPts + totalCost > totalPts) {
+          const excess = Math.round(((spentPts + totalCost) - totalPts) * 10) / 10;
           showDiceTopToast({
             icon: '⚠️',
             title: 'Skill Point Budget Exceeded',
-            breakdown: `Official skill point budget: ${totalPts} (Spent: ${spentPts + pointCost}). Over budget by +${excess} pts.`,
+            breakdown: `Official skill point budget: ${totalPts} (Spent: ${spentPts + totalCost}). Over budget by +${excess} pts.`,
             total: `+${excess}`
           });
         }
@@ -9950,6 +9968,58 @@ Provide complete maxLevel (5 or 10 for prestige class, 20 for base class/variant
       if (!usedStore) saveStateToStorage(true);
       renderSkills();
       if (typeof renderAll === 'function') renderAll({ skipRecompute: usedStore });
+    }
+
+    function setSkillRank(skillKey, targetRanks) {
+      ensureAllSkills(character);
+      const isMerged = character.settings?.mergeSkills !== false;
+      const conGroups = getConsolidatedSkillGroups();
+      const consolidated = isMerged ? conGroups.find(c => c.key === skillKey) : null;
+
+      const charLevel = Number(character.level) || 1;
+      const maxClassRank = charLevel + 3;
+      const maxCrossRank = Math.floor((charLevel + 3) / 2 * 10) / 10;
+
+      let currentRanks = 0;
+      let isClass = false;
+      if (consolidated) {
+        const compSkills = (character.skills || []).filter(s => consolidated.components.includes(s.key));
+        currentRanks = Math.max(0, ...compSkills.map(s => Number(s.ranks) || 0));
+        isClass = compSkills.some(s => s.isClass);
+      } else {
+        const sk = (character.skills || []).find(s => s.key === skillKey || s.name === skillKey);
+        if (sk) {
+          currentRanks = Number(sk.ranks) || 0;
+          isClass = !!sk.isClass;
+        }
+      }
+
+      const rawStr = String(targetRanks ?? '').trim();
+      const rawNum = Number(rawStr);
+      if (!rawStr || !Number.isFinite(rawNum)) {
+        renderSkills();
+        if (typeof renderAll === 'function') renderAll({ skipRecompute: true });
+        return;
+      }
+
+      const maxAllowedRank = isClass ? maxClassRank : maxCrossRank;
+      const rounded = isClass ? Math.round(rawNum) : Math.round(rawNum * 2) / 2;
+      if (rounded > maxAllowedRank) {
+        showDiceTopToast({
+          icon: '⚠️',
+          title: 'Maximum Rank Cap',
+          breakdown: `Maximum ranks allowed at this level: ${maxAllowedRank} (${isClass ? 'Class Skill' : 'Cross-Class'})`,
+          total: `${currentRanks}/${maxAllowedRank}`
+        });
+      }
+      const clamped = Math.max(0, Math.min(maxAllowedRank, rounded));
+      const delta = Math.round((clamped - currentRanks) * 2) / 2;
+      if (delta !== 0) {
+        adjustSkillRank(skillKey, delta);
+      } else {
+        renderSkills();
+        if (typeof renderAll === 'function') renderAll({ skipRecompute: true });
+      }
     }
 
     // Open/Close/Save Skill Consolidation Modal (Master DB linked)
@@ -12273,6 +12343,43 @@ Provide complete maxLevel (5 or 10 for prestige class, 20 for base class/variant
         selectStatForLevel: (idx, statKey) => selectStatForLevel(idx, statKey),
         toggleLevelActive: (idx) => toggleLevelActive(idx),
         deleteLevelRow: (idx) => deleteLevelRow(idx),
+        rerollLevelHp: (idx) => {
+          if (!character) return false;
+          const prog = character.levelProgression || [];
+          const row = prog[idx];
+          if (!row) return false;
+          const hdNum = parseInt(String(row.hd || 'd8').replace(/\D/g, ''), 10) || 8;
+          const rolled = Math.floor(Math.random() * hdNum) + 1;
+          row.hpPending = false;
+          const usedStore = (typeof CharStore !== 'undefined' && typeof CharStore.dispatch === 'function');
+          if (usedStore) {
+            CharStore.dispatch({
+              type: 'progression/updateLevelRow',
+              payload: { mode: 'setHp', levelIndex: idx, hpGain: rolled },
+              meta: { label: `Reroll Lv ${idx + 1} HP (+${rolled})` }
+            });
+          } else {
+            const oldHp = Number(row.hpGain) || 0;
+            row.hpGain = rolled;
+            if (row.active !== false && character.hp) {
+              if (character.hp.baseMax === undefined) character.hp.baseMax = Math.max(1, (Number(character.hp.max) || 10) - (Number(character.hp.conBonusHp) || 0));
+              character.hp.baseMax = Math.max(1, (Number(character.hp.baseMax) || 1) + (rolled - oldHp));
+              character.hp.max = Math.max(1, character.hp.baseMax + (Number(character.hp.conBonusHp) || 0));
+            }
+          }
+          if (!usedStore) saveStateToStorage(true);
+          renderLevelProgression();
+          renderAll({ skipRecompute: usedStore });
+          if (typeof showDiceTopToast === 'function') {
+            showDiceTopToast({
+              icon: '💚',
+              title: `Level ${row.level || idx + 1} HP Rerolled`,
+              breakdown: `Rolled ${rolled} on d${hdNum} (${row.className || 'Class'}) + CON`,
+              total: `+${rolled} HP`
+            });
+          }
+          return rolled;
+        },
         addLevelWithClass: (className, opts = {}) => {
           if (!character) return false;
           const prog = character.levelProgression || [];
@@ -12290,14 +12397,17 @@ Provide complete maxLevel (5 or 10 for prestige class, 20 for base class/variant
           prog.forEach(p => { if (p && p.className === className) clsCount++; });
           const targetClassLvl = clsCount + 1;
           const hdNum = Number(def.hd) || 8;
-          let hpGain = Number(opts.hpGain) || 0;
-          if (!hpGain) {
-            if (nextLvl === 1 || opts.hpMode === 'max') hpGain = hdNum;
-            else if (opts.hpMode === 'avg') hpGain = Math.floor(hdNum / 2) + 1;
-            else hpGain = Math.floor(Math.random() * hdNum) + 1;
-          }
           const hasInactiveBefore = prog.some(p => p && p.active === false);
           const isActive = (opts.plan || hasInactiveBefore) ? false : true;
+          const hpMethod = opts.hpMode || character.settings?.hpMethod || 'avg';
+          let hpGain = Number(opts.hpGain) || 0;
+          if (!isActive) {
+            hpGain = 0;
+          } else if (!hpGain) {
+            if (nextLvl === 1 || hpMethod === 'max') hpGain = hdNum;
+            else if (hpMethod === 'avg') hpGain = Math.floor(hdNum / 2) + 1;
+            else hpGain = Math.floor(Math.random() * hdNum) + 1;
+          }
           const skillPts = nextLvl === 1 ? Math.max(4, ((def.skills || 2) + intMod + isHuman) * 4) : Math.max(1, (def.skills || 2) + intMod + isHuman);
           const autoData = (typeof RuleEngine !== 'undefined' && RuleEngine.getClassLevelFeatures) ? RuleEngine.getClassLevelFeatures(className, targetClassLvl) : { features: [] };
           const autoFeatures = autoData.features || [];
@@ -12307,6 +12417,7 @@ Provide complete maxLevel (5 or 10 for prestige class, 20 for base class/variant
             className,
             hd: `d${hdNum}`,
             hpGain,
+            hpPending: !isActive,
             bab: def.bab >= 1.0 ? 1 : 0,
             fort: def.fort === 'good' ? 1 : 0,
             ref: def.ref === 'good' ? 1 : 0,
@@ -12337,6 +12448,24 @@ Provide complete maxLevel (5 or 10 for prestige class, 20 for base class/variant
           if (!usedStore) saveStateToStorage(true);
           renderLevelProgression();
           renderAll({ skipRecompute: usedStore });
+          if (typeof showDiceTopToast === 'function') {
+            if (isActive) {
+              const methodLbl = nextLvl === 1 ? 'Lv 1 Max' : (hpMethod === 'max' ? 'Max' : (hpMethod === 'avg' ? 'Avg' : 'Roll'));
+              showDiceTopToast({
+                icon: '💚',
+                title: `Level ${nextLvl} (${className})`,
+                breakdown: `HP +${hpGain} (d${hdNum} ${methodLbl}) + CON`,
+                total: `+${hpGain} HP`
+              });
+            } else {
+              showDiceTopToast({
+                icon: '📋',
+                title: `Planned Level ${nextLvl} (${className})`,
+                breakdown: `HP deferred until activated (Table Rule: ${String(hpMethod).toUpperCase()}).`,
+                total: 'PLAN'
+              });
+            }
+          }
           return true;
         },
         changeLevelClass: (idx, newClass, opts = {}) => {
@@ -12353,10 +12482,15 @@ Provide complete maxLevel (5 or 10 for prestige class, 20 for base class/variant
           const intMod = (typeof RuleEngine !== 'undefined' && RuleEngine.getAbilityMod) ? RuleEngine.getAbilityMod(character.abilities?.int || 10) : Math.floor(((character.abilities?.int || 10) - 10) / 2);
           const isHuman = _raceSkillBonus(character);
           const hdNum = Number(def.hd) || 8;
+          const isRowActive = prog[idx].active !== false;
+          const hpMethod = opts.hpMode || character.settings?.hpMethod || 'avg';
           let hpGain = Number(opts.hpGain) || 0;
-          if (!hpGain) {
-            if (idx === 0 || opts.hpMode === 'max') hpGain = hdNum;
-            else if (opts.hpMode === 'avg') hpGain = Math.floor(hdNum / 2) + 1;
+          if (!isRowActive) {
+            hpGain = 0;
+            prog[idx].hpPending = true;
+          } else if (!hpGain) {
+            if (idx === 0 || hpMethod === 'max') hpGain = hdNum;
+            else if (hpMethod === 'avg') hpGain = Math.floor(hdNum / 2) + 1;
             else hpGain = Number(prog[idx].hpGain) || (Math.floor(Math.random() * hdNum) + 1);
           }
           let classLvlCount = 0;
@@ -12504,6 +12638,7 @@ Provide complete maxLevel (5 or 10 for prestige class, 20 for base class/variant
         calculateSpentSkillPoints: (c, m) => calculateSpentSkillPoints(c || character, m),
         toggleSkillClass: (key) => toggleSkillClass(key),
         adjustSkillRank: (key, delta) => adjustSkillRank(key, delta),
+        setSkillRank: (key, targetRanks) => setSkillRank(key, targetRanks),
         autoSyncClassSkills: (toast = true) => autoSyncClassSkills(toast),
         saveSkillConsolidation: (mergeEnabled, groups) => {
           if (!character) return;

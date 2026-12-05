@@ -1825,6 +1825,7 @@
         document.querySelectorAll('[role="dialog"]:not(.hidden), [id$="-modal"]:not(.hidden), [id^="modal-"]:not(.hidden)')
       ).filter((el) => {
         if (!el) return false;
+        if (el.getAttribute && (el.getAttribute('data-crafter-workspace') === 'calm' || el.getAttribute('data-escape-ignore') === '1')) return false;
         const style = global.getComputedStyle ? global.getComputedStyle(el) : null;
         return !style || (style.display !== 'none' && style.visibility !== 'hidden');
       });

@@ -664,6 +664,9 @@
       try { fn(); } catch (_) {}
     }
     if (typeof document !== 'undefined') {
+      if (document.documentElement) {
+        document.documentElement.removeAttribute('data-crafter-open');
+      }
       const modal = document.getElementById('rule-crafter-modal');
       if (modal) {
         const iframe = modal.querySelector('iframe');
@@ -721,6 +724,14 @@
     const options = opts || {};
     closeRuleCrafter();
 
+    const isCalmDesktop = () => Boolean(
+      typeof document !== 'undefined' &&
+      document.documentElement &&
+      document.documentElement.getAttribute('data-sheet-shell') === 'calm' &&
+      typeof window !== 'undefined' &&
+      window.innerWidth >= 1024
+    );
+
     const modal = document.createElement('div');
     modal.id = 'rule-crafter-modal';
     modal.className = 'fixed inset-0 flex justify-center bg-slate-950/85 backdrop-blur-sm';
@@ -728,13 +739,49 @@
     modal.setAttribute('aria-modal', 'true');
     modal.setAttribute('aria-label', 'Rule Crafter');
 
+    const panel = document.createElement('div');
+    panel.className = 'w-full bg-slate-900 border border-amber-500/40 shadow-2xl overflow-hidden flex flex-col';
+
+    const wsHeader = document.createElement('div');
+    wsHeader.className = 'calm-crafter-ws-bar';
+    wsHeader.innerHTML = `
+      <div class="calm-crafter-ws-title">
+        <span>⚒️ Rule Crafter Workspace</span>
+        <span class="calm-crafter-ws-hint">Rule Master persona stays live below</span>
+      </div>
+      <button type="button" class="calm-m-btn" data-action="crafter:close-workspace">← Back to Sheet</button>
+    `;
+
     const applyResponsiveShell = () => {
+      const calmWs = isCalmDesktop();
       const small = _isSmallViewport();
-      modal.style.zIndex = '10050';
-      modal.style.alignItems = small ? 'flex-end' : 'center';
-      modal.style.padding = small ? '0' : '12px';
-      const panel = modal.firstElementChild;
-      if (panel) {
+      if (calmWs) {
+        if (document.documentElement) document.documentElement.setAttribute('data-crafter-open', '1');
+        modal.className = 'calm-crafter-workspace';
+        modal.setAttribute('data-crafter-workspace', 'calm');
+        modal.setAttribute('role', 'region');
+        modal.setAttribute('aria-modal', 'false');
+        modal.style.zIndex = '42';
+        modal.style.alignItems = '';
+        modal.style.padding = '';
+        wsHeader.hidden = false;
+        panel.className = 'calm-crafter-ws-panel';
+        panel.style.maxWidth = '';
+        panel.style.width = '';
+        panel.style.height = '';
+        panel.style.maxHeight = '';
+        panel.style.borderRadius = '';
+      } else {
+        if (document.documentElement) document.documentElement.removeAttribute('data-crafter-open');
+        modal.className = 'fixed inset-0 flex justify-center bg-slate-950/85 backdrop-blur-sm';
+        modal.removeAttribute('data-crafter-workspace');
+        modal.setAttribute('role', 'dialog');
+        modal.setAttribute('aria-modal', 'true');
+        modal.style.zIndex = '10050';
+        modal.style.alignItems = small ? 'flex-end' : 'center';
+        modal.style.padding = small ? '0' : '12px';
+        wsHeader.hidden = true;
+        panel.className = 'w-full bg-slate-900 border border-amber-500/40 shadow-2xl overflow-hidden flex flex-col';
         panel.style.maxWidth = '1220px';
         panel.style.width = '100%';
         panel.style.height = small ? '94vh' : '90vh';
@@ -743,14 +790,12 @@
       }
     };
 
-    const panel = document.createElement('div');
-    panel.className = 'w-full bg-slate-900 border border-amber-500/40 shadow-2xl overflow-hidden flex flex-col';
-
     const iframe = document.createElement('iframe');
     iframe.id = 'rule-crafter-iframe';
     iframe.src = 'forge_sandbox.html?embed=1&v=' + Date.now();
     iframe.title = 'Rule Crafter';
     iframe.setAttribute('style', 'width:100%;height:100%;border:0;background:#0a0f1d;display:block;flex:1 1 auto;');
+    panel.appendChild(wsHeader);
     panel.appendChild(iframe);
     modal.appendChild(panel);
     document.body.appendChild(modal);
@@ -800,19 +845,23 @@
           openEntityInspector(reopenSpec);
         }
       } else if (msg.type === 'crafter:close') {
+        if (msg.reason === 'escape' && modal.getAttribute('data-crafter-workspace') === 'calm') return;
         closeRuleCrafter();
         if (typeof options.onClose === 'function') options.onClose();
       }
     };
 
     const handleModalKeyDown = (event) => {
-      if (event && event.key === 'Escape') {
-        closeRuleCrafter();
-        if (typeof options.onClose === 'function') options.onClose();
-      }
+      if (!event || event.key !== 'Escape' || event.defaultPrevented) return;
+      if (modal.getAttribute('data-crafter-workspace') === 'calm') return;
+      const t = event.target;
+      if (t && typeof t.closest === 'function' && t.closest('#rm-assist-quickbar, #rm-assist-panel, .calm-modal-backdrop, .calm-popover')) return;
+      closeRuleCrafter();
+      if (typeof options.onClose === 'function') options.onClose();
     };
 
     const onBackdropClick = (event) => {
+      if (modal.getAttribute('data-crafter-workspace') === 'calm') return;
       if (event && event.target === modal) {
         closeRuleCrafter();
         if (typeof options.onClose === 'function') options.onClose();
@@ -1046,6 +1095,10 @@
 
     Actions.register('entity:close-inspector', () => {
       closeEntityInspector();
+    });
+
+    Actions.register('crafter:close-workspace', () => {
+      closeRuleCrafter();
     });
 
     Actions.register('calm-modal:close', (el, dataset) => {

@@ -94,6 +94,10 @@ html[data-sheet-shell="calm"] #settings-modal[data-calm-modal="1"] .calm-setting
 }
 
 @media (min-width: 1024px) {
+  html[data-sheet-shell="calm"] {
+    --calm-topbar-h: 52px;
+    --calm-spine-w: 296px;
+  }
   html[data-sheet-shell="calm"] body {
     background-color: var(--calm-canvas) !important;
     color: var(--calm-text);
@@ -1724,7 +1728,8 @@ html[data-sheet-shell="calm"] #settings-modal[data-calm-modal="1"] .calm-setting
     left: auto !important;
     bottom: 26px !important;
     transform: none !important;
-    width: min(640px, calc(100vw - 180px)) !important;
+    width: min(820px, calc(100vw - var(--calm-spine-w, 296px) - 180px)) !important;
+    min-width: min(420px, calc(100vw - 180px)) !important;
     font-family: inherit !important;
   }
   html[data-sheet-shell="calm"] #rm-assist-quickbar .rm-assist-quick-reply {
@@ -1732,7 +1737,7 @@ html[data-sheet-shell="calm"] #settings-modal[data-calm-modal="1"] .calm-setting
     color: var(--calm-text) !important;
     border: 1px solid var(--calm-border-strong) !important;
     border-radius: 10px !important;
-    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5) !important;
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.42) !important;
     backdrop-filter: blur(10px) !important;
   }
   html[data-sheet-shell="calm"] #rm-assist-quickbar.is-chronicler .rm-assist-quick-reply {
@@ -1742,7 +1747,7 @@ html[data-sheet-shell="calm"] #settings-modal[data-calm-modal="1"] .calm-setting
     background: var(--calm-elevated) !important;
     border: 1px solid var(--calm-border-strong) !important;
     border-radius: 10px !important;
-    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.48) !important;
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.4) !important;
   }
   html[data-sheet-shell="calm"] #rm-assist-quickbar .rm-assist-suggest-item {
     background: var(--calm-inset) !important;
@@ -1759,13 +1764,13 @@ html[data-sheet-shell="calm"] #settings-modal[data-calm-modal="1"] .calm-setting
     flex-direction: row !important;
     align-items: center !important;
     flex-wrap: nowrap !important;
-    gap: 8px !important;
-    padding: 6px 8px !important;
+    gap: 7px !important;
+    padding: 5px 7px !important;
     min-height: 44px !important;
     border-radius: 10px !important;
-    background: var(--calm-elevated) !important;
+    background: var(--calm-surface) !important;
     border: 1px solid var(--calm-border-strong) !important;
-    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45) !important;
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.34) !important;
     backdrop-filter: blur(10px) !important;
   }
   html[data-sheet-shell="calm"] #rm-assist-quickbar.is-chronicler .rm-assist-quick-form {
@@ -1779,8 +1784,8 @@ html[data-sheet-shell="calm"] #settings-modal[data-calm-modal="1"] .calm-setting
   html[data-sheet-shell="calm"] #rm-assist-quickbar .rm-assist-input {
     width: 100% !important;
     min-width: 0 !important;
-    height: 30px !important;
-    padding: 0 10px !important;
+    height: 32px !important;
+    padding: 0 11px !important;
     border-radius: 7px !important;
     background: var(--calm-inset) !important;
     border: 1px solid var(--calm-border) !important;
@@ -1800,9 +1805,9 @@ html[data-sheet-shell="calm"] #settings-modal[data-calm-modal="1"] .calm-setting
   }
   html[data-sheet-shell="calm"] #rm-assist-quickbar .rm-assist-quick-actions .rm-assist-send {
     flex: 0 0 auto !important;
-    height: 30px !important;
-    padding: 0 12px !important;
-    border-radius: 6px !important;
+    height: 32px !important;
+    padding: 0 13px !important;
+    border-radius: 7px !important;
     background: var(--calm-accent) !important;
     border: 1px solid rgba(255, 255, 255, 0.14) !important;
     color: #ffffff !important;
@@ -1814,9 +1819,10 @@ html[data-sheet-shell="calm"] #settings-modal[data-calm-modal="1"] .calm-setting
     filter: brightness(1.08) !important;
   }
   html[data-sheet-shell="calm"] #rm-assist-quickbar .rm-assist-quick-actions .rm-assist-iconbtn {
-    height: 30px !important;
+    height: 32px !important;
+    min-width: 32px !important;
     padding: 0 9px !important;
-    border-radius: 6px !important;
+    border-radius: 7px !important;
     background: var(--calm-inset) !important;
     border: 1px solid var(--calm-border) !important;
     color: var(--calm-text-secondary) !important;
@@ -1825,13 +1831,18 @@ html[data-sheet-shell="calm"] #settings-modal[data-calm-modal="1"] .calm-setting
     display: inline-flex !important;
     align-items: center !important;
     justify-content: center !important;
-    gap: 4px !important;
+    gap: 5px !important;
     cursor: pointer !important;
+  }
+  html[data-sheet-shell="calm"] #rm-assist-quickbar .rm-assist-quick-actions .rm-assist-iconbtn svg {
+    width: 14px !important;
+    height: 14px !important;
+    flex-shrink: 0 !important;
   }
   html[data-sheet-shell="calm"] #rm-assist-quickbar .rm-assist-quick-actions .rm-assist-iconbtn:hover {
     color: var(--calm-text) !important;
     border-color: var(--calm-border-strong) !important;
-    background: var(--calm-surface) !important;
+    background: var(--calm-elevated) !important;
   }
   html[data-sheet-shell="calm"] #rm-assist-panel {
     right: 18px !important;
@@ -1850,7 +1861,7 @@ html[data-sheet-shell="calm"] #settings-modal[data-calm-modal="1"] .calm-setting
     z-index: 85;
     width: 320px;
     max-width: 92vw;
-    max-height: 70vh;
+    max-height: min(76vh, calc(100vh - 76px));
     overflow-y: auto;
     background: var(--calm-elevated);
     border: 1px solid var(--calm-border-strong);
@@ -3100,9 +3111,10 @@ html[data-sheet-shell="calm"] #settings-modal[data-calm-modal="1"] .calm-setting
     font-weight: 600;
   }
   .calm-pop-desc {
-    max-height: 170px;
-    overflow-y: auto;
-    line-height: 1.45;
+    max-height: none;
+    overflow-y: visible;
+    white-space: pre-line;
+    line-height: 1.5;
   }
   .calm-section-body {
     padding: 12px 16px 14px;
@@ -5521,8 +5533,38 @@ html[data-sheet-shell="calm"][data-calm-inventory-owned="1"] #tab-inventory > :n
   .calm-gear-row-cta {
     display: inline-flex;
     align-items: center;
+    justify-content: flex-end;
     gap: 6px;
+    min-width: 114px;
     flex-shrink: 0;
+  }
+  .calm-row-qty-slot {
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-end;
+    min-width: 30px;
+  }
+  .calm-gear-row-cta .calm-cast-btn {
+    width: 76px;
+    min-width: 76px;
+    height: 24px;
+    justify-content: center;
+    box-sizing: border-box;
+  }
+  .calm-gear-pack-tag {
+    width: 76px;
+    min-width: 76px;
+    height: 24px;
+    padding: 0 6px;
+    border-radius: 5px;
+    border: 1px solid var(--calm-border);
+    background: var(--calm-surface);
+    color: var(--calm-text-muted);
+    font-size: 10.5px;
+    font-weight: 700;
+    justify-content: center;
+    text-align: center;
+    box-sizing: border-box;
   }
   .calm-row-qty {
     font-weight: 700;
@@ -6752,6 +6794,21 @@ html[data-sheet-shell="calm"] #stat-distribution-modal :is(input, select, textar
     min-width: 0;
     flex: 1 1 auto;
   }
+  html[data-sheet-shell="calm"] .calm-build-abi-head-row {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+  }
+  html[data-sheet-shell="calm"] .calm-build-abi-lv {
+    font-size: 9.5px;
+    font-weight: 700;
+    padding: 0 4px;
+    border-radius: 4px;
+    background: var(--calm-accent-soft);
+    color: var(--calm-accent);
+    white-space: nowrap;
+  }
   html[data-sheet-shell="calm"] .calm-build-abi-code {
     font-size: 11px;
     font-weight: 800;
@@ -6812,6 +6869,24 @@ html[data-sheet-shell="calm"] #stat-distribution-modal :is(input, select, textar
     font-size: 12px;
     font-weight: 800;
     color: var(--calm-text);
+  }
+  html[data-sheet-shell="calm"] .calm-step-input {
+    width: 34px;
+    min-width: 30px;
+    height: 100%;
+    border: none;
+    background: transparent;
+    padding: 0 2px;
+    outline: none;
+    -moz-appearance: textfield;
+  }
+  html[data-sheet-shell="calm"] .calm-step-input::-webkit-inner-spin-button,
+  html[data-sheet-shell="calm"] .calm-step-input::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+  html[data-sheet-shell="calm"] .calm-build-stepper:focus-within {
+    border-color: var(--calm-accent);
   }
   html[data-sheet-shell="calm"] .calm-step-val.is-over {
     color: var(--calm-crimson);
@@ -7437,6 +7512,13 @@ html[data-sheet-shell="calm"] #stat-distribution-modal :is(input, select, textar
   html[data-sheet-shell="calm"] .calm-skill-name:hover {
     color: var(--calm-accent);
   }
+  html[data-sheet-shell="calm"] .calm-skill-badges {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+    margin-left: 2px;
+  }
   html[data-sheet-shell="calm"] .calm-skill-stat {
     width: 34px;
     text-align: center;
@@ -7540,54 +7622,6 @@ html[data-sheet-shell="calm"] #stat-distribution-modal :is(input, select, textar
   }
   html[data-sheet-shell="calm"] .calm-skill-rem.is-done {
     color: var(--calm-text-secondary);
-  }
-
-  /* Card 4: Defense & Math Ledger (Optional via Layout) */
-  html[data-sheet-shell="calm"] .calm-build-ledger-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px;
-  }
-  @media (max-width: 1120px) {
-    html[data-sheet-shell="calm"] .calm-build-ledger-grid {
-      grid-template-columns: minmax(0, 1fr);
-    }
-  }
-  html[data-sheet-shell="calm"] .calm-build-ledger-box {
-    border-radius: 8px;
-    background: var(--calm-inset);
-    border: 1px solid var(--calm-border);
-    overflow: hidden;
-  }
-  html[data-sheet-shell="calm"] .calm-build-ledger-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 8px 12px;
-    background: var(--calm-elevated);
-    border-bottom: 1px solid var(--calm-border);
-    font-size: 11.5px;
-    font-weight: 800;
-    color: var(--calm-text);
-  }
-  html[data-sheet-shell="calm"] .calm-build-ledger-row,
-  html[data-sheet-shell="calm"] .calm-build-ledger-total {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 6px 12px;
-    font-size: 12px;
-    color: var(--calm-text-secondary);
-    border-bottom: 1px solid var(--calm-border);
-  }
-  html[data-sheet-shell="calm"] .calm-build-ledger-row:last-child,
-  html[data-sheet-shell="calm"] .calm-build-ledger-total {
-    border-bottom: none;
-  }
-  html[data-sheet-shell="calm"] .calm-build-ledger-total {
-    background: color-mix(in srgb, var(--calm-accent) 8%, var(--calm-surface));
-    font-weight: 700;
-    color: var(--calm-text);
   }
 
   /* Midnight Flat Card Harmony */
@@ -7834,6 +7868,9 @@ html[data-sheet-shell="calm"] .calm-abm-pool {
   flex-wrap: wrap;
   margin-bottom: 8px;
 }
+html[data-sheet-shell="calm"] .calm-abm-top .calm-abm-budgets {
+  margin-bottom: 0;
+}
 html[data-sheet-shell="calm"] .calm-abm-chip {
   min-width: 38px;
   height: 32px;
@@ -7861,14 +7898,35 @@ html[data-sheet-shell="calm"] .calm-abm-grid {
   }
 }
 html[data-sheet-shell="calm"] .calm-abm-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 88px 34px;
   align-items: center;
-  justify-content: space-between;
   gap: 8px;
   padding: 8px 10px;
   border-radius: 8px;
   background: var(--calm-inset);
   border: 1px solid var(--calm-border);
+}
+html[data-sheet-shell="calm"] .calm-abm-row.is-pointbuy {
+  grid-template-columns: minmax(0, 1fr) 88px 36px 34px;
+}
+html[data-sheet-shell="calm"] .calm-abm-row .calm-build-stepper {
+  width: 88px;
+  justify-content: space-between;
+}
+html[data-sheet-shell="calm"] .calm-abm-assign-btn {
+  width: 88px;
+  height: 26px;
+  justify-content: center;
+  padding: 0 6px;
+  white-space: nowrap;
+}
+html[data-sheet-shell="calm"] .calm-abm-cost {
+  text-align: right;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--calm-text-muted);
+  white-space: nowrap;
 }
 html[data-sheet-shell="calm"] .calm-abm-stat {
   display: flex;
@@ -7891,9 +7949,10 @@ html[data-sheet-shell="calm"] .calm-abm-mod {
   color: var(--calm-accent);
 }
 html[data-sheet-shell="calm"] .calm-port-preview {
-  width: 100%;
-  height: 196px;
-  margin-bottom: 12px;
+  width: 220px;
+  height: 220px;
+  aspect-ratio: 1 / 1;
+  margin: 0 auto 12px;
   border-radius: 10px;
   background: var(--calm-inset);
   border: 1px solid var(--calm-border-strong);
@@ -7910,4 +7969,349 @@ html[data-sheet-shell="calm"] .calm-port-controls {
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+
+/* Sprint 3: Two-Step Level Up, Unified Table Rules & Native Calm Settings */
+html[data-sheet-shell="calm"] .calm-lvlup-more-wrap {
+  display: flex;
+  justify-content: center;
+  padding: 12px 0 4px;
+}
+html[data-sheet-shell="calm"] .calm-lvlup-add-new-btn {
+  width: 100%;
+  justify-content: center;
+  height: 36px;
+  font-weight: 700;
+  border-style: dashed;
+}
+html[data-sheet-shell="calm"] .calm-lvlup-group-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+html[data-sheet-shell="calm"] .calm-lvlup-back-btn {
+  height: 24px;
+  padding: 0 8px;
+  font-size: 11px;
+}
+html[data-sheet-shell="calm"] .calm-rules-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+@media (max-width: 640px) {
+  html[data-sheet-shell="calm"] .calm-rules-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+html[data-sheet-shell="calm"] .calm-rules-card,
+html[data-sheet-shell="calm"] .calm-set-card {
+  border-radius: 10px;
+  background: var(--calm-inset);
+  border: 1px solid var(--calm-border);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+html[data-sheet-shell="calm"] .calm-rules-card-head {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--calm-text);
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--calm-border);
+}
+html[data-sheet-shell="calm"] .calm-rules-body {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+html[data-sheet-shell="calm"] .calm-rules-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--calm-text-secondary);
+  cursor: pointer;
+}
+html[data-sheet-shell="calm"] .calm-set-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+html[data-sheet-shell="calm"] .calm-set-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+html[data-sheet-shell="calm"] .calm-set-card-head > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+html[data-sheet-shell="calm"] .calm-set-card-head strong {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--calm-text);
+}
+html[data-sheet-shell="calm"] .calm-set-card-head span {
+  font-size: 11px;
+  color: var(--calm-text-muted);
+}
+html[data-sheet-shell="calm"] .calm-set-pills {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+html[data-sheet-shell="calm"] .calm-set-pills-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+@media (max-width: 560px) {
+  html[data-sheet-shell="calm"] .calm-set-pills,
+  html[data-sheet-shell="calm"] .calm-set-pills-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+html[data-sheet-shell="calm"] .calm-set-pill {
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 7px;
+  background: var(--calm-surface);
+  border: 1px solid var(--calm-border);
+  color: var(--calm-text-secondary);
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+html[data-sheet-shell="calm"] .calm-set-pill:hover {
+  border-color: var(--calm-border-strong);
+  color: var(--calm-text);
+}
+html[data-sheet-shell="calm"] .calm-set-pill.active {
+  background: var(--calm-accent-soft);
+  border-color: var(--calm-accent);
+  color: var(--calm-text);
+}
+html[data-sheet-shell="calm"] .calm-set-api-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+html[data-sheet-shell="calm"] .calm-set-api-row .calm-build-input {
+  flex: 1 1 220px;
+}
+html[data-sheet-shell="calm"] .calm-set-backup-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+@media (max-width: 560px) {
+  html[data-sheet-shell="calm"] .calm-set-backup-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+html[data-sheet-shell="calm"] .calm-set-sources-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+@media (max-width: 560px) {
+  html[data-sheet-shell="calm"] .calm-set-sources-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+html[data-sheet-shell="calm"] .calm-set-book-card {
+  border-radius: 8px;
+  background: var(--calm-surface);
+  border: 1px solid var(--calm-border);
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+html[data-sheet-shell="calm"] .calm-set-error-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 180px;
+  overflow-y: auto;
+}
+html[data-sheet-shell="calm"] .calm-set-error-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--calm-surface);
+  border: 1px solid var(--calm-border);
+  font-size: 11px;
+}
+
+/* Sprint 4: Portrait Pan/Zoom, In-Page Rule Crafter Workspace, Calm Skins for #tab-database & #hub-full-notes-modal */
+html[data-sheet-shell="calm"] .calm-port-preview.is-draggable {
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+html[data-sheet-shell="calm"] .calm-port-preview.is-dragging {
+  cursor: grabbing;
+}
+html[data-sheet-shell="calm"] .calm-port-hint {
+  font-size: 11px;
+  color: var(--calm-text-muted);
+  text-align: center;
+  margin: -6px 0 8px;
+}
+html[data-sheet-shell="calm"] .calm-port-zoom-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+html[data-sheet-shell="calm"] .calm-port-slider {
+  flex: 1 1 auto;
+  accent-color: var(--calm-accent);
+  cursor: pointer;
+}
+
+/* In-Page Calm Rule Crafter Workspace (Persona Dock Stays Live Above at z45-48) */
+html[data-sheet-shell="calm"] .calm-crafter-workspace {
+  position: fixed;
+  top: var(--calm-topbar-h, 52px);
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 42;
+  background: var(--calm-canvas);
+  display: flex;
+  flex-direction: column;
+  padding: 10px 14px;
+}
+html[data-sheet-shell="calm"] .calm-crafter-ws-panel {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--calm-surface);
+  border: 1px solid var(--calm-border-strong);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.32);
+}
+html[data-sheet-shell="calm"] .calm-crafter-ws-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 14px;
+  background: var(--calm-elevated);
+  border-bottom: 1px solid var(--calm-border);
+  flex-shrink: 0;
+}
+html[data-sheet-shell="calm"] .calm-crafter-ws-bar[hidden] {
+  display: none;
+}
+html[data-sheet-shell="calm"][data-crafter-open="1"] #calm-right-rail,
+html[data-sheet-shell="calm"][data-crafter-open="1"] #tab-dice {
+  display: none !important;
+}
+html[data-sheet-shell="calm"] .calm-crafter-ws-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--calm-text);
+}
+html[data-sheet-shell="calm"] .calm-crafter-ws-hint {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--calm-text-muted);
+}
+
+/* Calm Skin: Rule Master & Custom DB (#tab-database) */
+html[data-sheet-shell="calm"] #tab-database > .bg-dndCard {
+  background: var(--calm-surface) !important;
+  border-color: var(--calm-border-strong) !important;
+  border-radius: 12px !important;
+  box-shadow: none !important;
+  color: var(--calm-text) !important;
+}
+html[data-sheet-shell="calm"] #tab-database #inline-ai-adder-panel {
+  background: var(--calm-elevated) !important;
+  border: 1px solid var(--calm-border-strong) !important;
+  border-radius: 10px !important;
+  box-shadow: none !important;
+}
+html[data-sheet-shell="calm"] #tab-database .ui-spotlight-well {
+  background: var(--calm-inset) !important;
+  border-color: var(--calm-border-strong) !important;
+}
+html[data-sheet-shell="calm"] #tab-database input[type="text"],
+html[data-sheet-shell="calm"] #tab-database input[type="search"],
+html[data-sheet-shell="calm"] #tab-database select,
+html[data-sheet-shell="calm"] #tab-database textarea {
+  background: var(--calm-inset) !important;
+  border-color: var(--calm-border-strong) !important;
+  color: var(--calm-text) !important;
+}
+html[data-sheet-shell="calm"] #tab-database table {
+  background: var(--calm-inset) !important;
+  border-color: var(--calm-border) !important;
+}
+html[data-sheet-shell="calm"] #tab-database thead {
+  background: var(--calm-elevated) !important;
+  color: var(--calm-text-muted) !important;
+}
+html[data-sheet-shell="calm"] #tab-database tbody tr {
+  border-color: var(--calm-border) !important;
+}
+html[data-sheet-shell="calm"] #tab-database tbody tr:hover {
+  background: var(--calm-accent-soft) !important;
+}
+
+/* Calm Skin: Quest Logs & AI Chronicler Notes Modal (#hub-full-notes-modal) */
+html[data-sheet-shell="calm"] #hub-full-notes-modal {
+  z-index: 9100 !important;
+  background: rgba(6, 10, 18, 0.72) !important;
+  backdrop-filter: blur(6px) !important;
+}
+html[data-sheet-shell="calm"] #hub-full-notes-modal > div {
+  background: var(--calm-surface) !important;
+  border: 1px solid var(--calm-border-strong) !important;
+  border-radius: 12px !important;
+  color: var(--calm-text) !important;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65) !important;
+}
+html[data-sheet-shell="calm"] #hub-full-notes-modal > div > div:first-child {
+  background: var(--calm-elevated) !important;
+  border-bottom: 1px solid var(--calm-border) !important;
+}
+html[data-sheet-shell="calm"] #hub-full-notes-modal #hub-modal-view-editor > div:first-child {
+  background: var(--calm-inset) !important;
+  border-color: var(--calm-border) !important;
+}
+html[data-sheet-shell="calm"] #hub-full-notes-modal #hub-modal-view-editor > div:last-child,
+html[data-sheet-shell="calm"] #hub-full-notes-modal #hub-modal-view-mindmap,
+html[data-sheet-shell="calm"] #hub-full-notes-modal #hub-modal-view-ai {
+  background: var(--calm-surface) !important;
+}
+html[data-sheet-shell="calm"] #hub-full-notes-modal input,
+html[data-sheet-shell="calm"] #hub-full-notes-modal textarea,
+html[data-sheet-shell="calm"] #hub-full-notes-modal select {
+  background: var(--calm-inset) !important;
+  border-color: var(--calm-border-strong) !important;
+  color: var(--calm-text) !important;
+}
+html[data-sheet-shell="calm"] #hub-full-notes-modal #hub-modal-tab-editor.bg-indigo-600,
+html[data-sheet-shell="calm"] #hub-full-notes-modal #hub-modal-tab-mindmap.bg-indigo-600,
+html[data-sheet-shell="calm"] #hub-full-notes-modal #hub-modal-tab-ai.bg-indigo-600 {
+  background: var(--calm-accent) !important;
 }

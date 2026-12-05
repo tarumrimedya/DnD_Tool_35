@@ -6395,7 +6395,10 @@
 
   function extractLevelStatIncreaseKey(lvlRow) {
     if (!lvlRow) return null;
-    if (lvlRow.statIncreased) return String(lvlRow.statIncreased).toLowerCase().trim();
+    if (lvlRow.statIncreased) {
+      const mStat = String(lvlRow.statIncreased).toLowerCase().trim().match(/^(str|dex|con|int|wis|cha)/);
+      if (mStat) return mStat[1];
+    }
     if (Array.isArray(lvlRow.feats)) {
       for (let i = 0; i < lvlRow.feats.length; i++) {
         const f = String(lvlRow.feats[i] || '');
@@ -7125,6 +7128,7 @@
       const newHp = Math.max(1, Number(payload.hpGain ?? payload.hp) || 1);
       const hpDiff = newHp - oldHp;
       row.hpGain = newHp;
+      row.hpPending = false;
       if (row.active !== false && doc.hp) {
         if (doc.hp.baseMax === undefined) doc.hp.baseMax = (Number(doc.hp.max) || 44) - (Number(doc.hp.conBonusHp) || 0);
         doc.hp.baseMax = Math.max(1, (Number(doc.hp.baseMax) || 1) + hpDiff);

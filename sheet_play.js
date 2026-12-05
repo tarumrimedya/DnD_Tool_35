@@ -2878,7 +2878,7 @@
       const chips = (sumRes && Array.isArray(sumRes.fullChips) && sumRes.fullChips.length > 0)
         ? `<div class="calm-pop-blocks">${sumRes.fullChips.slice(0, 6).map(c => `<span class="calm-pop-block-chip">${_escHtml(c)}</span>`).join('')}</div>`
         : '';
-      const desc = String(raw.desc || raw.description || raw.benefit || raw.shortDescription || '').trim();
+      const desc = String(raw.text || raw.description || raw.desc || raw.benefit || raw.shortDescription || '').trim();
       const body = `
         <div class="calm-pop-meta-grid">
           ${metaRows.map(r => `<span class="calm-pop-meta-lbl">${_escHtml(r.label)}</span><span class="calm-pop-meta-val">${_escHtml(r.value)}</span>`).join('')}
