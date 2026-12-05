@@ -523,11 +523,11 @@
 
     const defCells = [
       { key: 'ac', label: 'AC', val: String(acTotal), roll: false, cls: 'calm-cell-ac calm-cell-clickable', spark: sitMap.ac.length, delta: defDeltas.ac },
-      { key: 'touch', label: 'Touch', val: String(acTouch), roll: false, cls: 'calm-cell-ac-sub calm-cell-clickable', spark: 0, delta: defDeltas.touch },
-      { key: 'ff', label: 'Flat-F', val: String(acFlat), roll: false, cls: 'calm-cell-ac-sub calm-cell-clickable', spark: 0, delta: defDeltas.ff },
-      { key: 'fort', label: 'Fort', val: _fmtSigned(view.saves.fort), roll: true, cls: 'calm-rollable', saveKey: 'Fortitude', spark: sitMap.fort.length, delta: defDeltas.fort },
-      { key: 'ref', label: 'Ref', val: _fmtSigned(view.saves.ref), roll: true, cls: 'calm-rollable', saveKey: 'Reflex', spark: sitMap.ref.length, delta: defDeltas.ref },
-      { key: 'will', label: 'Will', val: _fmtSigned(view.saves.will), roll: true, cls: 'calm-rollable', saveKey: 'Will', spark: sitMap.will.length, delta: defDeltas.will }
+      { key: 'touch', label: 'Touch', val: String(acTouch), roll: false, cls: 'calm-cell-ac-sub calm-cell-touch calm-cell-clickable', spark: 0, delta: defDeltas.touch },
+      { key: 'ff', label: 'Flat-F', val: String(acFlat), roll: false, cls: 'calm-cell-ac-sub calm-cell-ff calm-cell-clickable', spark: 0, delta: defDeltas.ff },
+      { key: 'fort', label: 'Fort', val: _fmtSigned(view.saves.fort), roll: true, cls: 'calm-rollable calm-cell-fort', saveKey: 'Fortitude', spark: sitMap.fort.length, delta: defDeltas.fort },
+      { key: 'ref', label: 'Ref', val: _fmtSigned(view.saves.ref), roll: true, cls: 'calm-rollable calm-cell-ref', saveKey: 'Reflex', spark: sitMap.ref.length, delta: defDeltas.ref },
+      { key: 'will', label: 'Will', val: _fmtSigned(view.saves.will), roll: true, cls: 'calm-rollable calm-cell-will', saveKey: 'Will', spark: sitMap.will.length, delta: defDeltas.will }
     ];
 
     const defenseHtml = defCells.map(c => {
@@ -716,11 +716,11 @@
         <button type="button" class="calm-mv-chip is-hp calm-hp-tone-${_escAttr(hpState.tone)}" data-action="calm:spine-toggle" title="HP ${hp.current}/${hp.max}">
           <span>💚 ${hp.current}/${hp.max}${hp.temp > 0 ? ` +${hp.temp}` : ''}</span>
         </button>
-        <span class="calm-mv-chip" title="Armor Class">🛡️ AC ${acTotal}</span>
-        <button type="button" class="calm-mv-chip calm-rollable" data-action="hud:roll-initiative" title="Roll Initiative">Init ${_escHtml(_fmtSigned(initTotal))}</button>
-        <button type="button" class="calm-mv-chip calm-rollable" data-action="calm:roll-save" data-save-key="Fortitude" title="Roll Fortitude Save">F ${_escHtml(_fmtSigned(saves.fort))}</button>
-        <button type="button" class="calm-mv-chip calm-rollable" data-action="calm:roll-save" data-save-key="Reflex" title="Roll Reflex Save">R ${_escHtml(_fmtSigned(saves.ref))}</button>
-        <button type="button" class="calm-mv-chip calm-rollable" data-action="calm:roll-save" data-save-key="Will" title="Roll Will Save">W ${_escHtml(_fmtSigned(saves.will))}</button>
+        <span class="calm-mv-chip" title="Armor Class">🛡️ AC <span class="calm-val-ac">${_escHtml(acTotal)}</span></span>
+        <button type="button" class="calm-mv-chip calm-rollable" data-action="hud:roll-initiative" title="Roll Initiative">Init <span class="calm-val-init">${_escHtml(_fmtSigned(initTotal))}</span></button>
+        <button type="button" class="calm-mv-chip calm-rollable" data-action="calm:roll-save" data-save-key="Fortitude" title="Roll Fortitude Save">F <span class="calm-val-fort">${_escHtml(_fmtSigned(saves.fort))}</span></button>
+        <button type="button" class="calm-mv-chip calm-rollable" data-action="calm:roll-save" data-save-key="Reflex" title="Roll Reflex Save">R <span class="calm-val-ref">${_escHtml(_fmtSigned(saves.ref))}</span></button>
+        <button type="button" class="calm-mv-chip calm-rollable" data-action="calm:roll-save" data-save-key="Will" title="Roll Will Save">W <span class="calm-val-will">${_escHtml(_fmtSigned(saves.will))}</span></button>
       </div>
     `;
     _patchCachedEl(strip, 'mobile-vitals', html);

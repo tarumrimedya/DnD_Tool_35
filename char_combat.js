@@ -4601,6 +4601,9 @@
       if (set.has(r)) set.delete(r); else set.add(r);
       renderWeaponSetsUI();
       if (typeof renderAttackActionButtons === 'function') renderAttackActionButtons();
+      if (window.Sheet && window.Sheet.play && typeof window.Sheet.play.scheduleRender === 'function') {
+        window.Sheet.play.scheduleRender({ dirty: ['offense'] });
+      }
     }
     function getRiderWeaponKey(wep, fallbackName, isOffHand) {
       const base = String((wep && (wep.id || wep.name)) || fallbackName || '').trim();
@@ -13714,8 +13717,8 @@
           const summary = buildProfileSummary(pa, fl, ch, hg, activeMods);
           previewEl.innerHTML = `
             <div><b class="text-white">Type:</b> ⚔️ Melee Combat</div>
-            <div><b class="text-white">Weapon:</b> ${character.activeWeapon || 'Unarmed Strike'} (${document.getElementById('active-grip-select')?.value || '1-Hand'})</div>
-            <div><b class="text-white">Modifiers:</b> ${summary}</div>
+            <div><b class="text-white">Weapon:</b> ${UI.escapeHtml(character.activeWeapon || 'Unarmed Strike')} (${UI.escapeHtml(document.getElementById('active-grip-select')?.value || '1-Hand')})</div>
+            <div><b class="text-white">Modifiers:</b> ${UI.escapeHtml(summary)}</div>
           `;
         } else {
           const t = character.tactical || {};
@@ -13730,8 +13733,8 @@
           const summary = rangedParts.join(', ') || 'Base Shot';
           previewEl.innerHTML = `
             <div><b class="text-white">Type:</b> 🏹 Ranged Combat</div>
-            <div><b class="text-white">Weapon:</b> ${character.activeWeapon || 'Ranged Weapon'}</div>
-            <div><b class="text-white">Modifiers:</b> ${summary}</div>
+            <div><b class="text-white">Weapon:</b> ${UI.escapeHtml(character.activeWeapon || 'Ranged Weapon')}</div>
+            <div><b class="text-white">Modifiers:</b> ${UI.escapeHtml(summary)}</div>
           `;
         }
       }

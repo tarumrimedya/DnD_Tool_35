@@ -427,15 +427,12 @@
         (typeof root.CharStore.getHistoryCounts === 'function' && root.CharStore.getHistoryCounts().undo === _undoBanner.expectedUndoCount))
     );
 
-    const initDiceSvg = '<svg class="calm-init-dice-ico" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><polygon points="50,4 90,27 90,73 50,96 10,73 10,27" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="6" stroke-linejoin="round"/><text x="50" y="58" text-anchor="middle" fill="currentColor" font-size="24" font-weight="900" font-family="system-ui, sans-serif">20</text></svg>';
-
     return `
       <div class="calm-turn-bar">
         <div class="calm-turn-left">
           <button type="button" class="calm-turn-init calm-rollable" data-action="hud:roll-initiative" title="Roll Initiative (1d20${_escAttr(_fmtSigned(initTotal))})">
-            ${initDiceSvg}
             <span>Init</span>
-            <span class="calm-num">${_escHtml(_fmtSigned(initTotal))}</span>
+            <span class="calm-num calm-init-val">${_escHtml(_fmtSigned(initTotal))}</span>
           </button>
           <button type="button" class="calm-round-btn" data-action="play:round-menu" title="Encounter, Rest &amp; Round Options">
             <span>Round ${_escHtml(roundNum)}</span>
@@ -541,7 +538,10 @@
         `;
       }
       const sets = doc?.tactical?.weaponSets || {};
-      const s1 = sets.set1 || { name: 'Main Hand', mainWeapon: doc?.activeWeapon || 'Unarmed Strike', grip: '1-Hand' };
+      const equippedMainName = (doc?.bodySlots?.mainHand?.name && doc.bodySlots.mainHand.name !== '-')
+        ? doc.bodySlots.mainHand.name
+        : '';
+      const s1 = sets.set1 || { name: 'Main Hand', mainWeapon: doc?.activeWeapon || equippedMainName || 'Unarmed Strike', grip: '1-Hand' };
       const s2 = sets.set2 || { name: 'Off-Hand', mainWeapon: 'None', grip: 'Off-Hand' };
       const activeSets = Array.isArray(sets.activeSets) ? sets.activeSets : [1];
       const is1 = activeSets.includes(1);
@@ -1823,12 +1823,25 @@
       </div>
     ` : '';
 
-    const hasE6 = (Array.isArray(doc?.combatTimers) && doc.combatTimers.length > 0) ||
-      (Array.isArray(doc?.spellcasting?.routines) && doc.spellcasting.routines.length > 0) ||
-      Boolean(doc?.spellcasting?.matrix?.active) ||
-      (Array.isArray(doc?.spellcasting?.contingencies) && doc.spellcasting.contingencies.some(c => c && !c.discharged));
-    const e6Fn = _fn('buildE6QuickToolbarHtml');
-    const e6Html = (hasE6 && e6Fn) ? `<div class="calm-e6-wrap">${e6Fn(doc?.spellcasting?.matrix?.active ? doc.spellcasting.matrix : null)}</div>` : '';
+    const e6Timers = Array.isArray(doc?.combatTimers) ? doc.combatTimers.filter(Boolean) : [];
+    const e6Routines = Array.isArray(doc?.spellcasting?.routines) ? doc.spellcasting.routines.filter(Boolean) : [];
+    const e6Matrix = (doc?.spellcasting?.matrix && doc.spellcasting.matrix.active) ? doc.spellcasting.matrix : null;
+    const e6Contingencies = Array.isArray(doc?.spellcasting?.contingencies)
+      ? doc.spellcasting.contingencies.filter(c => c && !c.discharged)
+      : [];
+    const hasE6 = e6Timers.length > 0 || e6Routines.length > 0 || Boolean(e6Matrix) || e6Contingencies.length > 0;
+    let e6Parts = '';
+    if (hasE6) {
+      const timersFn = _fn('buildE6TimersAndRoutinesHtml');
+      const matrixFn = _fn('buildE6SpellMatrixHtml');
+      const ctgFn = _fn('buildE6ContingenciesHtml');
+      const toolbarFn = _fn('buildE6QuickToolbarHtml');
+      if ((e6Timers.length > 0 || e6Routines.length > 0) && timersFn) e6Parts += timersFn(e6Timers, e6Routines);
+      if (e6Matrix && matrixFn) e6Parts += matrixFn(e6Matrix);
+      if (e6Contingencies.length > 0 && ctgFn) e6Parts += ctgFn(e6Contingencies);
+      if (toolbarFn) e6Parts += toolbarFn(e6Matrix);
+    }
+    const e6Html = e6Parts ? `<div class="calm-e6-wrap space-y-2">${e6Parts}</div>` : '';
 
     const turnInfo = (root.RuleEngine && typeof root.RuleEngine.getTurnUndeadAndDomainPowers === 'function')
       ? root.RuleEngine.getTurnUndeadAndDomainPowers(doc)
@@ -2499,6 +2512,7 @@
           <button type="button" class="calm-theme-btn" data-action="play:next-round"><span>⏭️ Next Round</span><span>→</span></button>
           <button type="button" class="calm-theme-btn" data-action="play:end-encounter"><span>🏁 End Encounter (Reset &amp; Recover)</span><span>↺</span></button>
           <button type="button" class="calm-theme-btn" data-action="play:reset-actions"><span>🔄 Reset Actions Only</span><span>Std/Mv</span></button>
+          <button type="button" class="calm-theme-btn" data-action="e6:open-timer-modal"><span>⏱️ Add Combat Timer</span><span>E6</span></button>
           <button type="button" class="calm-theme-btn" data-action="hud:short-rest"><span>☕ Short Rest (5 min)</span><span>ToB</span></button>
           <button type="button" class="calm-theme-btn" data-action="hud:long-rest"><span>🌙 Long Rest (8 hr)</span><span>Full</span></button>
         </div>

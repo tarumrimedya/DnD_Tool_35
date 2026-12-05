@@ -4107,6 +4107,12 @@
       close(TABLE_RULES_ID);
       openSkillConsolidationModal();
     });
+    root.Actions.register('progression:open-skill-consolidation', () => {
+      if (typeof document !== 'undefined') {
+        document.querySelectorAll('.calm-popover:not([hidden])').forEach(p => { p.hidden = true; });
+      }
+      openSkillConsolidationModal();
+    });
 
     // 16. Calm Settings actions
     root.Actions.register('calm-set:tab', (el, data) => {
